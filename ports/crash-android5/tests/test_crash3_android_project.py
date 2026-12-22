@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Static contract tests for the SDL3 Android 5.1 APK shell."""
+from pathlib import Path
+import re
+import unittest
+import xml.etree.ElementTree as ET
+
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "android-project" / "app"
+
+
+class Crash3AndroidProjectTests(unittest.TestCase):
+    def test_gradle_packages_only_prebuilt_armv7_shared_libraries(self):
+        gradle = (APP / "build.gradle").read_text(encoding="utf-8")
+        self.assertIn("minSdkVersion 22", gradle)
+        self.assertIn("targetSdkVersion 28", gradle)
+        self.assertIn("abiFilters 'armeabi-v7a'", gradle)
+        self.assertIn("jniLibs.srcDirs = ['src/main/jniLibs']", gradle)
+        self.assertIn("useLegacyPackaging = true", gradle)
+        self.assertIn("sourceCompatibility JavaVersion.VERSION_1_8", gradle)
+        self.assertNotIn("externalNativeBuild", gradle)
+
+    def test_manifest_declares_gles2_and_sdl_activity_pair(self):
+        manifest = (APP / "src" / "main" / "AndroidManifest.xml").read_text(
+            encoding="utf-8"
+        )
+        root = ET.fromstring(manifest)
+        android = "{http://schemas.android.com/apk/res/android}"
+        self.assertIn('android:glEsVersion="0x00020000"', manifest)
+        self.assertIn('android:name=".BootstrapActivity"', manifest)
+        self.assertIn('android:name=".Crash3Activity"', manifest)
+        self.assertIn('android:screenOrientation="landscape"', manifest)
+        self.assertNotIn("android.permission.INTERNET", manifest)
+        gles = root.find("uses-feature")
+        self.assertEqual(gles.attrib[android + "glEsVersion"], "0x00020000")
+        self.assertEqual(gles.attrib[android + "required"], "true")
+        self.assertFalse(any("vulkan" in node.attrib.get(android + "name", "").lower()
+                             for node in root.findall("uses-feature")))
+
+    def test_bootstrap_imports_user_bios_and_cue_track_files_privately(self):
+        source = (
+            APP / "src" / "main" / "java" / "org" / "libsdl" / "app"
+            / "BootstrapActivity.java"
+        ).read_text(encoding="utf-8")
+        self.assertIn("ACTION_OPEN_DOCUMENT", source)
+        self.assertIn("Intent.EXTRA_ALLOW_MULTIPLE", source)
+        self.assertIn("getFilesDir()", source)
+        self.assertIn('"bios/SCPH1001.BIN"', source)
+        self.assertIn("524288L", source)
+        self.assertIn("71af94d1e47a68c11e8fdb9f8368040601514a42a5a399cda48c7d3bff1e99d3", source)
+        self.assertIn("DISC_CUE_NAME", source)
+        self.assertIn("CUE_FILE", source)
+        self.assertIn("discReady()", source)
+        self.assertIn("getAssets().open(\"game.toml\")", source)
+        self.assertIn("match.group(1) != null ? match.group(1) : match.group(2)", source)
+
+    def test_cue_parser_accepts_quoted_track_names_with_spaces(self):
+        cue_parser = re.compile(
+            r'(?im)^\s*FILE\s+(?:"([^"]+)"|([^\s]+))\s+(?:BINARY|MOTOROLA|WAVE)\b'
+        )
+        match = cue_parser.search(
+            'FILE "Crash Bandicoot - Warped (USA).bin" BINARY\nTRACK 01 MODE2/2352'
+        )
+        self.assertIsNotNone(match)
+        self.assertEqual(match.group(1), "Crash Bandicoot - Warped (USA).bin")
+
+    def test_sdl_activity_uses_default_sdl3_then_main_loader(self):
+        source = (
+            APP / "src" / "main" / "java" / "org" / "libsdl" / "app"
+            / "Crash3Activity.java"
+        ).read_text(encoding="utf-8")
+        self.assertIn("extends SDLActivity", source)
+        self.assertIn("protected String[] getArguments()", source)
+        self.assertIn("return new String[0]", source)
+
+
+if __name__ == "__main__":
+    unittest.main()\n

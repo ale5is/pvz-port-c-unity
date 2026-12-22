@@ -53,7 +53,7 @@ The SDL 3.4.10 Java activity loads `libSDL3.so` before `libmain.so`; the origina
 
 The Android process also cannot write beside `argv[0]`: SDLActivity loads `libmain.so` from the APK's read-only native-library directory, while the framework normally anchors all settings, BIOS/disc caches, saves and memory cards beside that path. The patcher now redirects the Android executable-directory resolver to SDL's app-private `SDL_GetPrefPath("Pavo", "Crash3")`; it throws on failure rather than silently attempting writes beside the .so. Desktop behavior remains unchanged. The focused patcher test now pins this path override and its fail-closed behavior.
 
-Failed runs that exposed the output-name issue: [#50939887829](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939887829) and [#50939875177](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939875177). First correction run [#50945220966](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50945220966) then exposed a workflow-ordering mistake: it checked the SDL/clock edits before running the integration patcher. Those checks have been moved after the patcher. Run [#50945571976](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50945571976) on commit `2ffe5259` passed the QEMU, NDK, patcher, game-config and Android CMake configure gates and is currently compiling the shared runtime. The writable-storage fix was added after that run started, so it still needs a new CI build. Do not claim a verified Android runtime until the ELF checks pass.
+Failed runs that exposed the output-name issue: [#50939887829](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939887829) and [#50939875177](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939875177). First correction run [#50945220966](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50945220966) then exposed a workflow-ordering mistake: it checked the SDL/clock edits before running the integration patcher. Those checks have been moved after the patcher. Run [#50945571976](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50945571976) on commit `2ffe5259` passed the QEMU, NDK, patcher, game-config and Android CMake configure gates and entered the shared-runtime build. Commit `d45b24f9` adds the writable-storage fix. The SDL3 APK shell and SAF importer are now implemented locally; the new workflow will build an API22 ARMv7 stub APK from the checked native libraries, but it is not yet verified. Do not claim a playable Crash 3 build until generated game code is present and device validation passes.
 
 The Crash 3 framework is PolyForm Noncommercial 1.0.0. The project is not an MIT-only runtime; preserve and review both project and framework notices.
 
@@ -63,10 +63,10 @@ Preferred candidate: [PS1Recomp/ps1-recomp](https://github.com/PS1Recomp/ps1-rec
 
 ## Next engineering gates
 
-1. Re-run the Crash 3 ARMv7 workflow with the post-helper `libmain.so` output-name, SDL3 shared-library and writable-storage corrections; require both shared-runtime ELF32/ARM/DYN checks and the `DT_NEEDED` dependency check to pass.
-2. Package the verified runtime with the SDL3 Android Java Activity/JNI shell, minSdk 22, GLES2 manifest feature, ARMv7-only ABI, and app-private game-data staging. Packaging requirements are documented in `CRASH3_ANDROID_RUNTIME_AUDIT.md`.
-3. Build a stub-backed Crash 3 runtime for API22/ARMv7 before introducing game-specific generated code.
-4. Adapt disc/BIOS import and generation for `SCUS-94244` + the user's SCPH-1001 BIOS; never bundle either input.
+1. Pass the updated Crash 3 ARMv7 native CI gate with post-helper `libmain.so` naming, shared SDL3, writable app-private storage, ELF32/ARM/DYN checks and the `DT_NEEDED` dependency check.
+2. Pass the new SDL3 Android 5.1 ARMv7 APK workflow, including manifest SDK/GL checks, packaged native libraries, and app-private game config/BIOS/disc import shell.
+3. Build the stub-backed Crash 3 runtime for API22/ARMv7, then introduce game-specific generated code.
+4. Adapt host-side disc/BIOS generation for `SCUS-94244` + the user's SCPH-1001 BIOS; never bundle either input.
 5. Avoid on-device recompilation until measured on 1 GiB hardware. Prefer host-side generation/cross-compilation with private local inputs.
 6. Return to Crash 1 and build its separate PS1Recomp runtime path; do not assume the Crash 2/3 framework is interchangeable.
 7. Perform actual install, boot, gameplay, audio, controller, save and memory/FPS validation on the target phone before claiming support.

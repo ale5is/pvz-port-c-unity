@@ -1,4 +1,4 @@
-name: Crash 3 ARMv7 fiber backend smoke
+name: Crash 3 Android 5.1 ARMv7 native and APK build
 
 on:
   push:
@@ -13,11 +13,14 @@ on:
       - "ports/crash-android5/scripts/apply_psxrecomp_android5.py"
       - "ports/crash-android5/scripts/apply_crash3_android5_config.py"
       - "ports/crash-android5/tests/test_apply_psxrecomp_android5.py"
+      - "ports/crash-android5/tests/test_crash3_android_project.py"
+      - "ports/crash-android5/android-project/**"
   workflow_dispatch:
 
 jobs:
   armv7-fiber:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -61,9 +64,16 @@ jobs:
           qemu-arm -cpu cortex-a9 -L /usr/arm-linux-gnueabihf \
             build/crash3-fiber-armv7
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - uses: android-actions/setup-android@v4
       - name: Install Android NDK
-        run: sdkmanager "ndk;28.2.13676358"
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" \
+            "ndk;28.2.13676358" "cmake;3.22.1"
 
       - name: Compile fiber backend with Android API 22 NDK Clang
         run: |
@@ -84,8 +94,18 @@ jobs:
           ref: e6984dd0e73bdf21f36095b525c91739d2ce90f2
           path: build/crash3-game
 
+      - name: Checkout pinned SDL 3.4.10 Android project template
+        uses: actions/checkout@v4
+        with:
+          repository: libsdl-org/SDL
+          ref: 8e37db5e797b6167f3a00d697d816a684bd259c7
+          path: build/SDL3
+
       - name: Test Android framework integration patcher
         run: python3 ports/crash-android5/tests/test_apply_psxrecomp_android5.py
+
+      - name: Test SDL3 Android APK project contract
+        run: python3 ports/crash-android5/tests/test_crash3_android_project.py
 
       - name: Apply and verify Android 5.1 game configuration
         run: |
@@ -149,3 +169,75 @@ jobs:
           "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
             -d "$LIBMAIN" | tee build/crash3-libmain-dynamic.txt
           grep -q 'Shared library: \[libSDL3.so\]' build/crash3-libmain-dynamic.txt
+
+      - name: Assemble SDL3 Android 5.1 app shell with verified native libraries
+        run: |
+          grep -q 'DEFAULT_GAME_CONFIG_PATH "game.toml"' build/crash3-game/CMakeLists.txt
+          grep -q 'disc = "disc/Crash Bandicoot - Warped (USA).cue"' build/crash3-game/game.toml
+          grep -q '#define PSX_DEFAULT_BIOS_PATH "bios/SCPH1001.BIN"' \
+            build/psxrecomp-crash3/runtime/src/main.cpp
+          APP="build/crash3-android-project"
+          mkdir -p "$APP"
+          cp -a build/SDL3/android-project/. "$APP/"
+          mkdir -p "$APP/app/src/main/java/org/libsdl/app" \
+            "$APP/app/src/main/assets" "$APP/app/src/main/jniLibs/armeabi-v7a"
+          cp "$GITHUB_WORKSPACE/ports/crash-android5/android-project/app/build.gradle" \
+            "$APP/app/build.gradle"
+          cp "$GITHUB_WORKSPACE/ports/crash-android5/android-project/app/src/main/AndroidManifest.xml" \
+            "$APP/app/src/main/AndroidManifest.xml"
+          cp "$GITHUB_WORKSPACE/ports/crash-android5/android-project/app/src/main/java/org/libsdl/app/Crash3Activity.java" \
+            "$APP/app/src/main/java/org/libsdl/app/Crash3Activity.java"
+          cp "$GITHUB_WORKSPACE/ports/crash-android5/android-project/app/src/main/java/org/libsdl/app/BootstrapActivity.java" \
+            "$APP/app/src/main/java/org/libsdl/app/BootstrapActivity.java"
+          cp build/crash3-game/game.toml "$APP/app/src/main/assets/game.toml"
+          LIBMAIN="$(find build/crash3-android -type f -name libmain.so -print -quit)"
+          LIBSDL3="$(find build/crash3-android -type f -name libSDL3.so -print -quit)"
+          test -n "$LIBMAIN" && test -n "$LIBSDL3"
+          cp "$LIBMAIN" "$APP/app/src/main/jniLibs/armeabi-v7a/libmain.so"
+          cp "$LIBSDL3" "$APP/app/src/main/jniLibs/armeabi-v7a/libSDL3.so"
+
+      - name: Build Crash 3 API22 ARMv7 debug APK
+        run: |
+          cd build/crash3-android-project
+          ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Verify Crash 3 APK SDK floor, ABI, GLES2, imports and native dependencies
+        run: |
+          APK=build/crash3-android-project/app/build/outputs/apk/debug/app-debug.apk
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          "$AAPT" dump badging "$APK" | tee build/crash3-apk-badging.txt
+          grep -q "sdkVersion:'22'" build/crash3-apk-badging.txt
+          unzip -l "$APK" | grep -q 'lib/armeabi-v7a/libmain.so'
+          unzip -l "$APK" | grep -q 'lib/armeabi-v7a/libSDL3.so'
+          unzip -l "$APK" | grep -q 'assets/game.toml'
+          if unzip -l "$APK" | grep -Eq 'lib/(arm64-v8a|x86|x86_64)/'; then
+            echo 'Unexpected non-ARMv7 native ABI in APK' >&2
+            exit 1
+          fi
+          mkdir -p build/crash3-apk-native
+          for lib in libmain.so libSDL3.so; do
+            unzip -p "$APK" "lib/armeabi-v7a/$lib" > "build/crash3-apk-native/$lib"
+            "$READELF" -h "build/crash3-apk-native/$lib" > "build/crash3-apk-native/$lib.header"
+            grep -q 'Class:.*ELF32' "build/crash3-apk-native/$lib.header"
+            grep -q 'Machine:.*ARM' "build/crash3-apk-native/$lib.header"
+            grep -q 'Type:.*DYN' "build/crash3-apk-native/$lib.header"
+          done
+          "$READELF" -d build/crash3-apk-native/libmain.so | tee build/crash3-apk-native/libmain.dynamic.txt
+          grep -q 'Shared library: \[libSDL3.so\]' build/crash3-apk-native/libmain.dynamic.txt
+          if grep -Eq 'libvulkan\.so|libaaudio\.so|libGLESv3\.so' build/crash3-apk-native/libmain.dynamic.txt; then
+            echo 'Unexpected Vulkan, AAudio or GLES3 dependency for API22/GLES2 target' >&2
+            exit 1
+          fi
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml | tee build/crash3-apk-manifest.txt
+          grep -q 'glEsVersion' build/crash3-apk-manifest.txt
+          unzip -p "$APK" assets/game.toml | grep -q 'id = "SCUS-94244"'
+          sha256sum "$APK" | tee build/crash3-apk-sha256.txt
+
+      - name: Upload Crash 3 Android 5.1 ARMv7 stub APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash3-android5-api22-armv7-stub-debug-apk
+          path: build/crash3-android-project/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
