@@ -266,7 +266,16 @@ jobs:
           PY
           cd build/crash1-android
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+          attempt=0
+          until ./gradlew --no-daemon --stacktrace :app:assembleDebug; do
+            attempt=$((attempt + 1))
+            if [ "$attempt" -ge 3 ]; then
+              echo 'Gradle APK assembly failed after three attempts.' >&2
+              exit 1
+            fi
+            echo "Gradle dependency/build attempt $attempt failed; retrying after transient repository errors."
+            sleep $((20 * attempt))
+          done
           mkdir -p ../crash1-apk
           cp app/build/outputs/apk/debug/app-debug.apk ../crash1-apk/Crash1-Android5-API22-ARMv7-stub-debug.apk
 

@@ -1,0 +1,211 @@
+name: Crash 1 private Android 5.1 ARMv7 build
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: crash1-private-armv7
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  crash1-private-armv7:
+    # This runner must be installed on the machine holding the user's private
+    # disc analysis. Never route this job to a GitHub-hosted or public runner.
+    runs-on: [self-hosted, windows, x64, crash1-private]
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Checkout public port sources
+        uses: actions/checkout@v4
+        with:
+          ref: port/crash-trilogy-android5-armv7
+
+      - name: Resolve and validate private Crash 1 inputs
+        id: private
+        run: |
+          $root = [IO.Path]::GetFullPath((Join-Path $env:USERPROFILE 'Downloads\trabajo\artifacts\crash1-private'))
+          $required = @(
+            (Join-Path $root 'generated\recompiled_out.cpp'),
+            (Join-Path $root 'generated\app\game.toml'),
+            (Join-Path $root 'disc\Crash Bandicoot (USA).cue'),
+            (Join-Path $root 'disc\Crash Bandicoot (USA).bin'),
+            (Join-Path $root 'disc\Crash Bandicoot (USA).bin.boot.exe')
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing required private input: $file" }
+          }
+          $cpp = Get-Item -LiteralPath $required[0]
+          if ($cpp.Length -lt 1000000) { throw 'Generated game C++ is unexpectedly small; refusing to build.' }
+          $builds = Join-Path $root 'builds'
+          New-Item -ItemType Directory -Force -Path $builds | Out-Null
+          "root=$root" >> $env:GITHUB_OUTPUT
+          "builds=$builds" >> $env:GITHUB_OUTPUT
+          Write-Host "Private Crash 1 input validation passed; generated C++ bytes: $($cpp.Length)."
+
+      - name: Checkout PSXRecomp Android framework
+        uses: actions/checkout@v4
+        with:
+          repository: dguillot-gh/psxrecomp-android
+          ref: 2299384c6df4e2b3c6f42304452908248af43a07
+          path: build/psxrecomp-android
+
+      - name: Checkout Tomba Android game template
+        uses: actions/checkout@v4
+        with:
+          repository: dguillot-gh/tomba-android
+          ref: 3c396fe899ab0fd8ddff7f7be1856c4d61c8138a
+          path: build/tomba-android
+
+      - name: Checkout pinned PS1Recomp runtime
+        uses: actions/checkout@v4
+        with:
+          repository: PS1Recomp/ps1-recomp
+          ref: 49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1
+          path: build/ps1-recomp
+          submodules: recursive
+
+      - name: Apply audited Android and ARMv7 patches
+        run: |
+          $patches = @(
+            @{ Repo = 'build/psxrecomp-android'; Patch = 'psxrecomp-android-armv7.patch' },
+            @{ Repo = 'build/tomba-android'; Patch = 'psxrecomp-game-template-armv7.patch' },
+            @{ Repo = 'build/ps1-recomp'; Patch = 'ps1recomp-armv7-write-guard.patch' },
+            @{ Repo = 'build/ps1-recomp'; Patch = 'psxrecomp-android5-gles2.patch' }
+          )
+          foreach ($item in $patches) {
+            $path = Join-Path $env:GITHUB_WORKSPACE "ports/crash-android5/patches/$($item.Patch)"
+            git -C $item.Repo apply --unidiff-zero --check $path
+            if ($LASTEXITCODE -ne 0) { throw "Patch check failed: $($item.Patch)" }
+            git -C $item.Repo apply --unidiff-zero $path
+            if ($LASTEXITCODE -ne 0) { throw "Patch apply failed: $($item.Patch)" }
+          }
+          if (-not (Select-String -Path build/ps1-recomp/ps1Runtime/CMakeLists.txt -Pattern 'PS1RECOMP_REQUIRE_GAME_C')) { throw 'Fail-closed real-game CMake gate missing.' }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install Android NDK and CMake
+        run: sdkmanager.bat 'ndk;28.2.13676358' 'cmake;3.22.1' 'platforms;android-34' 'build-tools;34.0.0'
+
+      - name: Verify fail-closed CMake source selection
+        run: |
+          $cmake = Join-Path $env:ANDROID_HOME 'cmake\3.22.1\bin\cmake.exe'
+          python ports/crash-android5/tests/test_crash1_game_cpp_selection.py --cmake $cmake --runtime-cmake build/ps1-recomp/ps1Runtime/CMakeLists.txt
+          if ($LASTEXITCODE -ne 0) { throw 'CMake source-selection regression test failed.' }
+
+      - name: Stage private generated game source and matching config
+        run: |
+          $root = '${{ steps.private.outputs.root }}'
+          Copy-Item -LiteralPath (Join-Path $root 'generated\recompiled_out.cpp') -Destination 'build/ps1-recomp/ps1Runtime/src/recompiled_out.cpp' -Force
+          Copy-Item -LiteralPath (Join-Path $root 'generated\app\game.toml') -Destination 'ports/crash-android5/crash1-sdl2-android/app/src/main/assets/game.toml' -Force
+          $cue = Get-Content -LiteralPath (Join-Path $root 'disc\Crash Bandicoot (USA).cue') -Raw
+          if ($cue -notmatch '(?im)^\s*FILE\s+"?Crash Bandicoot \(USA\)\.bin"?\s+BINARY\s*$') { throw 'Private CUE does not reference the expected same-disc BIN.' }
+          Write-Host 'Private generated source/config staged only inside this self-hosted runner workspace.'
+
+      - name: Configure real Crash 1 ARMv7 GLES2 runtime
+        run: |
+          $cmake = Join-Path $env:ANDROID_HOME 'cmake\3.22.1\bin\cmake.exe'
+          $toolchain = Join-Path $env:ANDROID_HOME 'ndk\28.2.13676358\build\cmake\android.toolchain.cmake'
+          & $cmake -S build/ps1-recomp -B build/ps1-recomp-android `
+            -DCMAKE_TOOLCHAIN_FILE="$toolchain" `
+            -DANDROID_ABI=armeabi-v7a `
+            -DANDROID_PLATFORM=android-22 `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DPS1RECOMP_BUILD_TESTS=OFF `
+            -DPS1RECOMP_BUILD_INTERFACE=OFF `
+            -DSDL_OPENGLES=ON `
+            -DSDL_VULKAN=OFF `
+            -DPS1RECOMP_USE_STUB=OFF `
+            -DPS1RECOMP_REQUIRE_GAME_C=ON
+          if ($LASTEXITCODE -ne 0) { throw 'Real Crash 1 CMake configure failed.' }
+
+      - name: Build real Crash 1 native ARMv7 runtime and SDL2
+        run: |
+          $cmake = Join-Path $env:ANDROID_HOME 'cmake\3.22.1\bin\cmake.exe'
+          & $cmake --build build/ps1-recomp-android --target ps1Runtime --parallel 2
+          if ($LASTEXITCODE -ne 0) { throw 'Real Crash 1 ARMv7 native build failed.' }
+          New-Item -ItemType Directory -Force -Path build/crash1-native | Out-Null
+          $main = Get-ChildItem build/ps1-recomp-android -Filter libmain.so -Recurse | Select-Object -First 1
+          $sdl = Get-ChildItem build/ps1-recomp-android -Filter libSDL2.so -Recurse | Select-Object -First 1
+          if (-not $main -or -not $sdl) { throw 'Expected libmain.so and libSDL2.so were not produced.' }
+          Copy-Item $main.FullName build/crash1-native/libmain.so
+          Copy-Item $sdl.FullName build/crash1-native/libSDL2.so
+
+      - name: Verify real native ELF ABI and GLES2 dependencies
+        run: |
+          $readelf = Join-Path $env:ANDROID_HOME 'ndk\28.2.13676358\toolchains\llvm\prebuilt\windows-x86_64\bin\llvm-readelf.exe'
+          foreach ($lib in @('libmain.so', 'libSDL2.so')) {
+            $header = & $readelf -h "build/crash1-native/$lib" | Out-String
+            if ($header -notmatch 'Class:\s+ELF32' -or $header -notmatch 'Machine:\s+ARM' -or $header -notmatch 'Type:\s+DYN') { throw "$lib is not an ELF32 ARM shared object." }
+          }
+          $mainDeps = & $readelf -d build/crash1-native/libmain.so | Out-String
+          $sdlDeps = & $readelf -d build/crash1-native/libSDL2.so | Out-String
+          if ($mainDeps -notmatch 'libSDL2\.so' -or $sdlDeps -notmatch 'libGLESv2\.so') { throw 'Missing SDL2 or GLES2 runtime dependency.' }
+          if (($mainDeps + $sdlDeps) -match 'libGL\.so|libGLESv3\.so|libvulkan\.so|libaaudio\.so') { throw 'Unexpected desktop GL, GLES3, Vulkan or AAudio dependency.' }
+
+      - name: Test Android config path rewrite and Gradle project
+        run: |
+          python -m unittest discover -s ports/crash-android5/crash1-sdl2-android/tests -v
+          if ($LASTEXITCODE -ne 0) { throw 'Android config tests failed.' }
+          New-Item -ItemType Directory -Force -Path build/crash1-android | Out-Null
+          Copy-Item build/ps1-recomp-android/_deps/sdl2-src/android-project/* build/crash1-android/ -Recurse -Force
+          New-Item -ItemType Directory -Force -Path build/crash1-android/app | Out-Null
+          Copy-Item ports/crash-android5/crash1-sdl2-android/app/* build/crash1-android/app/ -Recurse -Force
+          New-Item -ItemType Directory -Force -Path build/crash1-android/app/src/main/jniLibs/armeabi-v7a | Out-Null
+          Copy-Item build/crash1-native/*.so build/crash1-android/app/src/main/jniLibs/armeabi-v7a/ -Force
+
+      - name: Assemble private real-game APK (local output only)
+        run: |
+          Push-Location build/crash1-android
+          try {
+            $attempt = 0
+            do {
+              $attempt++
+              & .\gradlew.bat --no-daemon --stacktrace :app:assembleDebug
+              $exit = $LASTEXITCODE
+              if ($exit -ne 0 -and $attempt -lt 3) { Start-Sleep -Seconds (20 * $attempt) }
+            } while ($exit -ne 0 -and $attempt -lt 3)
+            if ($exit -ne 0) { throw "Gradle APK assembly failed after $attempt attempts." }
+          } finally { Pop-Location }
+          $root = '${{ steps.private.outputs.root }}'
+          $apk = Join-Path $root 'builds\Crash1-Android5-API22-ARMv7-private-debug.apk'
+          Copy-Item build/crash1-android/app/build/outputs/apk/debug/app-debug.apk -Destination $apk -Force
+          Write-Host "Private APK created locally: $apk"
+
+      - name: Verify private APK manifest and packaged libraries
+        run: |
+          $root = '${{ steps.private.outputs.root }}'
+          $apk = Join-Path $root 'builds\Crash1-Android5-API22-ARMv7-private-debug.apk'
+          $aapt = Join-Path $env:ANDROID_HOME 'build-tools\34.0.0\aapt.exe'
+          $badging = & $aapt dump badging $apk | Out-String
+          if ($badging -notmatch "package: name='com\.pavo\.crash1'" -or $badging -notmatch "sdkVersion:'22'" -or $badging -notmatch "targetSdkVersion:'28'" -or $badging -notmatch "uses-gl-es: '0x0*20000'" -or $badging -notmatch "native-code: 'armeabi-v7a'") { throw 'Private APK manifest/ABI/GLES2 verification failed.' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead($apk)
+          try {
+            $names = $zip.Entries | ForEach-Object FullName
+            foreach ($entry in @('lib/armeabi-v7a/libmain.so', 'lib/armeabi-v7a/libSDL2.so')) { if ($entry -notin $names) { throw "APK missing $entry" } }
+            if ($names | Where-Object { $_ -match '\.(cue|bin|boot\.exe)$' }) { throw 'Private disc data must be imported by the user and must not be bundled in the APK.' }
+          } finally { $zip.Dispose() }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $apk).Hash
+          "APK_SHA256=$hash" | Tee-Object -FilePath (Join-Path $root 'builds\Crash1-Android5-API22-ARMv7-private-debug.sha256')
+
+      - name: Remove private game source and intermediate build data from runner workspace
+        if: always()
+        run: |
+          Remove-Item -LiteralPath 'build/ps1-recomp/ps1Runtime/src/recompiled_out.cpp' -Force -ErrorAction SilentlyContinue
+          Remove-Item -LiteralPath 'ports/crash-android5/crash1-sdl2-android/app/src/main/assets/game.toml' -Force -ErrorAction SilentlyContinue
+          Remove-Item -LiteralPath 'build' -Recurse -Force -ErrorAction SilentlyContinue
