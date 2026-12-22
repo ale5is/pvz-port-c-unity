@@ -85,10 +85,12 @@ Do not claim the desired flow is implemented until all of these gates pass:
   built `ps1Analyzer` and `ps1Recomp` as ELF32 ARMv7/API22 executables and
   verified their dynamic dependencies. The tool artifact includes both PsyQ
   data TOMLs; it contains no user game data.
-- GitHub Actions run [#51025044511](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51025044511)
+- GitHub Actions run [#51025755981](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51025755981)
   assembled and verified an install-first APK containing those tools and the
-  Android 5.1 ARMv7/GLES2 shell. APK artifact ZIP SHA-256:
-  `0269d37fb1347c2929d2d85f753798d421be0db135e0b2b94ae862a1931bd1d1`.
+  Android 5.1 ARMv7/GLES2 shell. APK size: 10,714,471 bytes; APK SHA-256:
+  `7855d8da1ac1d93913323f0c0ba4bd12a2e5cbf6b828c7c011e14ccf9428e673`.
+  Actions artifact ZIP SHA-256:
+  `6dc0da0ded0a26104f71702df7213e9cd88ca0e0db6508a0c5d0d12f7e6f5dca`.
 - `BootstrapActivity` now accepts the user's BIN/CUE and referenced tracks,
   extracts the boot EXE through `ps1Analyzer`, sets `PS1RECOMP_DATA_DIR`, runs
   `ps1Recomp`, rewrites the generated config for the app-private disc paths,
@@ -101,9 +103,9 @@ APK currently stops after local C++ generation and explicitly does not launch
 the stub runtime as if it were the generated game. `ProcessBuilder` execution
 of the ARMv7 tools from app-private storage also needs testing on Android 5.1.
 
-The APK from run #51025044511 was built from commit `20209e63`; subsequent
-source hardening must be rebuilt before distributing the newer APK. Do not
-mistake the successful CI assembly for a successful run on the user's phone.
+The APK from run #51025755981 was built from commit
+`8701cf6ad3ceb43525054dc508f8ae8a1c1d79f2`. Do not mistake successful CI
+assembly for a successful run on the user's phone.
 
 ## Additional pinned-source findings (2026-12-22)
 
