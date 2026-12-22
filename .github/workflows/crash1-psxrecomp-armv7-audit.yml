@@ -65,6 +65,20 @@ jobs:
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch"
           grep -q 'void installWriteGuard(uint8_t \*) {}' build/ps1-recomp/ps1Runtime/src/main_host.cpp
           grep -q '#if defined(__x86_64__) && defined(__linux__)' build/ps1-recomp/ps1Runtime/src/main_host.cpp
+          python3 - <<'PY'
+          from pathlib import Path
+          lines = Path('build/ps1-recomp/ps1Runtime/src/main_host.cpp').read_text().splitlines()
+          includes = [i for i, line in enumerate(lines) if line.strip() == '#include <execinfo.h>']
+          assert len(includes) == 1, f'expected one execinfo include, found {len(includes)}'
+          guard = max(i for i, line in enumerate(lines[:includes[0]])
+                      if line.strip() == '#if defined(__x86_64__) && defined(__linux__)')
+          end = next(i for i in range(includes[0] + 1, len(lines))
+                     if lines[i].strip() == '#endif')
+          assert guard < includes[0] < end, 'execinfo include must be inside the x86_64 Linux guard'
+          for header in ('sys/mman.h', 'ucontext.h'):
+              idx = next(i for i, line in enumerate(lines) if line.strip() == f'#include <{header}>')
+              assert guard < idx < end, f'{header} must be inside the x86_64 Linux guard'
+          PY
 
       - name: Report remaining PS1Recomp desktop renderer dependency
         run: |
