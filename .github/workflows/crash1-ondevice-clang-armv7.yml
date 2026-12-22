@@ -54,18 +54,6 @@ jobs:
           sdkmanager 'platforms;android-34' 'ndk;28.2.13676358' 'cmake;3.22.1' \
             'emulator' 'platform-tools' 'system-images;android-22;google_apis;armeabi-v7a'
 
-      - name: Install legacy ARMv7-capable Android emulator
-        run: |
-          set -euo pipefail
-          ARCHIVE="$RUNNER_TEMP/emulator-linux_x64-6885378.zip"
-          LEGACY_EMULATOR="$RUNNER_TEMP/android-emulator-30.0.26"
-          curl --fail --location --retry 3 --retry-delay 2 --output "$ARCHIVE" https://dl.google.com/android/repository/emulator-linux_x64-6885378.zip
-          mkdir -p "$LEGACY_EMULATOR"
-          unzip -q "$ARCHIVE" -d "$LEGACY_EMULATOR"
-          test -x "$LEGACY_EMULATOR/emulator/emulator"
-          test -x "$LEGACY_EMULATOR/emulator/emulator64-arm"
-          "$LEGACY_EMULATOR/emulator/emulator" -version
-
       - name: Configure Clang and LLD to run natively on Android ARMv7 API 22
         if: steps.clang-cache.outputs.cache-hit != 'true'
         run: |
@@ -282,17 +270,49 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Run packaged compiler and C++ link smoke test on Android 5.1 API 22 ARMv7
+  smoke-armv7:
+    needs: build-clang
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: crash1-selfhosted-clang-api22-armv7
+          path: out/compiler
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install API 22 ARMv7 image and NDK tools
+        run: |
+          sdkmanager 'platforms;android-34' 'ndk;28.2.13676358' 'platform-tools' \\
+            'system-images;android-22;google_apis;armeabi-v7a'
+
+      - name: Install legacy Intel macOS Android Emulator 30.0.26
         run: |
           set -euo pipefail
-          REMOTE=/data/local/tmp/crash1-clang-armv7-api22
+          LEGACY_DIR="$RUNNER_TEMP/android-emulator-30.0.26"
+          ARCHIVE="$RUNNER_TEMP/emulator-darwin-6885378.zip"
+          curl --fail --location --retry 3 --retry-delay 2 --output "$ARCHIVE" \\
+            https://dl.google.com/android/repository/emulator-darwin-6885378.zip
+          mkdir -p "$LEGACY_DIR"
+          unzip -q "$ARCHIVE" -d "$LEGACY_DIR"
+          test -x "$LEGACY_DIR/emulator/emulator"
+          test -n "$(find "$LEGACY_DIR/emulator" -type f -name qemu-system-armel -perm -111 -print -quit)"
+          file "$LEGACY_DIR/emulator/emulator" | grep -q 'x86_64'
+          uname -m | grep -q 'x86_64'
+          echo "DYLD_LIBRARY_PATH=$LEGACY_DIR/emulator/lib64:$LEGACY_DIR/emulator/lib64/qt/lib:$LEGACY_DIR/emulator/lib64/gles_swiftshader:$LEGACY_DIR/emulator/lib64/vulkan" >> "$GITHUB_ENV"
+          echo "CRASH1_LEGACY_EMULATOR=$LEGACY_DIR/emulator/emulator" >> "$GITHUB_ENV"
+
+      - name: Create API 22 ARMv7 AVD and boot with QEMU1
+        run: |
+          set -euo pipefail
+          AVD_ROOT="$HOME/.android/avd"
+          AVD_DIR="$AVD_ROOT/crash1-api22-armv7.avd"
           IMAGE="$ANDROID_HOME/system-images/android-22/google_apis/armeabi-v7a"
           test -s "$IMAGE/system.img"
           test -s "$IMAGE/ramdisk.img"
-          # API 22 Google APIs image lacks devices.xml on current SDK tools.
-          # Create minimal AVD metadata directly, without avdmanager.
-          AVD_ROOT="$HOME/.android/avd"
-          AVD_DIR="$AVD_ROOT/crash1-api22-armv7.avd"
           mkdir -p "$AVD_DIR"
           cat > "$AVD_ROOT/crash1-api22-armv7.ini" <<EOF
           avd.ini.encoding=UTF-8
@@ -301,11 +321,12 @@ jobs:
           EOF
           cat > "$AVD_DIR/config.ini" <<EOF
           AvdId=crash1-api22-armv7
-          avd.ini.displayname=Crash1 API 22 ARMv7
+          avd.ini.displayname=Crash1 Android 5.1 ARMv7
           abi.type=armeabi-v7a
-          disk.dataPartition.size=512M
+          disk.dataPartition.size=2G
           hw.accelerometer=no
           hw.audioInput=no
+          hw.audioOutput=no
           hw.battery=yes
           hw.camera.back=none
           hw.camera.front=none
@@ -319,45 +340,60 @@ jobs:
           hw.lcd.density=160
           hw.lcd.height=800
           hw.lcd.width=480
-          hw.ramSize=1024
+          hw.ramSize=1536
           image.sysdir.1=system-images/android-22/google_apis/armeabi-v7a/
           runtime.network.latency=none
           runtime.network.speed=full
           showDeviceFrame=no
           tag.display=Google APIs
           tag.id=google_apis
-          vm.heapSize=128
+          vm.heapSize=256
           EOF
-          "$ANDROID_HOME/emulator/emulator" -avd crash1-api22-armv7 \
-            -no-window -no-audio -no-boot-anim -no-snapshot \
-            -gpu swiftshader_indirect -accel off \
+          "$CRASH1_LEGACY_EMULATOR" -avd crash1-api22-armv7 \\
+            -no-window -no-audio -no-boot-anim -no-snapshot-load \\
+            -no-snapshot-save -gpu swiftshader_indirect \\
             > "$RUNNER_TEMP/crash1-api22-emulator.log" 2>&1 &
-          timeout 60 adb wait-for-device || {
+          EMU_PID=$!
+          echo "$EMU_PID" > "$RUNNER_TEMP/crash1-api22-emulator.pid"
+          READY=0
+          for attempt in $(seq 1 60); do
+            if adb devices | grep -q 'emulator-5554.*device'; then READY=1; break; fi
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then break; fi
+            sleep 5
+          done
+          if [ "$READY" != 1 ]; then
             cat "$RUNNER_TEMP/crash1-api22-emulator.log"
             adb devices -l
             exit 1
-          }
+          fi
           BOOTED=0
           for attempt in $(seq 1 180); do
-            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+            if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r')" = 1 ]; then
               BOOTED=1
               break
             fi
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then break; fi
             sleep 5
           done
-          test "$BOOTED" = 1 || {
+          if [ "$BOOTED" != 1 ]; then
             cat "$RUNNER_TEMP/crash1-api22-emulator.log"
-            adb shell getprop ro.build.version.sdk || true
+            adb -s emulator-5554 shell getprop ro.build.version.sdk || true
             exit 1
-          }
-          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 22
-          test "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" = armeabi-v7a
-          adb shell mkdir -p "$REMOTE"
-          adb push out/crash1-clang-armv7-api22/bin "$REMOTE/"
-          adb push out/crash1-clang-armv7-api22/lib "$REMOTE/"
-          adb push out/crash1-clang-armv7-api22/sysroot "$REMOTE/"
-          adb shell "chmod 0755 '$REMOTE'/bin/clang '$REMOTE'/bin/clang++ '$REMOTE'/bin/ld.lld '$REMOTE'/bin/clang-api22 '$REMOTE'/bin/clang++-api22"
-          RESOURCE_DIR="$(adb shell "$REMOTE/bin/clang++-api22" -print-resource-dir | tr -d '\r')"
+          fi
+          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\\r')" = 22
+          test "$(adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\\r')" = armeabi-v7a
+
+      - name: Run the packaged ARMv7 compiler and C++ link test on Android 5.1
+        run: |
+          set -euo pipefail
+          unzip -q out/compiler/crash1-clang-armv7-api22.zip -d out/compiler/toolchain
+          REMOTE=/data/local/tmp/crash1-clang-armv7-api22
+          adb -s emulator-5554 shell mkdir -p "$REMOTE"
+          adb -s emulator-5554 push out/compiler/toolchain/bin "$REMOTE/"
+          adb -s emulator-5554 push out/compiler/toolchain/lib "$REMOTE/"
+          adb -s emulator-5554 push out/compiler/toolchain/sysroot "$REMOTE/"
+          adb -s emulator-5554 shell "chmod 0755 '$REMOTE'/bin/clang '$REMOTE'/bin/clang++ '$REMOTE'/bin/ld.lld '$REMOTE'/bin/clang-api22 '$REMOTE'/bin/clang++-api22"
+          RESOURCE_DIR="$(adb -s emulator-5554 shell "$REMOTE/bin/clang++-api22" -print-resource-dir | tr -d '\\r')"
           test "$RESOURCE_DIR" = "$REMOTE/lib/clang/20"
           cat > "$RUNNER_TEMP/crash1-api22-smoke.cpp" <<'EOF'
           #include <cstdio>
@@ -368,16 +404,22 @@ jobs:
             volatile unsigned long long divisor = 7;
             volatile unsigned long long quotient = numerator / divisor;
             if (quotient == 0) return 2;
-            std::printf("%zu\n", values.size());
+            std::printf("%zu\\n", values.size());
             return 0;
           }
           EOF
-          adb push "$RUNNER_TEMP/crash1-api22-smoke.cpp" "$REMOTE/smoke.cpp"
-          adb shell "$REMOTE/bin/clang++-api22" -O0 "$REMOTE/smoke.cpp" -o "$REMOTE/smoke"
-          SMOKE_OUTPUT="$(adb shell "LD_LIBRARY_PATH='$REMOTE/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/smoke'" | tr -d '\r')"
+          adb -s emulator-5554 push "$RUNNER_TEMP/crash1-api22-smoke.cpp" "$REMOTE/smoke.cpp"
+          adb -s emulator-5554 shell "$REMOTE/bin/clang++-api22" -O0 "$REMOTE/smoke.cpp" -o "$REMOTE/smoke"
+          SMOKE_OUTPUT="$(adb -s emulator-5554 shell "LD_LIBRARY_PATH='$REMOTE/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/smoke'" | tr -d '\\r')"
           test "$SMOKE_OUTPUT" = 3
-          adb pull "$REMOTE/smoke" "$RUNNER_TEMP/crash1-api22-smoke"
-          READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          adb -s emulator-5554 pull "$REMOTE/smoke" "$RUNNER_TEMP/crash1-api22-smoke"
+          READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf"
           "$READELF" -h "$RUNNER_TEMP/crash1-api22-smoke" | grep -q 'Class:.*ELF32'
           "$READELF" -h "$RUNNER_TEMP/crash1-api22-smoke" | grep -q 'Machine:.*ARM'
 
+      - name: Stop legacy Android emulator
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/crash1-api22-emulator.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/crash1-api22-emulator.pid")" 2>/dev/null || true
+          fi
