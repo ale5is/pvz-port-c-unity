@@ -47,6 +47,10 @@ jobs:
             build/psxrecomp-crash3/runtime/src/gpu_gl_renderer.c
           grep -q 'SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2")' \
             build/psxrecomp-crash3/runtime/src/main.cpp
+          grep -q 'clock_gettime(CLOCK_MONOTONIC, &ts)' \
+            build/psxrecomp-crash3/runtime/src/dma.c
+          ! grep -q 'timespec_get(&ts, TIME_UTC)' \
+            build/psxrecomp-crash3/runtime/src/dma.c
 
       - name: Install ARMv7 QEMU toolchain
         run: |
