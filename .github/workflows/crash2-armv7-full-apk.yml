@@ -76,6 +76,13 @@ jobs:
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-armv7-fiber.patch"
           grep -q 'PSX_ANDROID_FORCE_SOFTWARE_RENDERER=1' \
             build/crash2-upstream/_build/tomba2-android-framework/psxrecomp-v4/runtime/runtime.cmake
+          grep -q 'target_link_libraries(${target} PRIVATE GLESv2 EGL android log)' \
+            build/crash2-upstream/_build/tomba2-android-framework/psxrecomp-v4/runtime/runtime.cmake
+          if grep -q 'target_link_libraries(${target} PRIVATE GLESv3 EGL android log)' \
+            build/crash2-upstream/_build/tomba2-android-framework/psxrecomp-v4/runtime/runtime.cmake; then
+            echo 'GLES3 link dependency is not allowed for the Mali-450 GLES2 target' >&2
+            exit 1
+          fi
           grep -q 'SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2")' \
             build/crash2-upstream/_build/tomba2-android-framework/psxrecomp-v4/runtime/src/main.cpp
           grep -q 'defined(__arm__)' \
@@ -137,8 +144,8 @@ jobs:
             grep -q 'Machine:.*ARM' "build/apk-native/$lib.header"
           done
           "$READELF" -d build/apk-native/libmain.so | tee build/apk-native/libmain.dynamic.txt
-          if grep -Eq 'libvulkan\.so|libaaudio\.so' build/apk-native/libmain.dynamic.txt; then
-            echo 'Unexpected Vulkan or AAudio dependency for API22/GLES2 target' >&2
+          if grep -Eq 'libvulkan\.so|libaaudio\.so|libGLESv3\.so' build/apk-native/libmain.dynamic.txt; then
+            echo 'Unexpected Vulkan, AAudio or GLES3 dependency for API22/GLES2 target' >&2
             exit 1
           fi
           "$AAPT" dump xmltree "$APK" AndroidManifest.xml | tee build/apk-manifest.txt
