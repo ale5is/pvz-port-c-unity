@@ -7,6 +7,9 @@ if len(sys.argv) != 2:
     raise SystemExit("usage: check_android5_game_active_entities.py <horizon-source-root>")
 
 game = (Path(sys.argv[1]).resolve() / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
+root = Path(sys.argv[1]).resolve()
+block_entity_anims = (root / "crates/horizon-client/src/game/block_entity_anims.rs").read_text(encoding="utf-8")
+render_tick = (root / "crates/horizon-client/src/game/render_tick.rs").read_text(encoding="utf-8")
 start = game.index("    fn entity_geometry(")
 end = game.index("    pub(crate) fn destroy_block_progress(", start)
 method = game[start:end]
@@ -33,5 +36,17 @@ for marker in (
         raise SystemExit("Block-entity extraction lost existing vanilla/mod behavior: " + marker)
 if "let pack_shadows =\n            self.dim == Dim::Overworld && self.game_backend()" not in method:
     raise SystemExit("Entity-shadow capability must remain Overworld-only")
+
+active_owner = "Self::game_backend_from(&self.renderer, &self.native_backend)"
+if f"let Some(r) = {active_owner} else {{" not in block_entity_anims:
+    raise SystemExit("Animated block-entity ticks must use the active backend, not the WGPU sidecar")
+if "let Some(r) = &self.renderer else {" in block_entity_anims:
+    raise SystemExit("Animated block-entity ticks still depend on the concrete WGPU sidecar")
+if "self.tick_gateway_servers();" not in block_entity_anims or "return;" not in block_entity_anims:
+    raise SystemExit("Server-side gateway tick fallback must remain when no render backend exists")
+if f"if let Some(r) = {active_owner} {{" not in render_tick:
+    raise SystemExit("Campfire particle extraction must use the active backend, including GLES2")
+if "if let Some(r) = &self.renderer {" in render_tick:
+    raise SystemExit("Campfire particles still disappear when Android has only the native backend")
 
 print("Game entity shadow and vanilla/mod block-entity active-backend dispatch: PASS")

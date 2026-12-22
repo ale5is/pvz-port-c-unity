@@ -575,9 +575,9 @@ jobs:
           python3 patches/horizon-078/renderer-game-active-stream.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_active_stream.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_game_active_stream_patcher.py
+          python3 tools/test_android5_game_active_entities_patcher.py
           python3 patches/horizon-078/renderer-game-active-entities.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_active_entities.py "$RUNNER_TEMP/horizon-078"
-          python3 tools/test_android5_game_active_entities_patcher.py
           python3 patches/horizon-078/renderer-game-active-surface.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_active_surface.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_game_active_surface_patcher.py

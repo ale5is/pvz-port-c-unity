@@ -698,7 +698,7 @@
         "renderer-game-native-slot.py",
         "renderer-game-native-shadow.py"
       ],
-      "reason": "Routes Game entity-shadow capability selection and vanilla/mod block-entity visibility/extraction through the active backend, preserving chunk-fade visibility, frustum/off-screen exceptions, culling, mod geometry and breaking overlays."
+      "reason": "Routes Game entity-shadow capability selection, vanilla/mod block-entity visibility/extraction, block-entity animation ticks and campfire particle extraction through the active backend. Preserves chunk-fade visibility, frustum/off-screen exceptions, culling, mod geometry, breaking overlays, allocation-free visitors and server ticker fallback when no backend exists."
     },
     {
       "file": "renderer-game-active-surface.py",
@@ -1035,12 +1035,12 @@
     {
       "file": "check_android5_game_active_entities.py",
       "runs_after": "renderer-game-active-entities.py",
-      "purpose": "Checks entity shadows and both vanilla/mod block-entity extraction paths use active backend capabilities without losing fade, culling or break-stage geometry."
+      "purpose": "Checks entity shadows, vanilla/mod block-entity extraction, animated block-entity ticks and campfire particles use active backend capabilities without losing fade, culling, break-stage geometry or server ticker fallback."
     },
     {
       "file": "test_android5_game_active_entities_patcher.py",
       "runs_after": "renderer-game-active-entities.py",
-      "purpose": "TDD red/green, exact active-backend owner migration, vanilla/mod behavior preservation, idempotence and conflict rejection fixture."
+      "purpose": "TDD red/green, active-backend owner migration across Game/block-entity/render-tick modules, vanilla/mod behavior preservation, idempotence and conflict rejection fixture."
     },
     {
       "file": "check_android5_game_active_surface.py",

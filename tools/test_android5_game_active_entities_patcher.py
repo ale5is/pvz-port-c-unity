@@ -7,6 +7,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "upstream/horizon-078/crates/horizon-client/src/game.rs"
+BLOCK_ENTITY_ANIMS = ROOT / "upstream/horizon-078/crates/horizon-client/src/game/block_entity_anims.rs"
+RENDER_TICK = ROOT / "upstream/horizon-078/crates/horizon-client/src/game/render_tick.rs"
 SLOT = ROOT / "patches/horizon-078/renderer-game-native-slot.py"
 SHADOW = ROOT / "patches/horizon-078/renderer-game-native-shadow.py"
 PATCHER = ROOT / "patches/horizon-078/renderer-game-active-entities.py"
@@ -26,8 +28,19 @@ def main() -> None:
         game_path = root / "crates/horizon-client/src/game.rs"
         game_path.parent.mkdir(parents=True, exist_ok=True)
         game_path.write_text(SOURCE.read_text(encoding="utf-8"), encoding="utf-8")
+        block_entity_anims_path = game_path.parent / "block_entity_anims.rs"
+        render_tick_path = game_path.parent / "render_tick.rs"
+        block_entity_anims_path.write_text(BLOCK_ENTITY_ANIMS.read_text(encoding="utf-8"), encoding="utf-8")
+        render_tick_path.write_text(RENDER_TICK.read_text(encoding="utf-8"), encoding="utf-8")
         run(sys.executable, str(SLOT), str(root))
         run(sys.executable, str(SHADOW), str(root))
+        stale_anims = block_entity_anims_path.read_text(encoding="utf-8")
+        stale_ticks = render_tick_path.read_text(encoding="utf-8")
+        if "let Some(r) = &self.renderer else {" not in stale_anims:
+            raise SystemExit("Expected the block-entity animation WGPU-sidecar regression fixture")
+        if "if let Some(r) = &self.renderer {" not in stale_ticks:
+            raise SystemExit("Expected the campfire particle WGPU-sidecar regression fixture")
+        print("TDD RED: block-entity animation and campfire particles still depend on the concrete WGPU owner")
 
         red = run(sys.executable, str(CHECKER), str(root), success=False)
         if "concrete WGPU owner" not in red.stderr:
@@ -37,14 +50,27 @@ def main() -> None:
         run(sys.executable, str(PATCHER), str(root))
         run(sys.executable, str(CHECKER), str(root))
         migrated = game_path.read_text(encoding="utf-8")
+        migrated_anims = block_entity_anims_path.read_text(encoding="utf-8")
+        migrated_ticks = render_tick_path.read_text(encoding="utf-8")
         run(sys.executable, str(PATCHER), str(root))
-        if game_path.read_text(encoding="utf-8") != migrated:
-            raise SystemExit("Active entity patcher is not byte-idempotent")
+        if (
+            game_path.read_text(encoding="utf-8") != migrated
+            or block_entity_anims_path.read_text(encoding="utf-8") != migrated_anims
+            or render_tick_path.read_text(encoding="utf-8") != migrated_ticks
+        ):
+            raise SystemExit("Active entity patcher is not byte-idempotent across Game and tick modules")
 
         conflict = root / "conflict"
         conflict_game = conflict / "crates/horizon-client/src/game.rs"
         conflict_game.parent.mkdir(parents=True, exist_ok=True)
         conflict_game.write_text(migrated.replace(
+            "if let Some(r) = Self::game_backend_from(&self.renderer, &self.native_backend) {",
+            "if let Some(r) = Self::game_backend_from(&self.renderer, &self.native_backend) { if let Some(r) = Self::game_backend_from(&self.renderer, &self.native_backend) {", 1), encoding="utf-8")
+        conflict_anims = conflict / "crates/horizon-client/src/game/block_entity_anims.rs"
+        conflict_ticks = conflict / "crates/horizon-client/src/game/render_tick.rs"
+        conflict_anims.parent.mkdir(parents=True, exist_ok=True)
+        conflict_anims.write_text(migrated_anims, encoding="utf-8")
+        conflict_ticks.write_text(migrated_ticks.replace(
             "if let Some(r) = Self::game_backend_from(&self.renderer, &self.native_backend) {",
             "if let Some(r) = Self::game_backend_from(&self.renderer, &self.native_backend) { if let Some(r) = Self::game_backend_from(&self.renderer, &self.native_backend) {", 1), encoding="utf-8")
         run(sys.executable, str(PATCHER), str(conflict), success=False)
