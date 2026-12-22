@@ -218,7 +218,7 @@ repository; no upstream source was copied into this public repository).
 2. GitHub Actions builds the ARMv7/API22 self-hosted Clang/LLD toolchain from
    pinned LLVM 20.1.8, assembles the API22 sysroot and compiler-rt archive,
    validates its ELF dependencies, then uploads/caches it before emulator
-   validation. Clang/LLD and the ARMv7 analyzer/recompiler artifacts have now passed their GitHub jobs; run [#51157622984](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51157622984) verified the cached compiler, uploaded both artifacts, and queued the corrected API22 ARMv7 emulator smoke. The earlier smoke exposed a non-interactive ZIP extraction collision, fixed by commit `fad3fbb` which clears the extraction directory before unpacking.
+   validation. Clang/LLD and the ARMv7 analyzer/recompiler artifacts passed their GitHub jobs in [#51157622984](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51157622984), but emulator smoke failed before compilation: the compiler ZIP contains case-distinct NDK headers that collide on macOS's case-insensitive filesystem. Inspection confirmed there are no exact duplicate ZIP paths. Commit `fad3fbb` only cleared the destination and did not fix this. Commit `db8697d` now pushes the archive intact and extracts it on the Android emulator's case-sensitive filesystem; this correction still needs a passing CI run.
 3. The install-first APK workflow stages the runtime, analyzer/recompiler,
    compiler ZIP, sysroot and headers. It verifies minSdk 22, `armeabi-v7a`,
    GLES2, required runtime libraries and absence of private disc/generated
