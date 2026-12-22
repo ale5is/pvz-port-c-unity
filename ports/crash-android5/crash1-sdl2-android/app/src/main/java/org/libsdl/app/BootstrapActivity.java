@@ -1072,7 +1072,7 @@ public final class BootstrapActivity extends Activity {
         File module = new File(gameRoot, "libcrash1game.so");
         File marker = new File(gameRoot, "libcrash1game.so.sha256");
         if (!source.isFile() || !wrapper.isFile() || !compilerSmokeMarker.isFile()
-                || !readText(compilerSmokeMarker).equals(CLANG_VERSION + "\n")
+                || !readText(compilerSmokeMarker).equals(CLANG_VERSION + "\n" + runtimeLinkFingerprint())
                 || !module.isFile() || module.length() == 0 || !marker.isFile()) return false;
         File config = new File(gameRoot, "game.toml");
         if (!config.isFile()) return false;
