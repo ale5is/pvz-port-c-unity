@@ -1,5 +1,4 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 1ceb8d0..4a67788 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -35 +35,4 @@ add_subdirectory(ps1Recomp)
