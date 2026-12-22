@@ -5,7 +5,8 @@ diff --git a/runtime/runtime.cmake b/runtime/runtime.cmake
          # SDLActivity resolves SDL_main via dlsym; SDL3's main shim lives in a
          # static archive, so force the reference or the linker drops it.
          target_link_options(${target} PRIVATE "-Wl,-u,SDL_main")
-         target_link_libraries(${target} PRIVATE GLESv3 EGL android log)
+-        target_link_libraries(${target} PRIVATE GLESv3 EGL android log)
++        target_link_libraries(${target} PRIVATE GLESv2 EGL android log)
 +        if(ANDROID_ABI STREQUAL "armeabi-v7a")
 +            target_compile_definitions(${target} PRIVATE
 +                PSX_ANDROID_FORCE_SOFTWARE_RENDERER=1)
