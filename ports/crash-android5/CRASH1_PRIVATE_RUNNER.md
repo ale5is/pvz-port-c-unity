@@ -24,11 +24,11 @@ It requires these existing local files:
 - `disc\Crash Bandicoot (USA).cue`
 - `disc\Crash Bandicoot (USA).bin.boot.exe`
 
-Do not copy these files into the repository or the runner's `_work` directory manually. The workflow stages only the generated C++ and config into its temporary workspace, then removes them and the build intermediates in an `always()` cleanup step. The APK contains game code/config and is kept only in the private `builds` directory; it is not uploaded as an Actions artifact.
+Do not copy these files into the repository or the runner's `_work` directory manually. The workflow stages only the generated C++ and config into its temporary workspace, then removes them and the build intermediates in an `always()` cleanup step. It also uninstalls the exact NDK, CMake, SDK platform/build-tools packages and Ninja package used by this build. The Python/JDK action tool-cache entries are retained for reuse by other projects. The APK contains game code/config and is kept only in the private `builds` directory; it is not uploaded as an Actions artifact.
 
 ## Run the private build
 
-Open **Actions → Crash 1 private Android 5.1 ARMv7 build → Run workflow** on branch `port/crash-trilogy-android5-armv7`. Wait for the self-hosted job to finish. A successful run must pass the `PS1RECOMP_USE_STUB=OFF` + `PS1RECOMP_REQUIRE_GAME_C=ON` configure gate, native link, ELF32/ARM/GLES2 checks, Gradle APK assembly, and APK manifest checks.
+Open **Actions → Crash 1 private build dispatcher → Run workflow** (the small dispatcher is on `main`; it calls the reusable build workflow from `port/crash-trilogy-android5-armv7`). Wait for the self-hosted job to finish. A successful run must pass the `PS1RECOMP_USE_STUB=OFF` + `PS1RECOMP_REQUIRE_GAME_C=ON` configure gate, native link, ELF32/ARM/GLES2 checks, Gradle APK assembly, and APK manifest checks.
 
 Local output:
 

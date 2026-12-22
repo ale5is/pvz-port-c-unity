@@ -213,3 +213,13 @@ jobs:
           Remove-Item -LiteralPath 'build/ps1-recomp/ps1Runtime/src/recompiled_out.cpp' -Force -ErrorAction SilentlyContinue
           Remove-Item -LiteralPath 'ports/crash-android5/crash1-sdl2-android/app/src/main/assets/game.toml' -Force -ErrorAction SilentlyContinue
           Remove-Item -LiteralPath 'build' -Recurse -Force -ErrorAction SilentlyContinue
+          $sdkmanager = Get-Command sdkmanager.bat -ErrorAction SilentlyContinue
+          if ($sdkmanager) {
+            & $sdkmanager.Source --uninstall 'ndk;28.2.13676358' 'cmake;3.22.1' 'platforms;android-34' 'build-tools;34.0.0'
+            if ($LASTEXITCODE -ne 0) { throw 'Android NDK/CMake temporary package cleanup failed.' }
+          }
+          $python = Get-Command python -ErrorAction SilentlyContinue
+          if ($python) {
+            & $python.Source -m pip uninstall -y ninja
+            if ($LASTEXITCODE -ne 0) { throw 'Temporary Ninja package cleanup failed.' }
+          }
