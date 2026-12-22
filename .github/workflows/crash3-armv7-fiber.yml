@@ -90,6 +90,7 @@ jobs:
         run: |
           python3 "$GITHUB_WORKSPACE/ports/crash-android5/scripts/apply_crash3_android5_config.py" build/crash3-game
           grep -q 'set(PSX_ENABLE_VULKAN OFF CACHE BOOL "No Vulkan on GLES2 target" FORCE)' build/crash3-game/CMakeLists.txt
+          grep -q 'set(PSX_REWIND OFF CACHE BOOL "No rewind backend on Android 5 low-end devices" FORCE)' build/crash3-game/CMakeLists.txt
           grep -q 'set(PSX_RECOMP_UI OFF CACHE BOOL "Android native activity UI" FORCE)' build/crash3-game/CMakeLists.txt
           grep -q 'renderer = "software"' build/crash3-game/game.toml
 
@@ -105,7 +106,8 @@ jobs:
             -DPSXRECOMP_REQUIRE_GAME_C=OFF \
             -DPSX_ENABLE_VULKAN=OFF \
             -DPSX_RECOMP_UI=OFF \
-            -DPSX_SETUP_WIZARD=OFF
+            -DPSX_SETUP_WIZARD=OFF \
+            -DPSX_REWIND=OFF
 
       - name: Build Android shared runtime host
         run: |
