@@ -1165,21 +1165,33 @@ public final class BootstrapActivity extends Activity {
     private Thread captureProcessOutput(final Process process, final File log) {
         Thread reader = new Thread(new Runnable() {
             @Override public void run() {
-                try (InputStream input = process.getInputStream();
-                     FileOutputStream output = new FileOutputStream(log)) {
+                FileOutputStream output = null;
+                try (InputStream input = process.getInputStream()) {
+                    try { output = new FileOutputStream(log); }
+                    catch (Exception logUnavailable) { output = null; }
                     byte[] buffer = new byte[8192];
                     int count;
                     long written = 0L;
                     final long maximumLogBytes = 4L * 1024L * 1024L;
                     while ((count = input.read(buffer)) != -1) {
-                        if (written < maximumLogBytes) {
-                            int keep = (int) Math.min((long) count, maximumLogBytes - written);
-                            output.write(buffer, 0, keep);
-                            written += keep;
+                        if (output != null && written < maximumLogBytes) {
+                            try {
+                                int keep = (int) Math.min((long) count, maximumLogBytes - written);
+                                output.write(buffer, 0, keep);
+                                written += keep;
+                            } catch (Exception logWriteFailed) {
+                                try { output.close(); } catch (Exception ignored) { }
+                                output = null;
+                            }
                         }
                     }
-                    output.getFD().sync();
                 } catch (Exception ignored) { }
+                finally {
+                    if (output != null) {
+                        try { output.getFD().sync(); } catch (Exception ignored) { }
+                        try { output.close(); } catch (Exception ignored) { }
+                    }
+                }
             }
         }, "Crash1-process-output");
         reader.setDaemon(true);
