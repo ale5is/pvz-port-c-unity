@@ -43,6 +43,17 @@ class ApplyPsxRecompAndroid5Tests(unittest.TestCase):
         SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");
 #endif
     }
+
+static std::filesystem::path exe_dir_from_argv(const char* argv0) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path exe_dir;
+    if (exe_dir.empty() && argv0 && argv0[0]) {
+        exe_dir = PSXRecompV4::host_absolute(argv0, ec).parent_path();
+        if (ec) exe_dir.clear();
+    }
+    return exe_dir;
+}
 """,
                 encoding="utf-8",
             )
@@ -108,6 +119,20 @@ class ApplyPsxRecompAndroid5Tests(unittest.TestCase):
                 '        endif()',
                 runtime_cmake,
             )
+            main_source = (
+                framework / "runtime" / "src" / "main.cpp"
+            ).read_text(encoding="utf-8")
+            self.assertIn(
+                'SDL_GetPrefPath("Pavo", "Crash3")', main_source
+            )
+            self.assertIn("SDL_free(android_pref_path);", main_source)
+            self.assertIn(
+                "throw std::runtime_error(\"SDL_GetPrefPath failed; refusing to use read-only APK library directory\")",
+                main_source,
+            )
+            android_path = main_source.index("#ifdef __ANDROID__", main_source.index("exe_dir_from_argv"))
+            desktop_fallback = main_source.index("if (exe_dir.empty() && argv0", android_path)
+            self.assertLess(android_path, desktop_fallback)
 
 
 if __name__ == "__main__":

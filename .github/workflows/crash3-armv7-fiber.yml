@@ -103,6 +103,10 @@ jobs:
             build/crash3-game/CMakeLists.txt
           grep -q 'SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2")' \
             build/psxrecomp-crash3/runtime/src/main.cpp
+          grep -q 'SDL_GetPrefPath("Pavo", "Crash3")' \
+            build/psxrecomp-crash3/runtime/src/main.cpp
+          grep -q 'refusing to use read-only APK library directory' \
+            build/psxrecomp-crash3/runtime/src/main.cpp
           grep -q 'clock_gettime(CLOCK_MONOTONIC, &ts)' \
             build/psxrecomp-crash3/runtime/src/dma.c
           ! grep -q 'timespec_get(&ts, TIME_UTC)' \

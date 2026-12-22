@@ -115,6 +115,35 @@ if main_source.count(old_netplay) != 1:
 main_source = main_source.replace(old_present, new_present, 1)
 main_source = main_source.replace(old_netplay, new_netplay, 1)
 
+# SDLActivity loads libmain.so from Android's read-only nativeLibraryDir. The
+# framework normally anchors every writable sidecar (settings, BIOS/disc cache,
+# memory cards, saves) beside argv[0], which is not writable on Android. Use
+# SDL's per-app writable preference directory instead, and fail closed rather
+# than silently falling back to the APK's native library directory.
+old_exe_dir = """static std::filesystem::path exe_dir_from_argv(const char* argv0) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path exe_dir;"""
+new_exe_dir = """static std::filesystem::path exe_dir_from_argv(const char* argv0) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+#ifdef __ANDROID__
+    char* android_pref_path = SDL_GetPrefPath("Pavo", "Crash3");
+    if (!android_pref_path || !android_pref_path[0]) {
+        if (android_pref_path) SDL_free(android_pref_path);
+        throw std::runtime_error("SDL_GetPrefPath failed; refusing to use read-only APK library directory");
+    }
+    fs::path android_writable_dir(android_pref_path);
+    SDL_free(android_pref_path);
+    return android_writable_dir;
+#endif
+    fs::path exe_dir;"""
+if main_source.count(old_exe_dir) != 1:
+    raise SystemExit(
+        f"expected one executable-directory resolver, found {main_source.count(old_exe_dir)}"
+    )
+main_source = main_source.replace(old_exe_dir, new_exe_dir, 1)
+
 # psxrecomp_add_runtime_target() assigns OUTPUT_NAME from EXE_NAME near the
 # end of the framework helper, after the target block above. Setting OUTPUT_NAME
 # beside add_library() is therefore overwritten by the game's EXE_NAME. SDL's
@@ -145,6 +174,6 @@ dma_cpp.write_text(dma_source, encoding="utf-8")
 game_cmake.write_text(game_source, encoding="utf-8")
 print(
     "Applied Android shared runtime, NDK system links, explicit SDL GLES2 "
-    "presentation, API-21-compatible monotonic DMA timing, and post-helper "
-    "libmain.so output naming."
+    "presentation, API-21-compatible monotonic DMA timing, writable SDL "
+    "per-app storage, and post-helper libmain.so output naming."
 )

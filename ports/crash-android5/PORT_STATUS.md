@@ -51,7 +51,9 @@ The API21 clock correction is also applied: the Android-only integration script 
 
 The SDL 3.4.10 Java activity loads `libSDL3.so` before `libmain.so`; the original framework CMake forced SDL static-only, which would leave the Android Java JNI loader without its SDL3 shared library. The Android patcher now builds SDL3 shared-only while preserving the desktop static settings, and CI checks both ELF32/ARM shared objects plus the `libmain.so` dependency on `libSDL3.so`.
 
-Failed runs that exposed the output-name issue: [#50939887829](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939887829) and [#50939875177](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939875177). First correction run [#50945220966](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50945220966) then exposed a workflow-ordering mistake: it checked the SDL/clock edits before running the integration patcher. Those checks have been moved after the patcher. The current run must confirm `libmain.so`; the next run will also check the separate SDL3 library. Do not claim a verified Android runtime until the ELF checks pass.
+The Android process also cannot write beside `argv[0]`: SDLActivity loads `libmain.so` from the APK's read-only native-library directory, while the framework normally anchors all settings, BIOS/disc caches, saves and memory cards beside that path. The patcher now redirects the Android executable-directory resolver to SDL's app-private `SDL_GetPrefPath("Pavo", "Crash3")`; it throws on failure rather than silently attempting writes beside the .so. Desktop behavior remains unchanged. The focused patcher test now pins this path override and its fail-closed behavior.
+
+Failed runs that exposed the output-name issue: [#50939887829](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939887829) and [#50939875177](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939875177). First correction run [#50945220966](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50945220966) then exposed a workflow-ordering mistake: it checked the SDL/clock edits before running the integration patcher. Those checks have been moved after the patcher. Run [#50945571976](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50945571976) on commit `2ffe5259` passed the QEMU, NDK, patcher, game-config and Android CMake configure gates and is currently compiling the shared runtime. The writable-storage fix was added after that run started, so it still needs a new CI build. Do not claim a verified Android runtime until the ELF checks pass.
 
 The Crash 3 framework is PolyForm Noncommercial 1.0.0. The project is not an MIT-only runtime; preserve and review both project and framework notices.
 
@@ -61,8 +63,8 @@ Preferred candidate: [PS1Recomp/ps1-recomp](https://github.com/PS1Recomp/ps1-rec
 
 ## Next engineering gates
 
-1. Re-run the Crash 3 ARMv7 workflow with the post-helper `libmain.so` output-name correction; require the shared-runtime ELF32/ARM/DYN checks to pass.
-2. Package the verified runtime with the SDL3 Android Java Activity/JNI shell, minSdk 22, GLES2 manifest feature, and ARMv7-only ABI. Packaging requirements are documented in `CRASH3_ANDROID_RUNTIME_AUDIT.md`.
+1. Re-run the Crash 3 ARMv7 workflow with the post-helper `libmain.so` output-name, SDL3 shared-library and writable-storage corrections; require both shared-runtime ELF32/ARM/DYN checks and the `DT_NEEDED` dependency check to pass.
+2. Package the verified runtime with the SDL3 Android Java Activity/JNI shell, minSdk 22, GLES2 manifest feature, ARMv7-only ABI, and app-private game-data staging. Packaging requirements are documented in `CRASH3_ANDROID_RUNTIME_AUDIT.md`.
 3. Build a stub-backed Crash 3 runtime for API22/ARMv7 before introducing game-specific generated code.
 4. Adapt disc/BIOS import and generation for `SCUS-94244` + the user's SCPH-1001 BIOS; never bundle either input.
 5. Avoid on-device recompilation until measured on 1 GiB hardware. Prefer host-side generation/cross-compilation with private local inputs.
