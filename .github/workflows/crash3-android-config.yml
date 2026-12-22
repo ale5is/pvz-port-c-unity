@@ -1,0 +1,31 @@
+name: Crash 3 Android 5.1 game config patch
+
+on:
+  push:
+    branches:
+      - port/crash-trilogy-android5-armv7
+    paths:
+      - ".github/workflows/crash3-android-config.yml"
+      - "ports/crash-android5/patches/crash3-android5-gles2-game-config.patch"
+  workflow_dispatch:
+
+jobs:
+  game-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout pinned Crash 3 game project
+        uses: actions/checkout@v4
+        with:
+          repository: alexbeavs-ps1-ports/crash-bandicoot-3-warped-recomp
+          ref: e6984dd0e73bdf21f36095b525c91739d2ce90f2
+          path: build/crash3
+      - name: Apply and verify Android target configuration
+        run: |
+          git -C build/crash3 apply --check \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/crash3-android5-gles2-game-config.patch"
+          git -C build/crash3 apply \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/crash3-android5-gles2-game-config.patch"
+          grep -q 'set(PSX_ENABLE_VULKAN OFF CACHE BOOL "No Vulkan on GLES2 target" FORCE)' build/crash3/CMakeLists.txt
+          grep -q 'set(PSX_RECOMP_UI OFF CACHE BOOL "Android uses native activity UI" FORCE)' build/crash3/CMakeLists.txt
+          grep -q 'renderer = "software"' build/crash3/game.toml
