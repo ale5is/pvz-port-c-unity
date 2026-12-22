@@ -41,6 +41,7 @@ public final class BootstrapActivity extends Activity {
     private static final String BOOT_EXE_NAME = BIN_NAME + ".boot.exe";
     private static final String TOOL_VERSION = "ps1recomp-49c4a516-armv7-api22-v1";
     private static final String CLANG_VERSION = "llvmorg-20.1.8-armv7-api22-v2";
+    private static final String MODULE_BUILD_VERSION = "pavo-module-v1-cxx20-o0-fmt-header-only-bsymbolic-v1";
     private static final Pattern CUE_FILE = Pattern.compile(
         "(?im)^\\s*FILE\\s+(?:\\\"([^\\\"]+)\\\"|([^\\s]+))\\s+(?:BINARY|MOTOROLA|WAVE)\\b"
     );
@@ -770,7 +771,8 @@ public final class BootstrapActivity extends Activity {
         String configPath = new File(gameRoot, "game.toml").getAbsolutePath();
         File config = new File(configPath);
         if (!config.isFile()) return "The generated private game configuration is missing.";
-        String expectedMarker = CLANG_VERSION + "\n" + sourceSha + "\n" + sha256File(config)
+        String expectedMarker = CLANG_VERSION + "\n" + MODULE_BUILD_VERSION + "\n"
+            + sourceSha + "\n" + sha256File(config)
             + "\n" + sha256File(wrapper) + "\n";
         if (module.isFile() && module.length() > 0 && verifyArmElf32(module)
                 && marker.isFile() && readText(marker).equals(expectedMarker)) return null;
@@ -795,6 +797,7 @@ public final class BootstrapActivity extends Activity {
         command.add("-B" + new File(toolchain, "bin").getAbsolutePath());
         command.add("-fuse-ld=lld");
         command.add("-std=c++20");
+        command.add("-DFMT_HEADER_ONLY");
         command.add("-stdlib=libc++");
         // Generated PS1 code is one large translation unit; O0 materially
         // reduces compiler peak memory on 1-GiB Android 5.1 devices.
@@ -897,7 +900,8 @@ public final class BootstrapActivity extends Activity {
         if (!source.isFile() || !wrapper.isFile() || !module.isFile() || module.length() == 0 || !marker.isFile()) return false;
         File config = new File(gameRoot, "game.toml");
         if (!config.isFile()) return false;
-        String expected = CLANG_VERSION + "\n" + sha256File(source) + "\n" + sha256File(config)
+        String expected = CLANG_VERSION + "\n" + MODULE_BUILD_VERSION + "\n"
+            + sha256File(source) + "\n" + sha256File(config)
             + "\n" + sha256File(wrapper) + "\n";
         return readText(marker).equals(expected) && verifyArmElf32(module);
     }

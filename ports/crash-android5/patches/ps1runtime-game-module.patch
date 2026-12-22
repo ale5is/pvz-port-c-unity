@@ -199,13 +199,27 @@ index 142f648..f732593 100644
  
  // Lockstep mode advances the SPU from the VBlank tick instead, so voice state
  // depends on VBlanks, not on wall time the client spends thinking.
-@@ -562,6 +570,21 @@ int main(int argc, char *argv[]) {
+@@ -562,6 +570,35 @@ int main(int argc, char *argv[]) {
      std::cerr << "No ELF/EXE path provided (via argument or --config)\n";
      return 1;
    }
 +  std::string game_module_path;
 +#if defined(__ANDROID__)
 +  try {
++    // The bootstrap passes an absolute game.toml path. Resolve relative
++    // disc/module/memcard paths against the private game directory.
++    std::error_code pathError;
++    const auto absoluteConfig = std::filesystem::absolute(config_path, pathError);
++    if (pathError) {
++      fmt::print(stderr, "Failed to resolve game.toml path: {}\n", pathError.message());
++      return 1;
++    }
++    config_path = absoluteConfig.string();
++    std::filesystem::current_path(absoluteConfig.parent_path(), pathError);
++    if (pathError) {
++      fmt::print(stderr, "Failed to enter private game directory: {}\n", pathError.message());
++      return 1;
++    }
 +    auto cfg = toml::parse(config_path);
 +    if (cfg.contains("game_module_path"))
 +      game_module_path = toml::find<std::string>(cfg, "game_module_path");

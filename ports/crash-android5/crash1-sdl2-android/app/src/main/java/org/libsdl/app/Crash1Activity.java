@@ -1,10 +1,12 @@
 package org.libsdl.app;
 
+import java.io.File;
+
 /** SDL2 native activity for the ARMv7 Crash 1 runtime. */
 public final class Crash1Activity extends SDLActivity {
     @Override
     protected String[] getArguments() {
-        // game.toml and the user's disc files are staged in SDL_GetPrefPath().
-        return new String[0];
+        File config = new File(new File(getFilesDir(), "Pavo/Crash1"), "game.toml");
+        return new String[] {"--config", config.getAbsolutePath()};
     }
 }

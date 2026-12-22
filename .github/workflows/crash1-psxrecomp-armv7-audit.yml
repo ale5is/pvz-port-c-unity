@@ -312,12 +312,12 @@ jobs:
           #include "runtime/cpu_context.h"
           #include <fmt/format.h>
           #include <cstdint>
-          #include <string>
+          #include <cstdio>
           using recomp_func_t = void (*)(uint8_t *, recomp_context *);
           void recomp_init_dispatch_table() {}
           recomp_func_t recomp_lookup(uint32_t address) { (void)address; return nullptr; }
           void recomp_dispatch(uint8_t *ram, recomp_context *ctx, uint32_t addr) { (void)ram; (void)ctx; (void)addr; }
-          __attribute__((used)) std::string pavo_fmt_probe() { return fmt::format("probe {}", 22); }
+          __attribute__((used)) void pavo_fmt_probe() { fmt::print(stderr, "probe {:08X}\n", 22); }
           EOF
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           HOST="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
@@ -353,6 +353,7 @@ jobs:
           grep -E 'pavo_game_get_api|pavo_raise_v1|pavo_fmt_probe' build/crash1-apk/fmt-dynsym.txt
           grep -q 'Class:.*ELF32' build/crash1-apk/fmt-header.txt
           grep -q 'pavo_game_get_api' build/crash1-apk/fmt-dynsym.txt
+          grep -q 'Shared library: \[libmain.so\]' build/crash1-apk/fmt-dynamic.txt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
