@@ -225,6 +225,9 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Test generated Crash 1 Android config path rewrite
+        run: python3 -m unittest discover -s ports/crash-android5/crash1-sdl2-android/tests -v
+
       - name: Assemble SDL2 Android 5.1 ARMv7 APK shell
         run: |
           mkdir -p build/crash1-android
@@ -249,8 +252,9 @@ jobs:
           assert 'Crash Bandicoot (USA).cue' in bootstrap
           assert 'BIOS' not in bootstrap
           assert 'extends SDLActivity' in activity
-          assert 'disc/Crash Bandicoot (USA).bin.boot.exe' in config
-          assert 'disc/Crash Bandicoot (USA).cue' in config
+          assert '[disc]' in config
+          assert 'exe_path = "disc/Crash Bandicoot (USA).bin.boot.exe"' in config
+          assert 'cue_path = "disc/Crash Bandicoot (USA).cue"' in config
           PY
           cd build/crash1-android
           chmod +x gradlew
