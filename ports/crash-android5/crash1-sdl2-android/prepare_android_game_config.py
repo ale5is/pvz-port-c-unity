@@ -1,5 +1,5 @@
-#!/usr/bin/env python3
-"""Rewrite only the disc paths in a generated PS1Recomp Crash 1 TOML."""
+﻿#!/usr/bin/env python3
+"""Prepare analyzer-generated PS1Recomp TOML for the Crash 1 Android app."""
 
 from __future__ import annotations
 
@@ -17,10 +17,15 @@ def prepare_config(source: Path, destination: Path) -> None:
     text = source.read_text(encoding="utf-8")
     # Fail closed on invalid analyzer output before editing it.
     parsed = tomllib.loads(text)
-    if not isinstance(parsed.get("disc"), dict):
-        raise ValueError("generated config has no [disc] table")
-    if "exe_path" not in parsed["disc"] or "cue_path" not in parsed["disc"]:
-        raise ValueError("generated [disc] table must contain exe_path and cue_path")
+    binary = parsed.get("binary")
+    if not isinstance(binary, dict) or not isinstance(binary.get("path"), str):
+        raise ValueError("generated config must contain [binary].path")
+    disc = parsed.get("disc")
+    if disc is not None:
+        if not isinstance(disc, dict):
+            raise ValueError("generated [disc] table is invalid")
+        if "exe_path" not in disc or "cue_path" not in disc:
+            raise ValueError("generated [disc] table must contain exe_path and cue_path")
 
     section = None
     replaced: set[str] = set()
@@ -29,24 +34,46 @@ def prepare_config(source: Path, destination: Path) -> None:
         header = re.match(r"^\s*\[([^\]]+)\]\s*(?:#.*)?$", line)
         if header:
             section = header.group(1).strip()
-        if section == "disc":
+        key = None
+        if section == "binary":
+            key = re.match(r"^(\s*)(path)(\s*=).*$", line)
+        elif section == "disc":
             key = re.match(r"^(\s*)(exe_path|cue_path)(\s*=).*$", line)
-            if key:
-                name = key.group(2)
-                if name in replaced:
-                    raise ValueError(f"duplicate [disc].{name} key")
-                value = ANDROID_EXE_PATH if name == "exe_path" else ANDROID_CUE_PATH
-                line = f'{key.group(1)}{name}{key.group(3)} "{value}"\n'
-                replaced.add(name)
+        if key:
+            name = f"{section}.{key.group(2)}"
+            if name in replaced:
+                raise ValueError(f"duplicate [{section}].{key.group(2)} key")
+            value = (
+                ANDROID_CUE_PATH
+                if section == "disc" and key.group(2) == "cue_path"
+                else ANDROID_EXE_PATH
+            )
+            line = f'{key.group(1)}{key.group(2)}{key.group(3)} "{value}"\n'
+            replaced.add(name)
         output.append(line)
 
-    if replaced != {"exe_path", "cue_path"}:
-        raise ValueError("could not rewrite both [disc] paths")
+    expected = {"binary.path"}
+    if disc is None:
+        output.extend(
+            [
+                "\n[disc]\n",
+                f'exe_path = "{ANDROID_EXE_PATH}"\n',
+                f'cue_path = "{ANDROID_CUE_PATH}"\n',
+            ]
+        )
+    else:
+        expected.update({"disc.exe_path", "disc.cue_path"})
+    if replaced != expected:
+        raise ValueError(f"could not rewrite expected path keys: {sorted(expected - replaced)}")
 
     rewritten = "".join(output)
     checked = tomllib.loads(rewritten)
-    disc = checked["disc"]
-    if disc["exe_path"] != ANDROID_EXE_PATH or disc["cue_path"] != ANDROID_CUE_PATH:
+    if checked["binary"]["path"] != ANDROID_EXE_PATH:
+        raise ValueError("rewritten [binary].path failed validation")
+    if (
+        checked["disc"]["exe_path"] != ANDROID_EXE_PATH
+        or checked["disc"]["cue_path"] != ANDROID_CUE_PATH
+    ):
         raise ValueError("rewritten [disc] paths failed validation")
 
     destination.parent.mkdir(parents=True, exist_ok=True)

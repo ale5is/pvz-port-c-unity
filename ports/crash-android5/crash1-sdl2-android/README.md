@@ -15,12 +15,19 @@ The `.boot.exe` and generated `recompiled_out.cpp` must correspond to the exact 
 
 The installable stub APK is published as the `crash1-android5-api22-armv7-stub-debug-apk` artifact in [GitHub Actions run #50954648689](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50954648689). Download it from that run's **Artifacts** section. Do not mistake it for the final game build.
 
-For a private, user-disc build, from the pinned PS1Recomp checkout place the user's own USA `.bin` at the path expected by `tools/regen_crash.sh`, build its desktop `ps1Analyzer` and `ps1Recomp` tools, and run `tools/regen_crash.sh --recomp`. Then, from the workspace root, run:
 
-```sh
-python3 ports/crash-android5/crash1-sdl2-android/prepare_android_game_config.py \
-  /path/to/ps1-recomp/configs/crash_recomp.toml \
-  ports/crash-android5/crash1-sdl2-android/app/src/main/assets/game.toml
-```
+The public GitHub Actions workflow compiles only the stub-backed runtime/APK shell. Do not upload the disc, extracted boot executable, generated game C++, or private config to this public repository or its artifacts. To compile the actual game code on GitHub, first provide a private GitHub repository or private runner; the current public workflow cannot safely receive these inputs.
 
-This preserves the analyzer-generated `[memory_init]`, `[bss_mirrors]`, `[timing]`, and other runtime sections while changing only `[disc].exe_path` and `[disc].cue_path` to the app-private import names. Build with `PS1RECOMP_USE_STUB=OFF` and keep the generated game code, boot executable, and disc out of the public repository/artifacts.
+For a private, user-disc build, use the pinned PS1Recomp checkout and the user's own USA BIN/CUE pair. Build the desktop ps1Analyzer and ps1Recomp tools, then run the analyzer directly on the BIN (it extracts the boot executable from that same disc):
+
+    ps1Analyzer "/private/disc/Crash Bandicoot (USA).bin" /private/crash_recomp.toml
+    ps1Recomp /private/crash_recomp.toml /private/recompiled_out.cpp
+    python3 ports/crash-android5/crash1-sdl2-android/prepare_android_game_config.py /private/crash_recomp.toml ports/crash-android5/crash1-sdl2-android/app/src/main/assets/game.toml
+
+The helper accepts the analyzer's TOML directly. It preserves generated runtime tables, rewrites the host-specific binary path, and creates the Android [disc] table with app-relative paths. Build with PS1RECOMP_USE_STUB=OFF only in a private build environment; keep the generated game code, boot executable, and disc out of the public repository/artifacts.
+
+## Private disc analysis result
+
+The supplied USA BIN was parsed locally: 95 ISO9660 files, SCUS_949.00 extracted from that same BIN, 845 analyzer functions (170 PsyQ matches), and 788 emitted recompilation functions. The analyzer also reported 229 masked-hash and 65 full-hash PsyQ collisions; review that warning before treating gameplay as validated. The private generated C++ and disc files must never be committed or uploaded as public Actions artifacts.
+
+The generated game C++ has **not** yet been compiled into the Android runtime. The successful public workflow remains a stub APK. A real ARMv7 build and physical Mali-450 validation are still required.
