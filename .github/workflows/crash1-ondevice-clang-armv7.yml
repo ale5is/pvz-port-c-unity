@@ -256,24 +256,70 @@ jobs:
         run: |
           set -euo pipefail
           REMOTE=/data/local/tmp/crash1-clang-armv7-api22
-          printf 'no\\n' | timeout 90 avdmanager create avd --force \
-            -n crash1-api22-armv7 \
-            -k 'system-images;android-22;google_apis;armeabi-v7a' \
-            --device pixel_2
+          IMAGE="$ANDROID_HOME/system-images/android-22/google_apis/armeabi-v7a"
+          test -s "$IMAGE/system.img"
+          test -s "$IMAGE/ramdisk.img"
+          # API 22 Google APIs image lacks devices.xml on current SDK tools.
+          # Create minimal AVD metadata directly, without avdmanager.
+          AVD_ROOT="$HOME/.android/avd"
+          AVD_DIR="$AVD_ROOT/crash1-api22-armv7.avd"
+          mkdir -p "$AVD_DIR"
+          cat > "$AVD_ROOT/crash1-api22-armv7.ini" <<EOF
+          avd.ini.encoding=UTF-8
+          path=$AVD_DIR
+          path.rel=avd/crash1-api22-armv7.avd
+          EOF
+          cat > "$AVD_DIR/config.ini" <<EOF
+          AvdId=crash1-api22-armv7
+          avd.ini.displayname=Crash1 API 22 ARMv7
+          abi.type=armeabi-v7a
+          disk.dataPartition.size=512M
+          hw.accelerometer=no
+          hw.audioInput=no
+          hw.battery=yes
+          hw.camera.back=none
+          hw.camera.front=none
+          hw.cpu.arch=arm
+          hw.cpu.ncore=2
+          hw.dPad=no
+          hw.gps=no
+          hw.gpu.enabled=yes
+          hw.gpu.mode=swiftshader_indirect
+          hw.keyboard=yes
+          hw.lcd.density=160
+          hw.lcd.height=800
+          hw.lcd.width=480
+          hw.ramSize=1024
+          image.sysdir.1=system-images/android-22/google_apis/armeabi-v7a/
+          runtime.network.latency=none
+          runtime.network.speed=full
+          showDeviceFrame=no
+          tag.display=Google APIs
+          tag.id=google_apis
+          vm.heapSize=128
+          EOF
           "$ANDROID_HOME/emulator/emulator" -avd crash1-api22-armv7 \
             -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -accel off \
             > "$RUNNER_TEMP/crash1-api22-emulator.log" 2>&1 &
-          timeout 300 adb wait-for-device
+          timeout 60 adb wait-for-device || {
+            cat "$RUNNER_TEMP/crash1-api22-emulator.log"
+            adb devices -l
+            exit 1
+          }
           BOOTED=0
-          for attempt in $(seq 1 120); do
+          for attempt in $(seq 1 180); do
             if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
               BOOTED=1
               break
             fi
             sleep 5
           done
-          test "$BOOTED" = 1 || { cat "$RUNNER_TEMP/crash1-api22-emulator.log"; exit 1; }
+          test "$BOOTED" = 1 || {
+            cat "$RUNNER_TEMP/crash1-api22-emulator.log"
+            adb shell getprop ro.build.version.sdk || true
+            exit 1
+          }
           test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 22
           test "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" = armeabi-v7a
           adb shell mkdir -p "$REMOTE"
