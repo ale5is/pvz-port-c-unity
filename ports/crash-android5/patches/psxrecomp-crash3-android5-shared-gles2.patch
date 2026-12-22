@@ -1,0 +1,63 @@
+diff --git a/runtime/runtime.cmake b/runtime/runtime.cmake
+--- a/runtime/runtime.cmake
++++ b/runtime/runtime.cmake
+@@ -1713,6 +1713,16 @@
+-    add_executable(${target}
++    if(ANDROID)
++        # SDLActivity loads the Android game entry point from libmain.so.
++        add_library(${target} SHARED
++            ${PSXRECOMP_RUNTIME_SOURCES}
++            ${mode_source}
++            ${generated_sources}
++            ${PSXRT_EXTRAS_SOURCES}
++        )
++        set_target_properties(${target} PROPERTIES OUTPUT_NAME main)
++    else()
++        add_executable(${target}
+         ${PSXRECOMP_RUNTIME_SOURCES}
+         ${mode_source}
+         ${generated_sources}
+         ${PSXRT_EXTRAS_SOURCES}
+-    )
++        )
++    endif()
+@@ -2444,1 +2454,4 @@
+-    if(WIN32 OR MINGW)
++    if(ANDROID)
++        find_package(Threads REQUIRED)
++        target_link_libraries(${target} PRIVATE android log EGL GLESv2 Threads::Threads ${CMAKE_DL_LIBS})
++    elseif(WIN32 OR MINGW)
+diff --git a/runtime/src/gpu_gl_renderer.c b/runtime/src/gpu_gl_renderer.c
+--- a/runtime/src/gpu_gl_renderer.c
++++ b/runtime/src/gpu_gl_renderer.c
+@@ -109,5 +109,14 @@
+ #include <SDL3/SDL_opengl.h>
+ #else
+ #include <SDL_opengl.h>
+ #endif
++#if defined(__ANDROID__)
++/* The Android product selects the CPU PS1 rasterizer and SDL GLES2 presenter.
++ * These desktop-only GL entry points are unreachable because GL init fails
++ * closed below; keep the translation unit linkable against GLESv2. */
++extern void APIENTRY glClearDepthf(GLfloat depth);
++static void psx_android_gl_clear_depth(GLdouble depth) { glClearDepthf((GLfloat)depth); }
++static void psx_android_gl_read_buffer(GLenum source) { (void)source; }
++static void psx_android_gl_get_tex_image(GLenum target, GLint level, GLenum format, GLenum type, void *pixels) { (void)target; (void)level; (void)format; (void)type; (void)pixels; }
++#define glClearDepth psx_android_gl_clear_depth
++#define glReadBuffer psx_android_gl_read_buffer
++#define glGetTexImage psx_android_gl_get_tex_image
++#endif
+ #include <limits.h>
+@@ -6708,2 +6717,6 @@
+ int gl_renderer_init_context(SDL_Window *win) {
++#if defined(__ANDROID__)
++    (void)win;
++    return 0;
++#else
+     s_win = win;
+@@ -6797,4 +6810,5 @@
+         return 0;
+     }
+     return 1;
++#endif
+ }
