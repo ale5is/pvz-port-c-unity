@@ -30,7 +30,7 @@ diff --git a/runtime/runtime.cmake b/runtime/runtime.cmake
 diff --git a/runtime/src/gpu_gl_renderer.c b/runtime/src/gpu_gl_renderer.c
 --- a/runtime/src/gpu_gl_renderer.c
 +++ b/runtime/src/gpu_gl_renderer.c
-@@ -109,5 +109,14 @@
+@@ -109,5 +109,17 @@
  #include <SDL3/SDL_opengl.h>
  #else
  #include <SDL_opengl.h>
@@ -48,14 +48,14 @@ diff --git a/runtime/src/gpu_gl_renderer.c b/runtime/src/gpu_gl_renderer.c
 +#define glGetTexImage psx_android_gl_get_tex_image
 +#endif
  #include <limits.h>
-@@ -6708,2 +6717,6 @@
+@@ -6708,2 +6720,6 @@
  int gl_renderer_init_context(SDL_Window *win) {
 +#if defined(__ANDROID__)
 +    (void)win;
 +    return 0;
 +#else
      s_win = win;
-@@ -6797,4 +6810,5 @@
+@@ -6797,4 +6813,5 @@
          return 0;
      }
      return 1;
