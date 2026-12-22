@@ -1,7 +1,7 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -13,9 +13,21 @@
+@@ -15,9 +15,21 @@
  # Scaffold prompts / flags fill these. Without recomp-ui, PSX_RECOMP_UI is OFF.
  # Setup-host CI requires WIZARD_CMAKE_BLOCK / ENABLE_SETUP_WIZARD
  # FORCE_SETUP_HOST alone does not open first-run / Generate & rebuild).
