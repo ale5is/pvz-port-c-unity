@@ -84,7 +84,7 @@ jobs:
 
       - name: Build self-hosted Android Clang and LLD
         run: |
-          cmake --build build/clang-android-armv7 --parallel 2 --target clang ld.lld
+          cmake --build build/clang-android-armv7 --parallel 2 --target clang lld
 
       - name: Assemble minimal Android ARMv7 C++ toolchain and API 22 sysroot
         run: |
