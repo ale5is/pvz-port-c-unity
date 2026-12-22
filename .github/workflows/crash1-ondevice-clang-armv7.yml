@@ -1,11 +1,7 @@
 name: Crash 1 Android 5.1 self-hosted Clang ARMv7 toolchain
 
 on:
-  push:
-    branches:
-      - port/crash-trilogy-android5-armv7
-    paths:
-      - '.github/workflows/crash1-ondevice-clang-armv7.yml'
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -43,6 +39,20 @@ jobs:
       - name: Configure Clang and LLD to run natively on Android ARMv7 API 22
         run: |
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          # LLVM cross-builds need native TableGen binaries on the Ubuntu
+          # runner. Build those first; the Android build below consumes them.
+          cmake -S build/llvm-project/llvm -B build/llvm-host -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS='clang' \
+            -DLLVM_TARGETS_TO_BUILD=ARM \
+            -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_LIBEDIT=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_LZMA=OFF -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DCLANG_ENABLE_STATIC_ANALYZER=OFF -DCLANG_ENABLE_ARCMT=OFF \
+            -DCLANG_ENABLE_FORMAT=OFF -DCLANG_ENABLE_REPL=OFF
+          cmake --build build/llvm-host --parallel 2 --target llvm-tblgen clang-tblgen
           cmake -S build/llvm-project/llvm -B build/clang-android-armv7 -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=armeabi-v7a \
@@ -54,6 +64,9 @@ jobs:
             -DLLVM_TARGETS_TO_BUILD=ARM \
             -DLLVM_HOST_TRIPLE=armv7a-linux-androideabi22 \
             -DLLVM_DEFAULT_TARGET_TRIPLE=armv7a-linux-androideabi22 \
+            -DLLVM_TABLEGEN="$GITHUB_WORKSPACE/build/llvm-host/bin/llvm-tblgen" \
+            -DCLANG_TABLEGEN="$GITHUB_WORKSPACE/build/llvm-host/bin/clang-tblgen" \
+            -DLLVM_NATIVE_TOOL_DIR="$GITHUB_WORKSPACE/build/llvm-host/bin" \
             -DLLVM_TARGET_ARCH=ARM \
             -DLLVM_ENABLE_RTTI=ON \
             -DLLVM_ENABLE_EH=ON \
@@ -101,8 +114,8 @@ jobs:
           cp build/clang-android-armv7/bin/ld.lld "$OUT/bin/ld.lld"
           cp build/clang-android-armv7/bin/clang "$OUT/bin/clang++"
           cp -a build/clang-android-armv7/lib/clang/20/include/. "$OUT/lib/clang/20/include/"
-          cp -a "$SYSROOT/usr/include/." "$OUT/sysroot/usr/include/"
-          cp -a "$SYSROOT/usr/lib/arm-linux-androideabi/22/." \
+          cp -RL "$SYSROOT/usr/include/." "$OUT/sysroot/usr/include/"
+          cp -RL "$SYSROOT/usr/lib/arm-linux-androideabi/22/." \
             "$OUT/sysroot/usr/lib/arm-linux-androideabi/22/"
           cp "$SYSROOT/usr/lib/arm-linux-androideabi/libc++_shared.so" \
             "$OUT/sysroot/usr/lib/arm-linux-androideabi/"
@@ -111,6 +124,18 @@ jobs:
           BUILTINS="$NDK_HOST/lib/clang/19/lib/linux/arm/libclang_rt.builtins-arm-android.a"
           test -s "$BUILTINS"
           cp "$BUILTINS" "$OUT/lib/clang/20/lib/linux/arm/"
+          cat > "$OUT/smoke.cpp" <<'EOF'
+          #include <cstdio>
+          #include <vector>
+          int main() { std::vector<int> values{1, 2, 3}; std::printf("%zu\n", values.size()); return 0; }
+          EOF
+          "$NDK_HOST/bin/clang++" --target=armv7a-linux-androideabi22 \
+            --sysroot="$OUT/sysroot" -resource-dir="$NDK_HOST/lib/clang/19" \
+            -stdlib=libc++ -fuse-ld=lld -B"$NDK_HOST/bin" \
+            -O0 "$OUT/smoke.cpp" -o "$OUT/smoke-api22-armv7"
+          "$NDK_HOST/bin/llvm-readelf" -h "$OUT/smoke-api22-armv7" | grep -q 'Class:.*ELF32'
+          "$NDK_HOST/bin/llvm-readelf" -h "$OUT/smoke-api22-armv7" | grep -q 'Machine:.*ARM'
+          rm -f "$OUT/smoke.cpp" "$OUT/smoke-api22-armv7"
           "$NDK_HOST/bin/llvm-strip" "$OUT/bin/clang" "$OUT/bin/clang++" "$OUT/bin/ld.lld"
           chmod 0755 "$OUT/bin/clang" "$OUT/bin/clang++" "$OUT/bin/ld.lld"
           cat > "$OUT/BUILD-INFO.txt" <<'EOF'
@@ -136,10 +161,12 @@ jobs:
             grep -q 'Type:.*DYN' "$binary.header"
             "$READELF" -l "$binary" | grep -q '/system/bin/linker'
             "$READELF" -d "$binary" > "$binary.dynamic"
-            if grep -Eq 'libLLVM|libclang-cpp|libunwind\.so' "$binary.dynamic"; then
-              echo "Unexpected non-system shared dependency in $binary" >&2
-              exit 1
-            fi
+            while read -r dependency; do
+              case "$dependency" in
+                libc.so|libm.so|libdl.so|liblog.so|libandroid.so|libz.so|libc++_shared.so) ;;
+                *) echo "Unapproved compiler dependency $dependency in $binary" >&2; exit 1 ;;
+              esac
+            done < <(sed -n 's/.*Shared library: \[\(.*\)\].*/\1/p' "$binary.dynamic")
           done
           test -s out/crash1-clang-armv7-api22/sysroot/usr/include/c++/v1/vector
           test -s out/crash1-clang-armv7-api22/lib/clang/20/include/stdint.h

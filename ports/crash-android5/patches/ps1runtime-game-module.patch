@@ -1,0 +1,641 @@
+diff --git a/ps1Runtime/CMakeLists.txt b/ps1Runtime/CMakeLists.txt
+index 6652ac7..42f29f2 100644
+--- a/ps1Runtime/CMakeLists.txt
++++ b/ps1Runtime/CMakeLists.txt
+@@ -64,6 +64,11 @@ target_link_libraries(ps1Runtime_lib
+     PUBLIC fmt::fmt SDL2::SDL2
+ )
+ 
++if(ANDROID)
++    # The runtime archive is folded into libmain.so and must be PIC on ARMv7.
++    set_target_properties(ps1Runtime_lib PROPERTIES POSITION_INDEPENDENT_CODE ON)
++endif()
++
+ # Recompiled output generation (manual; see CONTRIBUTING.md)
+ # Auto-generation from spinningCube is disabled when using custom game configs.
+ # To regenerate manually:
+@@ -104,9 +109,28 @@ message(STATUS "PS1Recomp runtime source: ${RECOMP_SRC}")
+ if(ANDROID)
+     add_library(ps1Runtime SHARED
+         src/main_host.cpp
+-        ${RECOMP_SRC}
++        src/pavo_recomp_api.cpp
++        src/recomp_module_android.cpp
++    )
++    set_target_properties(ps1Runtime PROPERTIES
++        OUTPUT_NAME main
++        CXX_VISIBILITY_PRESET default
++        VISIBILITY_INLINES_HIDDEN OFF
++    )
++
++    if(RECOMP_SRC STREQUAL "src/recompiled_out_stub.cpp")
++        add_library(pavo_game_module SHARED src/recomp_game_module_stub.cpp)
++    else()
++        add_library(pavo_game_module SHARED src/recomp_game_module.cpp ${RECOMP_SRC})
++    endif()
++    target_include_directories(pavo_game_module PRIVATE include src)
++    target_link_libraries(pavo_game_module PRIVATE ps1Runtime)
++    target_link_options(pavo_game_module PRIVATE "-Wl,--no-undefined" "-Wl,-Bsymbolic")
++    set_target_properties(pavo_game_module PROPERTIES
++        OUTPUT_NAME crash1game
++        CXX_VISIBILITY_PRESET default
++        VISIBILITY_INLINES_HIDDEN OFF
+     )
+-    set_target_properties(ps1Runtime PROPERTIES OUTPUT_NAME main)
+ else()
+     add_executable(ps1Runtime
+         src/main_host.cpp
+@@ -130,3 +154,7 @@ target_link_libraries(ps1Runtime
+ if(NOT ANDROID)
+     target_link_libraries(ps1Runtime PRIVATE OpenGL::GL)
+ endif()
++
++if(ANDROID)
++    target_link_libraries(ps1Runtime PRIVATE dl)
++endif()
+diff --git a/ps1Runtime/include/runtime/cpu_context.h b/ps1Runtime/include/runtime/cpu_context.h
+index 8aed088..da4752a 100644
+--- a/ps1Runtime/include/runtime/cpu_context.h
++++ b/ps1Runtime/include/runtime/cpu_context.h
+@@ -142,4 +142,16 @@ class Bios;
+ struct recomp_context : public ps1::CPUContext {
+   ps1::Memory *mem = nullptr;
+   ps1::bios::Bios *bios = nullptr;
++  uint32_t exception_pending = 0;
++  uint32_t exception_cause = 0;
++  uint32_t exception_pc = 0;
++
++  // CPUContext::reset() clears only its base subobject. Reset the appended
++  // module ABI fault record explicitly as part of the full runtime context.
++  void reset() {
++    ps1::CPUContext::reset();
++    exception_pending = 0;
++    exception_cause = 0;
++    exception_pc = 0;
++  }
+ };
+diff --git a/ps1Runtime/include/runtime/pavo_recomp_api.h b/ps1Runtime/include/runtime/pavo_recomp_api.h
+new file mode 100644
+index 0000000..0750e2d
+--- /dev/null
++++ b/ps1Runtime/include/runtime/pavo_recomp_api.h
+@@ -0,0 +1,90 @@
++#ifndef PAVO_RECOMP_API_H
++#define PAVO_RECOMP_API_H
++
++#include <stdint.h>
++#include <stddef.h>
++
++#ifdef __cplusplus
++#define PAVO_NOEXCEPT noexcept
++extern "C" {
++#else
++#define PAVO_NOEXCEPT
++#endif
++
++#define PAVO_RECOMP_ABI_VERSION_V1 1u
++#define PAVO_EXCEPTION_HOST_ERROR_V1 0xFFFFFFFFu
++#define PAVO_EXCEPTION_BAD_VECTOR_V1 0xFFFFFFFEu
++#define PAVO_EXCEPTION_BAD_HLE_V1 0xFFFFFFFDu
++
++typedef struct pavo_recomp_context_v1 {
++    uint32_t r[32];
++    uint32_t pc;
++    uint32_t hi;
++    uint32_t lo;
++    uint32_t cop0[16];
++    uint32_t cop2d[32];
++    uint32_t cop2c[32];
++    void *mem;
++    void *bios;
++    uint32_t exception_pending;
++    uint32_t exception_cause;
++    uint32_t exception_pc;
++} pavo_recomp_context_v1;
++
++typedef void (*pavo_recomp_function_v1)(uint8_t *rdram,
++                                        pavo_recomp_context_v1 *ctx);
++
++typedef struct pavo_game_api_v1 {
++    uint32_t abi_version;
++    uint32_t struct_size;
++    int32_t (*init)(void);
++    void (*shutdown)(void);
++    void (*dispatch)(uint8_t *rdram, pavo_recomp_context_v1 *ctx,
++                     uint32_t guest_address);
++    pavo_recomp_function_v1 (*lookup)(uint32_t guest_address);
++} pavo_game_api_v1;
++
++const pavo_game_api_v1 *pavo_game_get_api(uint32_t requested_abi) PAVO_NOEXCEPT;
++
++uint8_t pavo_mem_read8_v1(pavo_recomp_context_v1 *ctx, uint32_t address) PAVO_NOEXCEPT;
++uint16_t pavo_mem_read16_v1(pavo_recomp_context_v1 *ctx, uint32_t address) PAVO_NOEXCEPT;
++uint32_t pavo_mem_read32_v1(pavo_recomp_context_v1 *ctx, uint32_t address) PAVO_NOEXCEPT;
++void pavo_mem_write8_v1(pavo_recomp_context_v1 *ctx, uint32_t address, uint32_t value) PAVO_NOEXCEPT;
++void pavo_mem_write16_v1(pavo_recomp_context_v1 *ctx, uint32_t address, uint32_t value) PAVO_NOEXCEPT;
++void pavo_mem_write32_v1(pavo_recomp_context_v1 *ctx, uint32_t address, uint32_t value) PAVO_NOEXCEPT;
++
++uint32_t pavo_gte_read_data_v1(pavo_recomp_context_v1 *ctx, uint32_t reg) PAVO_NOEXCEPT;
++void pavo_gte_write_data_v1(pavo_recomp_context_v1 *ctx, uint32_t reg, uint32_t value) PAVO_NOEXCEPT;
++uint32_t pavo_gte_read_control_v1(pavo_recomp_context_v1 *ctx, uint32_t reg) PAVO_NOEXCEPT;
++void pavo_gte_write_control_v1(pavo_recomp_context_v1 *ctx, uint32_t reg, uint32_t value) PAVO_NOEXCEPT;
++void pavo_gte_exec_v1(pavo_recomp_context_v1 *ctx, uint32_t opcode,
++                      uint32_t sf, uint32_t lm, uint32_t mx, uint32_t mv,
++                      uint32_t tv) PAVO_NOEXCEPT;
++
++void pavo_bios_drain_v1(pavo_recomp_context_v1 *ctx) PAVO_NOEXCEPT;
++void pavo_bios_execute_v1(pavo_recomp_context_v1 *ctx, uint32_t vector) PAVO_NOEXCEPT;
++void pavo_hle_call_v1(pavo_recomp_context_v1 *ctx, const char *name) PAVO_NOEXCEPT;
++void pavo_raise_v1(pavo_recomp_context_v1 *ctx, uint32_t cause,
++                   uint32_t guest_pc) PAVO_NOEXCEPT;
++
++#ifdef __cplusplus
++}
++#if UINTPTR_MAX == 0xFFFFFFFFu
++static_assert(sizeof(pavo_recomp_context_v1) == 480, "Pavo ARMv7 context size drift");
++static_assert(offsetof(pavo_recomp_context_v1, r) == 0, "Pavo r offset drift");
++static_assert(offsetof(pavo_recomp_context_v1, pc) == 128, "Pavo pc offset drift");
++static_assert(offsetof(pavo_recomp_context_v1, hi) == 132, "Pavo hi offset drift");
++static_assert(offsetof(pavo_recomp_context_v1, lo) == 136, "Pavo lo offset drift");
++static_assert(offsetof(pavo_recomp_context_v1, cop0) == 140, "Pavo cop0 offset drift");
++static_assert(offsetof(pavo_recomp_context_v1, cop2d) == 204, "Pavo cop2d offset drift");
++static_assert(offsetof(pavo_recomp_context_v1, cop2c) == 332, "Pavo cop2c offset drift");
++static_assert(offsetof(pavo_recomp_context_v1, mem) == 460, "Pavo mem offset drift");
++static_assert(offsetof(pavo_recomp_context_v1, bios) == 464, "Pavo bios offset drift");
++static_assert(offsetof(pavo_recomp_context_v1, exception_pending) == 468, "Pavo exception_pending offset drift");
++static_assert(offsetof(pavo_recomp_context_v1, exception_cause) == 472, "Pavo exception_cause offset drift");
++static_assert(offsetof(pavo_recomp_context_v1, exception_pc) == 476, "Pavo exception_pc offset drift");
++#endif
++#undef PAVO_NOEXCEPT
++#endif
++
++#endif
+diff --git a/ps1Runtime/src/main_host.cpp b/ps1Runtime/src/main_host.cpp
+index 142f648..f732593 100644
+--- a/ps1Runtime/src/main_host.cpp
++++ b/ps1Runtime/src/main_host.cpp
+@@ -3,6 +3,7 @@
+ // Game code runs in separate thread; main thread handles SDL events + rendering
+ 
+ #include "runtime/ps1_runtime_macros.h"
++#include "runtime/pavo_recomp_api.h"
+ #include <SDL2/SDL.h>
+ #include <array>
+ #include <atomic>
+@@ -379,8 +380,15 @@ void installWriteGuard(uint8_t *) {}
+ #endif
+ } // namespace
+ 
+-// Forward declaration -- generated by ps1Recomp in recompiled_out.cpp
++// The desktop executable still owns its generated dispatch table. Android
++// loads a per-disc DSO whose descriptor is versioned in pavo_recomp_api.h.
++#if defined(__ANDROID__)
++extern "C" bool pavo_recomp_load_module(const char *path) noexcept;
++extern "C" const pavo_game_api_v1 *pavo_recomp_get_api() noexcept;
++extern "C" void pavo_recomp_unload_module() noexcept;
++#else
+ extern void recomp_init_dispatch_table();
++#endif
+ 
+ // Lockstep mode advances the SPU from the VBlank tick instead, so voice state
+ // depends on VBlanks, not on wall time the client spends thinking.
+@@ -562,6 +570,21 @@ int main(int argc, char *argv[]) {
+     std::cerr << "No ELF/EXE path provided (via argument or --config)\n";
+     return 1;
+   }
++  std::string game_module_path;
++#if defined(__ANDROID__)
++  try {
++    auto cfg = toml::parse(config_path);
++    if (cfg.contains("game_module_path"))
++      game_module_path = toml::find<std::string>(cfg, "game_module_path");
++  } catch (const std::exception &e) {
++    fmt::print(stderr, "Failed to read game_module_path from {}: {}\n", config_path, e.what());
++    return 1;
++  }
++  if (game_module_path.empty()) {
++    fmt::print(stderr, "Android game.toml must define game_module_path\n");
++    return 1;
++  }
++#endif
+   fmt::print("ps1Runtime -- PS1 Hardware Simulation (Full Integration)\n");
+   printPadBindings();
+ 
+@@ -875,9 +898,16 @@ int main(int argc, char *argv[]) {
+       censusTo = std::strtoul(colon + 1, nullptr, 10);
+   }
+ 
+-  // Initialize dispatch table before starting the game
++  // Initialize the selected game implementation before starting the game.
++#if defined(__ANDROID__)
++  if (!pavo_recomp_load_module(game_module_path.c_str()))
++    return 1;
++  const pavo_game_api_v1 *gameApi = pavo_recomp_get_api();
++  if (!gameApi) return 1;
++#else
+   recomp_init_dispatch_table();
+   fmt::print("[Dispatch] Table initialized.\n");
++#endif
+ 
+   // BSS mirror addresses (per-game polling slots)
+   // Phase 2.2 retired the per-game VBlank counter BSS slot in favor of
+@@ -1392,7 +1422,22 @@ int main(int argc, char *argv[]) {
+     bios.setGameThreadId(std::this_thread::get_id());
+     try {
+       ctx.pc = entryPoint;
++#if defined(__ANDROID__)
++      ctx.exception_pending = 0;
++      ctx.exception_cause = 0;
++      ctx.exception_pc = 0;
++      gameApi->dispatch(memory.ramPtr(),
++                        reinterpret_cast<pavo_recomp_context_v1 *>(&ctx),
++                        entryPoint);
++      if (ctx.exception_pending) {
++        ctx.pc = ctx.exception_pc;
++        if (ctx.exception_cause == PAVO_EXCEPTION_HOST_ERROR_V1)
++          throw std::runtime_error("game module reported a host-side exception");
++        throw ps1::CpuException(static_cast<ps1::ExceptionCause>(ctx.exception_cause));
++      }
++#else
+       recomp_dispatch(memory.ramPtr(), &ctx, entryPoint);
++#endif
+     } catch (const ps1::CpuException &e) {
+       fmt::print("[Game] CPU Exception {} at PC=0x{:08X}\n",
+                  static_cast<uint32_t>(e.cause), ctx.pc);
+@@ -1643,6 +1688,10 @@ int main(int argc, char *argv[]) {
+     }
+   }
+ 
++#if defined(__ANDROID__)
++  pavo_recomp_unload_module();
++#endif
++
+   // Join vblank ticker (gameFinished is already set above, so it will exit)
+ 
+ 
+diff --git a/ps1Runtime/src/pavo_recomp_api.cpp b/ps1Runtime/src/pavo_recomp_api.cpp
+new file mode 100644
+index 0000000..f0e53f5
+--- /dev/null
++++ b/ps1Runtime/src/pavo_recomp_api.cpp
+@@ -0,0 +1,213 @@
++#include "runtime/pavo_recomp_api.h"
++
++#include "runtime/bios/bios.h"
++#include "runtime/cpu_context.h"
++#include "runtime/gte.h"
++#include "runtime/memory.h"
++#include "runtime/psyq/psyq_hle.h"
++
++#include <cstddef>
++#include <cstdint>
++#include <cstring>
++#include <stdexcept>
++
++#if defined(__arm__) && !defined(__aarch64__)
++static_assert(sizeof(void *) == 4, "Pavo game ABI v1 is ARMv7/32-bit only");
++static_assert(sizeof(ps1::CPUContext) == 460, "CPUContext ARMv7 layout drift");
++static_assert(offsetof(ps1::CPUContext, r) == 0, "CPUContext.r offset drift");
++static_assert(offsetof(ps1::CPUContext, pc) == 128, "CPUContext.pc offset drift");
++static_assert(offsetof(ps1::CPUContext, hi) == 132, "CPUContext.hi offset drift");
++static_assert(offsetof(ps1::CPUContext, lo) == 136, "CPUContext.lo offset drift");
++static_assert(offsetof(ps1::CPUContext, cop0) == 140, "CPUContext.cop0 offset drift");
++static_assert(offsetof(ps1::CPUContext, cop2d) == 204, "CPUContext.cop2d offset drift");
++static_assert(offsetof(ps1::CPUContext, cop2c) == 332, "CPUContext.cop2c offset drift");
++static_assert(offsetof(recomp_context, mem) == 460, "recomp_context.mem offset drift");
++static_assert(offsetof(recomp_context, bios) == 464, "recomp_context.bios offset drift");
++static_assert(offsetof(recomp_context, exception_pending) == 468, "recomp_context.exception_pending offset drift");
++static_assert(offsetof(recomp_context, exception_cause) == 472, "recomp_context.exception_cause offset drift");
++static_assert(offsetof(recomp_context, exception_pc) == 476, "recomp_context.exception_pc offset drift");
++static_assert(sizeof(recomp_context) == 480, "recomp_context ARMv7 size drift");
++#endif
++
++namespace {
++recomp_context *runtimeContext(pavo_recomp_context_v1 *ctx) noexcept {
++  return reinterpret_cast<recomp_context *>(ctx);
++}
++
++void recordFault(pavo_recomp_context_v1 *ctx, uint32_t cause,
++                 uint32_t pc) noexcept {
++  if (!ctx || ctx->exception_pending)
++    return;
++  ctx->exception_pending = 1;
++  ctx->exception_cause = cause;
++  ctx->exception_pc = pc;
++}
++
++template <typename Result, typename Fn>
++Result guarded(pavo_recomp_context_v1 *opaque, Result fallback, Fn &&fn) noexcept {
++  if (!opaque || opaque->exception_pending)
++    return fallback;
++  try {
++    return fn();
++  } catch (const ps1::CpuException &e) {
++    recordFault(opaque, static_cast<uint32_t>(e.cause), opaque->pc);
++  } catch (...) {
++    recordFault(opaque, PAVO_EXCEPTION_HOST_ERROR_V1, opaque->pc);
++  }
++  return fallback;
++}
++
++template <typename Fn>
++void guardedVoid(pavo_recomp_context_v1 *opaque, Fn &&fn) noexcept {
++  if (!opaque || opaque->exception_pending)
++    return;
++  try {
++    fn();
++  } catch (const ps1::CpuException &e) {
++    recordFault(opaque, static_cast<uint32_t>(e.cause), opaque->pc);
++  } catch (...) {
++    recordFault(opaque, PAVO_EXCEPTION_HOST_ERROR_V1, opaque->pc);
++  }
++}
++
++using HleFn = void (*)(recomp_context *);
++struct HleEntry { const char *name; HleFn fn; };
++static const HleEntry kHleEntries[] = {
++    {"VSync", ps1::psyq::hle_VSync}, {"DrawSync", ps1::psyq::hle_DrawSync},
++    {"ResetGraph", ps1::psyq::hle_ResetGraph}, {"ClearOTag", ps1::psyq::hle_ClearOTag},
++    {"ClearOTagR", ps1::psyq::hle_ClearOTagR}, {"DrawOTag", ps1::psyq::hle_DrawOTag},
++    {"DrawPrim", ps1::psyq::hle_DrawPrim}, {"SetDefDispEnv", ps1::psyq::hle_SetDefDispEnv},
++    {"PutDispEnv", ps1::psyq::hle_PutDispEnv}, {"SetDefDrawEnv", ps1::psyq::hle_SetDefDrawEnv},
++    {"PutDrawEnv", ps1::psyq::hle_PutDrawEnv},
++    {"gool_InterpretObject", ps1::psyq::hle_gool_InterpretObject},
++};
++
++HleFn findHle(const char *name) noexcept {
++  if (!name)
++    return nullptr;
++  if (std::strncmp(name, "hle_", 4) == 0)
++    name += 4;
++  for (const auto &entry : kHleEntries)
++    if (std::strcmp(name, entry.name) == 0)
++      return entry.fn;
++  return nullptr;
++}
++} // namespace
++
++extern "C" __attribute__((visibility("default"))) void
++pavo_raise_v1(pavo_recomp_context_v1 *ctx, uint32_t cause,
++              uint32_t guest_pc) noexcept {
++  recordFault(ctx, cause, guest_pc);
++}
++
++extern "C" __attribute__((visibility("default"))) uint8_t
++pavo_mem_read8_v1(pavo_recomp_context_v1 *ctx, uint32_t address) noexcept {
++  return guarded<uint8_t>(ctx, 0, [&] {
++    auto *c = runtimeContext(ctx);
++    if (!c->mem) throw std::runtime_error("null Memory in Pavo context");
++    return c->mem->read8(address);
++  });
++}
++extern "C" __attribute__((visibility("default"))) uint16_t
++pavo_mem_read16_v1(pavo_recomp_context_v1 *ctx, uint32_t address) noexcept {
++  return guarded<uint16_t>(ctx, 0, [&] {
++    auto *c = runtimeContext(ctx);
++    if (!c->mem) throw std::runtime_error("null Memory in Pavo context");
++    return c->mem->read16(address);
++  });
++}
++extern "C" __attribute__((visibility("default"))) uint32_t
++pavo_mem_read32_v1(pavo_recomp_context_v1 *ctx, uint32_t address) noexcept {
++  return guarded<uint32_t>(ctx, 0, [&] {
++    auto *c = runtimeContext(ctx);
++    if (!c->mem) throw std::runtime_error("null Memory in Pavo context");
++    return c->mem->read32(address);
++  });
++}
++extern "C" __attribute__((visibility("default"))) void
++pavo_mem_write8_v1(pavo_recomp_context_v1 *ctx, uint32_t address, uint32_t value) noexcept {
++  guardedVoid(ctx, [&] { auto *c = runtimeContext(ctx); if (!c->mem) throw std::runtime_error("null Memory"); c->mem->write8(address, static_cast<uint8_t>(value)); });
++}
++extern "C" __attribute__((visibility("default"))) void
++pavo_mem_write16_v1(pavo_recomp_context_v1 *ctx, uint32_t address, uint32_t value) noexcept {
++  guardedVoid(ctx, [&] { auto *c = runtimeContext(ctx); if (!c->mem) throw std::runtime_error("null Memory"); c->mem->write16(address, static_cast<uint16_t>(value)); });
++}
++extern "C" __attribute__((visibility("default"))) void
++pavo_mem_write32_v1(pavo_recomp_context_v1 *ctx, uint32_t address, uint32_t value) noexcept {
++  guardedVoid(ctx, [&] { auto *c = runtimeContext(ctx); if (!c->mem) throw std::runtime_error("null Memory"); c->mem->write32(address, value); });
++}
++
++extern "C" __attribute__((visibility("default"))) uint32_t
++pavo_gte_read_data_v1(pavo_recomp_context_v1 *ctx, uint32_t reg) noexcept {
++  return guarded<uint32_t>(ctx, 0, [&] { return ps1::GTE::readData(runtimeContext(ctx), static_cast<uint8_t>(reg)); });
++}
++extern "C" __attribute__((visibility("default"))) void
++pavo_gte_write_data_v1(pavo_recomp_context_v1 *ctx, uint32_t reg, uint32_t value) noexcept {
++  guardedVoid(ctx, [&] { ps1::GTE::writeData(runtimeContext(ctx), static_cast<uint8_t>(reg), value); });
++}
++extern "C" __attribute__((visibility("default"))) uint32_t
++pavo_gte_read_control_v1(pavo_recomp_context_v1 *ctx, uint32_t reg) noexcept {
++  return guarded<uint32_t>(ctx, 0, [&] { return ps1::GTE::readControl(runtimeContext(ctx), static_cast<uint8_t>(reg)); });
++}
++extern "C" __attribute__((visibility("default"))) void
++pavo_gte_write_control_v1(pavo_recomp_context_v1 *ctx, uint32_t reg, uint32_t value) noexcept {
++  guardedVoid(ctx, [&] { ps1::GTE::writeControl(runtimeContext(ctx), static_cast<uint8_t>(reg), value); });
++}
++extern "C" __attribute__((visibility("default"))) void
++pavo_gte_exec_v1(pavo_recomp_context_v1 *ctx, uint32_t opcode, uint32_t sf,
++                 uint32_t lm, uint32_t mx, uint32_t mv, uint32_t tv) noexcept {
++  guardedVoid(ctx, [&] {
++    auto *c = runtimeContext(ctx);
++    switch (opcode & 0x3Fu) {
++    case 0x01: ps1::GTE::RTPS(c, sf != 0, lm != 0); break;
++    case 0x06: ps1::GTE::NCLIP(c, sf != 0, lm != 0); break;
++    case 0x0C: ps1::GTE::OP(c, sf != 0, lm != 0); break;
++    case 0x10: ps1::GTE::DPCS(c, sf != 0, lm != 0); break;
++    case 0x11: ps1::GTE::INTPL(c, sf != 0, lm != 0); break;
++    case 0x12: ps1::GTE::MVMVA(c, static_cast<uint8_t>(mx), static_cast<uint8_t>(mv), static_cast<uint8_t>(tv), sf != 0, lm != 0); break;
++    case 0x13: ps1::GTE::NCDS(c, sf != 0, lm != 0); break;
++    case 0x14: ps1::GTE::CDP(c, sf != 0, lm != 0); break;
++    case 0x16: ps1::GTE::NCDT(c, sf != 0, lm != 0); break;
++    case 0x1B: ps1::GTE::NCCS(c, sf != 0, lm != 0); break;
++    case 0x1C: ps1::GTE::CC(c, sf != 0, lm != 0); break;
++    case 0x1E: ps1::GTE::NCS(c, sf != 0, lm != 0); break;
++    case 0x20: ps1::GTE::NCT(c, sf != 0, lm != 0); break;
++    case 0x28: ps1::GTE::SQR(c, sf != 0, lm != 0); break;
++    case 0x29: ps1::GTE::DCPL(c, sf != 0, lm != 0); break;
++    case 0x2A: ps1::GTE::DPCT(c, sf != 0, lm != 0); break;
++    case 0x2D: ps1::GTE::AVSZ3(c, sf != 0, lm != 0); break;
++    case 0x2E: ps1::GTE::AVSZ4(c, sf != 0, lm != 0); break;
++    case 0x30: ps1::GTE::RTPT(c, sf != 0, lm != 0); break;
++    case 0x3D: ps1::GTE::GPF(c, sf != 0, lm != 0); break;
++    case 0x3E: ps1::GTE::GPL(c, sf != 0, lm != 0); break;
++    case 0x3F: ps1::GTE::NCCT(c, sf != 0, lm != 0); break;
++    default: recordFault(ctx, PAVO_EXCEPTION_HOST_ERROR_V1, ctx->pc); break;
++    }
++  });
++}
++
++extern "C" __attribute__((visibility("default"))) void
++pavo_bios_drain_v1(pavo_recomp_context_v1 *ctx) noexcept {
++  guardedVoid(ctx, [&] { auto *c = runtimeContext(ctx); if (!c->bios) throw std::runtime_error("null BIOS"); c->bios->drainPendingCallbacks(); });
++}
++extern "C" __attribute__((visibility("default"))) void
++pavo_bios_execute_v1(pavo_recomp_context_v1 *ctx, uint32_t vector) noexcept {
++  guardedVoid(ctx, [&] {
++    auto *c = runtimeContext(ctx);
++    if (!c->bios) throw std::runtime_error("null BIOS");
++    switch (vector) {
++    case 0xA0: c->bios->executeA0(); break;
++    case 0xB0: c->bios->executeB0(); break;
++    case 0xC0: c->bios->executeC0(); break;
++    default: recordFault(ctx, PAVO_EXCEPTION_BAD_VECTOR_V1, c->pc); break;
++    }
++  });
++}
++extern "C" __attribute__((visibility("default"))) void
++pavo_hle_call_v1(pavo_recomp_context_v1 *ctx, const char *name) noexcept {
++  guardedVoid(ctx, [&] {
++    HleFn fn = findHle(name);
++    if (!fn) { recordFault(ctx, PAVO_EXCEPTION_BAD_HLE_V1, ctx->pc); return; }
++    fn(runtimeContext(ctx));
++  });
++}
+diff --git a/ps1Runtime/src/recomp_game_module.cpp b/ps1Runtime/src/recomp_game_module.cpp
+new file mode 100644
+index 0000000..2995456
+--- /dev/null
++++ b/ps1Runtime/src/recomp_game_module.cpp
+@@ -0,0 +1,41 @@
++#include "runtime/cpu_context.h"
++#include "runtime/pavo_recomp_api.h"
++
++#include <exception>
++
++using recomp_func_t = void (*)(uint8_t *, recomp_context *);
++extern void recomp_init_dispatch_table();
++extern recomp_func_t recomp_lookup(uint32_t addr);
++extern void recomp_dispatch(uint8_t *rdram, recomp_context *ctx, uint32_t addr);
++
++namespace {
++int32_t moduleInit() noexcept {
++  try { recomp_init_dispatch_table(); return 0; }
++  catch (...) { return -1; }
++}
++void moduleShutdown() noexcept {}
++void moduleDispatch(uint8_t *rdram, pavo_recomp_context_v1 *opaque,
++                    uint32_t addr) noexcept {
++  if (!opaque || opaque->exception_pending) return;
++  auto *ctx = reinterpret_cast<recomp_context *>(opaque);
++  try {
++    recomp_dispatch(rdram, ctx, addr);
++  } catch (const ps1::CpuException &e) {
++    pavo_raise_v1(opaque, static_cast<uint32_t>(e.cause), ctx->pc);
++  } catch (...) {
++    pavo_raise_v1(opaque, PAVO_EXCEPTION_HOST_ERROR_V1, ctx->pc);
++  }
++}
++pavo_recomp_function_v1 moduleLookup(uint32_t addr) noexcept {
++  try { return reinterpret_cast<pavo_recomp_function_v1>(recomp_lookup(addr)); }
++  catch (...) { return nullptr; }
++}
++const pavo_game_api_v1 kGameApi = {
++    PAVO_RECOMP_ABI_VERSION_V1, sizeof(pavo_game_api_v1),
++    moduleInit, moduleShutdown, moduleDispatch, moduleLookup};
++}
++
++extern "C" __attribute__((visibility("default")))
++const pavo_game_api_v1 *pavo_game_get_api(uint32_t requested_abi) noexcept {
++  return requested_abi == PAVO_RECOMP_ABI_VERSION_V1 ? &kGameApi : nullptr;
++}
+diff --git a/ps1Runtime/src/recomp_game_module_stub.cpp b/ps1Runtime/src/recomp_game_module_stub.cpp
+new file mode 100644
+index 0000000..d92e826
+--- /dev/null
++++ b/ps1Runtime/src/recomp_game_module_stub.cpp
+@@ -0,0 +1,15 @@
++#include "runtime/pavo_recomp_api.h"
++
++namespace {
++int32_t moduleInit() noexcept { return 0; }
++void moduleShutdown() noexcept {}
++void moduleDispatch(uint8_t *, pavo_recomp_context_v1 *, uint32_t) noexcept {}
++pavo_recomp_function_v1 moduleLookup(uint32_t) noexcept { return nullptr; }
++const pavo_game_api_v1 kGameApi = {
++    PAVO_RECOMP_ABI_VERSION_V1, sizeof(pavo_game_api_v1),
++    moduleInit, moduleShutdown, moduleDispatch, moduleLookup};
++}
++extern "C" __attribute__((visibility("default")))
++const pavo_game_api_v1 *pavo_game_get_api(uint32_t requested_abi) noexcept {
++  return requested_abi == PAVO_RECOMP_ABI_VERSION_V1 ? &kGameApi : nullptr;
++}
+diff --git a/ps1Runtime/src/recomp_module_android.cpp b/ps1Runtime/src/recomp_module_android.cpp
+new file mode 100644
+index 0000000..4504fac
+--- /dev/null
++++ b/ps1Runtime/src/recomp_module_android.cpp
+@@ -0,0 +1,73 @@
++#include "runtime/cpu_context.h"
++#include "runtime/pavo_recomp_api.h"
++
++#include <dlfcn.h>
++#include <filesystem>
++#include <cstdio>
++#include <string>
++
++namespace {
++void *g_gameModule = nullptr;
++const pavo_game_api_v1 *g_gameApi = nullptr;
++}
++
++extern "C" __attribute__((visibility("default"))) bool
++pavo_recomp_load_module(const char *path) noexcept {
++  if (!path || !path[0] || g_gameModule) return false;
++  try {
++    std::error_code ec;
++    std::filesystem::path modulePath(path);
++    if (modulePath.is_relative()) modulePath = std::filesystem::absolute(modulePath, ec);
++    if (ec) {
++      std::fprintf(stderr, "[MODULE] cannot resolve game_module_path: %s\n", ec.message().c_str());
++      return false;
++    }
++    void *module = dlopen(modulePath.string().c_str(), RTLD_NOW | RTLD_LOCAL);
++    if (!module) {
++      const char *error = dlerror();
++      std::fprintf(stderr, "[MODULE] dlopen %s failed: %s\n", modulePath.string().c_str(), error ? error : "unknown");
++      return false;
++    }
++    using GetApiFn = const pavo_game_api_v1 *(*)(uint32_t);
++    auto getApi = reinterpret_cast<GetApiFn>(dlsym(module, "pavo_game_get_api"));
++    const pavo_game_api_v1 *api = getApi ? getApi(PAVO_RECOMP_ABI_VERSION_V1) : nullptr;
++    if (!api || api->abi_version != PAVO_RECOMP_ABI_VERSION_V1 ||
++        api->struct_size < sizeof(pavo_game_api_v1) || !api->init ||
++        !api->shutdown || !api->dispatch || !api->lookup || api->init() != 0) {
++      std::fprintf(stderr, "[MODULE] game module descriptor missing/incompatible: %s\n", modulePath.string().c_str());
++      dlclose(module);
++      return false;
++    }
++    g_gameModule = module;
++    g_gameApi = api;
++    std::fprintf(stderr, "[MODULE] loaded ABI v1: %s\n", modulePath.string().c_str());
++    return true;
++  } catch (...) {
++    return false;
++  }
++}
++
++extern "C" __attribute__((visibility("default")))
++const pavo_game_api_v1 *pavo_recomp_get_api() noexcept { return g_gameApi; }
++
++extern "C" __attribute__((visibility("default")))
++void pavo_recomp_unload_module() noexcept {
++  if (g_gameApi) {
++    try { g_gameApi->shutdown(); } catch (...) {}
++  }
++  g_gameApi = nullptr;
++  if (g_gameModule) dlclose(g_gameModule);
++  g_gameModule = nullptr;
++}
++
++// ps1Runtime_lib's BIOS/event code calls this established symbol. Forward it
++// into the one loaded module rather than linking generated code into libmain.
++__attribute__((visibility("default")))
++void recomp_dispatch(uint8_t *rdram, recomp_context *ctx, uint32_t addr) {
++  if (!g_gameApi || !ctx) {
++    if (ctx) pavo_raise_v1(reinterpret_cast<pavo_recomp_context_v1 *>(ctx),
++                            PAVO_EXCEPTION_HOST_ERROR_V1, ctx->pc);
++    return;
++  }
++  g_gameApi->dispatch(rdram, reinterpret_cast<pavo_recomp_context_v1 *>(ctx), addr);
++}

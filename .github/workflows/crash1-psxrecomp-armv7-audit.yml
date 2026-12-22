@@ -1,4 +1,4 @@
-name: Crash 1 Android 5.1 ARMv7 native + APK shell build
+name: Crash 1 Android 5.1 ARMv7 runtime and module ABI audit
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
       - "ports/crash-android5/patches/psxrecomp-game-template-armv7.patch"
       - "ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch"
       - "ports/crash-android5/patches/psxrecomp-android5-gles2.patch"
-      - "ports/crash-android5/patches/ps1recomp-android-dynamic-module-abi.patch"
+      - "ports/crash-android5/patches/ps1runtime-game-module.patch"
       - "ports/crash-android5/crash1-sdl2-android/**"
       - "ports/crash-android5/tests/**"
       - ".github/workflows/crash1-psxrecomp-armv7-audit.yml"
@@ -174,15 +174,15 @@ jobs:
             test "$(grep -c '#if !defined(__ANDROID__)' build/ps1-recomp/ps1Runtime/src/main_host.cpp)" -ge 2
           fi
 
-      - name: Apply-check and apply dynamic generated-game module ABI
+      - name: Apply-check and apply versioned generated-game module ABI
         run: |
           git -C build/ps1-recomp apply --unidiff-zero --check \
-            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-android-dynamic-module-abi.patch"
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1runtime-game-module.patch"
           git -C build/ps1-recomp apply --unidiff-zero \
-            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-android-dynamic-module-abi.patch"
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1runtime-game-module.patch"
           grep -q 'pavo_recomp_load_module' build/ps1-recomp/ps1Runtime/src/main_host.cpp
-          grep -q 'pavo_recomp_module_dispatch_v1' build/ps1-recomp/ps1Recomp/src/main.cpp
-          grep -q 'src/recomp_module_android.cpp' build/ps1-recomp/ps1Runtime/CMakeLists.txt
+          grep -q 'pavo_game_get_api' build/ps1-recomp/ps1Runtime/src/recomp_game_module.cpp
+          grep -q 'src/pavo_recomp_api.cpp' build/ps1-recomp/ps1Runtime/CMakeLists.txt
       - uses: android-actions/setup-android@v4
       - name: Install Android NDK and CMake
         run: sdkmanager "ndk;28.2.13676358" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0"
@@ -268,31 +268,18 @@ jobs:
           done
           test -s build/crash1-native/tools/data/psyq_signatures.toml
           test -s build/crash1-native/tools/data/psyq_metadata.toml
-      - name: Link generated-game module ABI smoke test against Android runtime
+      - name: Build and inspect the versioned Android game-module ABI
         run: |
+          cmake --build build/ps1-recomp-android --parallel 2 --target pavo_game_module
           mkdir -p build/crash1-apk
-          cat > build/crash1-apk/module-link-smoke.cpp <<'EOF'
-          #include "runtime/ps1_runtime_macros.h"
-          extern "C" __attribute__((visibility("default"))) uint32_t pavo_recomp_module_abi_version_v1() { return 1; }
-          extern "C" __attribute__((visibility("default"))) void pavo_recomp_module_init_v1() {}
-          extern "C" __attribute__((visibility("default"))) void pavo_recomp_module_dispatch_v1(uint8_t *rdram, recomp_context *ctx, uint32_t addr) {
-            if (addr == 0xffffffffu) recomp_dispatch(rdram, ctx, addr);
-          }
-          EOF
+          find build/ps1-recomp-android -name libcrash1game.so -exec cp {} build/crash1-apk/libcrash1game.so \; -quit
+          test -s build/crash1-apk/libcrash1game.so
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
-          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" \
-            --target=armv7a-linux-androideabi22 --sysroot="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot" \
-            -std=c++20 -fPIC -shared \
-            -I build/ps1-recomp/ps1Runtime/include \
-            build/crash1-apk/module-link-smoke.cpp \
-            -L build/crash1-native -Wl,--no-undefined -Wl,-soname,libcrash1game.so \
-            -lmain -lc++_shared -ldl -lm \
-            -o build/crash1-apk/libcrash1game-smoke.so
           READELF="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-          "$READELF" -d build/crash1-apk/libcrash1game-smoke.so | tee build/crash1-apk/module-smoke.dynamic.txt
-          grep -q 'Shared library: \[libmain.so\]' build/crash1-apk/module-smoke.dynamic.txt
-          grep -q 'Shared library: \[libc++_shared.so\]' build/crash1-apk/module-smoke.dynamic.txt
-          "$READELF" --dyn-syms build/crash1-apk/libcrash1game-smoke.so | grep -q 'pavo_recomp_module_dispatch_v1'
+          "$READELF" -h build/crash1-apk/libcrash1game.so | grep -q 'Class:.*ELF32'
+          "$READELF" -h build/crash1-apk/libcrash1game.so | grep -q 'Machine:.*ARM'
+          "$READELF" -d build/crash1-apk/libcrash1game.so | grep -q 'Shared library: \[libmain.so\]'
+          "$READELF" --dyn-syms build/crash1-apk/libcrash1game.so | grep -q 'pavo_game_get_api'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -300,92 +287,3 @@ jobs:
 
       - name: Test generated Crash 1 Android config path rewrite
         run: python3 -m unittest discover -s ports/crash-android5/crash1-sdl2-android/tests -v
-
-      - name: Assemble SDL2 Android 5.1 ARMv7 APK shell
-        run: |
-          mkdir -p build/crash1-android
-          cp -a build/ps1-recomp-android/_deps/sdl2-src/android-project/. build/crash1-android/
-          cp -a ports/crash-android5/crash1-sdl2-android/app/. build/crash1-android/app/
-          mkdir -p build/crash1-android/app/src/main/jniLibs/armeabi-v7a
-          cp build/crash1-native/*.so build/crash1-android/app/src/main/jniLibs/armeabi-v7a/
-          mkdir -p build/crash1-android/app/src/main/assets/tools/data
-          cp build/crash1-native/tools/ps1Analyzer build/crash1-android/app/src/main/assets/tools/
-          cp build/crash1-native/tools/ps1Recomp build/crash1-android/app/src/main/assets/tools/
-          cp build/crash1-native/tools/data/*.toml build/crash1-android/app/src/main/assets/tools/data/
-          python3 - <<'PY'
-          from pathlib import Path
-          root = Path('build/crash1-android/app/src/main')
-          manifest = (root / 'AndroidManifest.xml').read_text()
-          gradle = Path('build/crash1-android/app/build.gradle').read_text()
-          bootstrap = (root / 'java/org/libsdl/app/BootstrapActivity.java').read_text()
-          activity = (root / 'java/org/libsdl/app/Crash1Activity.java').read_text()
-          assert '0x00020000' in manifest and 'minSdkVersion 22' in gradle
-          assert "applicationId 'com.pavo.crash1'" in gradle
-          assert "abiFilters 'armeabi-v7a'" in gradle
-          assert 'Intent.ACTION_OPEN_DOCUMENT' in bootstrap
-          assert 'Intent.EXTRA_ALLOW_MULTIPLE' in bootstrap
-          assert 'ps1Analyzer' in bootstrap and 'ps1Recomp' in bootstrap
-          assert 'PS1RECOMP_DATA_DIR' in bootstrap and 'ProcessBuilder' in bootstrap
-          assert 'getFilesDir(), "Pavo"' in bootstrap
-          assert 'The Android ARMv7 C++ compiler/linker' in bootstrap
-          assert 'SCUS_949.00' in bootstrap and 'setExecutable(true, true)' in bootstrap
-          assert 'getUsableSpace()' in bootstrap
-          assert 'extends SDLActivity' in activity
-          tools = root / 'assets/tools'
-          assert (tools / 'ps1Analyzer').is_file() and (tools / 'ps1Recomp').is_file()
-          assert (tools / 'data/psyq_signatures.toml').is_file()
-          assert (tools / 'data/psyq_metadata.toml').is_file()
-          PY
-          cd build/crash1-android
-          chmod +x gradlew
-          attempt=0
-          until ./gradlew --no-daemon --stacktrace :app:assembleDebug; do
-            attempt=$((attempt + 1))
-            if [ "$attempt" -ge 3 ]; then
-              echo 'Gradle APK assembly failed after three attempts.' >&2
-              exit 1
-            fi
-            echo "Gradle dependency/build attempt $attempt failed; retrying after transient repository errors."
-            sleep $((20 * attempt))
-          done
-          mkdir -p ../crash1-apk
-          cp app/build/outputs/apk/debug/app-debug.apk ../crash1-apk/Crash1-Android5-API22-ARMv7-ondevice-tools-bootstrap-debug.apk
-
-      - name: Verify Crash 1 APK manifest, GLES2, ARMv7 libraries and on-device tools
-        run: |
-          APK=build/crash1-apk/Crash1-Android5-API22-ARMv7-ondevice-tools-bootstrap-debug.apk
-          AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt"
-          "$AAPT" dump badging "$APK" | tee build/crash1-apk/badging.txt
-          grep -q "package: name='com.pavo.crash1'" build/crash1-apk/badging.txt
-          grep -q "sdkVersion:'22'" build/crash1-apk/badging.txt
-          grep -q "targetSdkVersion:'28'" build/crash1-apk/badging.txt
-          grep -Eq "uses-gl-es: '0x0*20000'" build/crash1-apk/badging.txt
-          grep -q "native-code: 'armeabi-v7a'" build/crash1-apk/badging.txt
-          unzip -l "$APK" | tee build/crash1-apk/apk-contents.txt
-          grep -q 'lib/armeabi-v7a/libmain.so' build/crash1-apk/apk-contents.txt
-          grep -q 'lib/armeabi-v7a/libSDL2.so' build/crash1-apk/apk-contents.txt
-          grep -q 'lib/armeabi-v7a/libc++_shared.so' build/crash1-apk/apk-contents.txt
-          grep -q 'assets/tools/ps1Analyzer' build/crash1-apk/apk-contents.txt
-          grep -q 'assets/tools/ps1Recomp' build/crash1-apk/apk-contents.txt
-          grep -q 'assets/tools/data/psyq_signatures.toml' build/crash1-apk/apk-contents.txt
-          grep -q 'assets/tools/data/psyq_metadata.toml' build/crash1-apk/apk-contents.txt
-          if grep -Eiq '\.(cue|bin|boot\.exe|cpp)$' build/crash1-apk/apk-contents.txt; then
-            echo 'User game data or generated game source must not be bundled in the APK' >&2
-            exit 1
-          fi
-
-      - name: Upload Crash 1 Android 5.1 ARMv7 on-device-tools bootstrap APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: crash1-android5-api22-armv7-ondevice-tools-bootstrap-apk
-          path: build/crash1-apk/*.apk
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload Crash 1 Android 5.1 ARMv7 stub native runtime
-        uses: actions/upload-artifact@v4
-        with:
-          name: crash1-android5-api22-armv7-native-stub
-          path: build/crash1-native/*.so
-          if-no-files-found: error
-          retention-days: 14

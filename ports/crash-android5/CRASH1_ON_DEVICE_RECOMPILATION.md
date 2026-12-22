@@ -97,11 +97,33 @@ Do not claim the desired flow is implemented until all of these gates pass:
   and preserves the generated C++ transactionally. It rejects non-USA Crash 1
   serials and applies a free-storage check.
 
-**Still not completed:** the Android C++ compiler/linker, runtime module ABI,
-dynamic loader, generated-game launch, and physical-device verification. The
-APK currently stops after local C++ generation and explicitly does not launch
-the stub runtime as if it were the generated game. `ProcessBuilder` execution
-of the ARMv7 tools from app-private storage also needs testing on Android 5.1.
+**Next implementation stage (source integrated; CI/device validation pending):**
+
+- The Clang workflow cross-builds a relocatable Android ARMv7 Clang/LLD
+  toolchain and API22 sysroot. It builds native host TableGen tools separately,
+  stages explicit target/sysroot/resource paths, checks compiler ELF
+  dependencies, and performs a target C++ link smoke test with the NDK driver.
+  The ARM compiler itself still must run on Android 5.1; Ubuntu cannot execute
+  that ARM binary.
+- The new runtime game-module patch adds a versioned module descriptor,
+  runtime-side loader, and separate module wrapper. The module is compiled
+  from the user's generated translation unit and linked against matching
+  libmain.so; the desktop executable path remains separate.
+- BootstrapActivity now stages the compiler in app-private storage, verifies
+  the compiler archive SHA-256, invokes Clang with API22/ARMv7 flags, uses O0
+  to reduce peak memory, verifies the output ELF32/ARM header, and swaps the
+  new module transactionally only after a successful link. The cache key
+  includes compiler version, generated C++, game config, and module wrapper.
+- The combined bootstrap workflow orchestrates toolchain and compiler builds,
+  compiles the GLES2 runtime, and assembles a game-data-free bootstrap APK.
+  It packages the tools, compiler, runtime headers and module wrapper, but
+  never a retail BIN/CUE, boot executable, or generated game C++.
+
+These are implementation changes, **not yet proof of a working phone build**.
+The combined workflow must pass, the ARM Clang and generator executables must
+run from app-private storage on API22, and the generated DSO must load and boot
+on the actual Mali-450/1-GiB device. The earlier private APK built on the PC is
+still not this install-first product.
 
 The APK from run #51025755981 was built from commit
 `8701cf6ad3ceb43525054dc508f8ae8a1c1d79f2`. Do not mistake successful CI

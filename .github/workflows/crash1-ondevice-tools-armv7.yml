@@ -1,14 +1,7 @@
 name: Crash 1 on-device analyzer and recompiler ARMv7 tools
 
 on:
-  push:
-    branches:
-      - port/crash-trilogy-android5-armv7
-    paths:
-      - '.github/workflows/crash1-ondevice-tools-armv7.yml'
-      - 'ports/crash-android5/patches/ps1recomp-armv7-generated-code.patch'
-      - 'ports/crash-android5/patches/ps1recomp-android-dynamic-module-abi.patch'
-      - 'ports/crash-android5/crash1-sdl2-android/**'
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -37,12 +30,6 @@ jobs:
           git -C build/ps1-recomp apply --unidiff-zero \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-armv7-generated-code.patch"
 
-      - name: Apply dynamic generated-game module ABI to generator
-        run: |
-          git -C build/ps1-recomp apply --unidiff-zero --include='ps1Recomp/*' --check \
-            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-android-dynamic-module-abi.patch"
-          git -C build/ps1-recomp apply --unidiff-zero --include='ps1Recomp/*' \
-            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-android-dynamic-module-abi.patch"
       - name: Disable unrelated PS1 runtime target for tool-only build
         run: |
           python3 - <<'PY'

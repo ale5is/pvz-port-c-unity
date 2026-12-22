@@ -13,16 +13,23 @@ import android.os.SystemClock;
 import android.provider.OpenableColumns;
 
 import java.io.BufferedReader;
+import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Locale;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+import java.util.zip.ZipInputStream;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -33,6 +40,7 @@ public final class BootstrapActivity extends Activity {
     private static final String CUE_NAME = "Crash Bandicoot (USA).cue";
     private static final String BOOT_EXE_NAME = BIN_NAME + ".boot.exe";
     private static final String TOOL_VERSION = "ps1recomp-49c4a516-armv7-api22-v1";
+    private static final String CLANG_VERSION = "llvmorg-20.1.8-armv7-api22-v2";
     private static final Pattern CUE_FILE = Pattern.compile(
         "(?im)^\\s*FILE\\s+(?:\\\"([^\\\"]+)\\\"|([^\\s]+))\\s+(?:BINARY|MOTOROLA|WAVE)\\b"
     );
@@ -40,6 +48,7 @@ public final class BootstrapActivity extends Activity {
     private File gameRoot;
     private File discDirectory;
     private File toolsDirectory;
+    private File compilerDirectory;
     private boolean pickerActive;
 
     @Override
@@ -48,6 +57,7 @@ public final class BootstrapActivity extends Activity {
         gameRoot = new File(new File(getFilesDir(), "Pavo"), "Crash1");
         discDirectory = new File(gameRoot, "disc");
         toolsDirectory = new File(getFilesDir(), "crash1-tools");
+        compilerDirectory = new File(getFilesDir(), "crash1-compiler");
         if (!gameRoot.isDirectory() && !gameRoot.mkdirs()) {
             showFatal("Could not create private Crash 1 storage.");
             return;
@@ -131,10 +141,8 @@ public final class BootstrapActivity extends Activity {
     private void continueBootstrap() {
         if (!discReady()) {
             chooseDisc();
-        } else if (!generatedReady()) {
-            new RecompileTask().execute();
         } else {
-            showCompilerPending();
+            new RecompileTask().execute();
         }
     }
 
@@ -286,6 +294,9 @@ public final class BootstrapActivity extends Activity {
         deleteTree(backup);
         deleteTree(new File(gameRoot, "generated"));
         new File(gameRoot, "game.toml").delete();
+        new File(gameRoot, "libcrash1game.so").delete();
+        new File(gameRoot, "libcrash1game.so.new").delete();
+        new File(gameRoot, "libcrash1game.so.sha256").delete();
         return null;
     }
 
@@ -313,33 +324,49 @@ public final class BootstrapActivity extends Activity {
         return output.toString();
     }
 
-    private final class RecompileTask extends AsyncTask<Void, Void, String> {
+    private final class RecompileTask extends AsyncTask<Void, String, String> {
         private ProgressDialog progress;
         @Override protected void onPreExecute() {
             progress = new ProgressDialog(BootstrapActivity.this);
-            progress.setMessage("Analyzing the disc and generating C++ on this phone…");
+            progress.setMessage("Preparing the on-device build…");
             progress.setCancelable(false);
             progress.show();
         }
 
         @Override protected String doInBackground(Void... ignored) {
-            try { return runOnDeviceRecompiler(); }
+            try {
+                if (!generatedReady()) {
+                    publishProgress("Analyzing the disc and generating C++ on this phone…");
+                    String error = runOnDeviceRecompiler();
+                    if (error != null) return error;
+                }
+                if (gameModuleReady()) return null;
+                publishProgress("Preparing the ARMv7 C++ compiler (first run may take a few minutes)…");
+                String error = stageCompilerToolchain();
+                if (error != null) return error;
+                publishProgress("Compiling and linking the native Crash 1 module on this phone…");
+                return compileGameModule();
+            }
             catch (Exception error) {
                 return error.getMessage() == null ? error.toString() : error.getMessage();
             }
+        }
+
+        @Override protected void onProgressUpdate(String... messages) {
+            if (progress != null && messages.length > 0) progress.setMessage(messages[0]);
         }
 
         @Override protected void onPostExecute(String error) {
             if (progress != null) progress.dismiss();
             if (error != null) {
                 new AlertDialog.Builder(BootstrapActivity.this)
-                    .setTitle("On-device generation failed")
+                    .setTitle("On-device build failed")
                     .setMessage(error)
                     .setPositiveButton("Retry", (dialog, which) -> new RecompileTask().execute())
                     .setNegativeButton("Exit", (dialog, which) -> finish())
                     .show();
             } else {
-                showCompilerPending();
+                startGame();
             }
         }
     }
@@ -446,6 +473,9 @@ public final class BootstrapActivity extends Activity {
             text = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
         }
         StringBuilder output = new StringBuilder();
+        // The Android runtime resolves the generated DSO from the SDL private
+        // working directory; keep this as a root TOML key before any section.
+        output.append("game_module_path = \"libcrash1game.so\"\n");
         String section = "";
         boolean binaryPath = false;
         boolean hasDisc = false;
@@ -576,16 +606,355 @@ public final class BootstrapActivity extends Activity {
         }
     }
 
-    private void showCompilerPending() {
-        File cpp = new File(new File(gameRoot, "generated"), "recompiled_out.cpp");
-        String sizeMb = String.format(Locale.US, "%.2f", cpp.length() / (1024.0 * 1024.0));
-        new AlertDialog.Builder(this)
-            .setTitle("Disc analyzed on this phone")
-            .setMessage("ps1Analyzer and ps1Recomp completed locally. Generated C++: " + sizeMb + " MB. The Android ARMv7 C++ compiler/linker and dynamic game-module loader are the next stage, so this build is not launched as a game yet.")
-            .setCancelable(false)
-            .setPositiveButton("Close", (dialog, which) -> finish())
-            .setNegativeButton("Re-select disc", (dialog, which) -> chooseDisc())
-            .show();
+    private String stageCompilerToolchain() throws Exception {
+        if (!compilerDirectory.exists() && !compilerDirectory.mkdirs()) {
+            return "Could not create private compiler storage.";
+        }
+        File toolchain = new File(compilerDirectory, "toolchain");
+        File compiler = new File(toolchain, "bin/clang++");
+        File linker = new File(toolchain, "bin/ld.lld");
+        File resource = new File(toolchain, "lib/clang/20/include/stdint.h");
+        File sysroot = new File(toolchain, "sysroot/usr/include/c++/v1/vector");
+        File headers = new File(compilerDirectory, "include/runtime/ps1_runtime_macros.h");
+        File headerMarker = new File(compilerDirectory, "include/BUILD-INFO.txt");
+        File moduleWrapper = new File(compilerDirectory, "recomp_game_module.cpp");
+        File toolchainInfo = new File(toolchain, "BUILD-INFO.txt");
+        if (compiler.isFile() && linker.isFile() && resource.isFile()
+                && sysroot.isFile() && headers.isFile() && headerMarker.isFile()
+                && toolchainInfo.isFile()
+                && moduleWrapper.isFile() && moduleWrapper.length() > 0
+                && readText(toolchainInfo).contains("llvmorg-20.1.8")
+                && readText(headerMarker).equals(CLANG_VERSION + "\n")) {
+            return null;
+        }
+
+        File zip = new File(compilerDirectory, "clang-armv7-api22.zip");
+        File zipSha = new File(compilerDirectory, "clang-armv7-api22.zip.sha256");
+        copyAsset("compiler/clang-armv7-api22.zip", zip);
+        copyAsset("compiler/clang-armv7-api22.zip.sha256", zipSha);
+        String expectedSha = readFirstToken(zipSha);
+        if (!sha256File(zip).equalsIgnoreCase(expectedSha)) {
+            deleteTree(zip);
+            deleteTree(zipSha);
+            return "The bundled ARMv7 compiler archive failed its SHA-256 check.";
+        }
+
+        long expandedBytes = 0L;
+        try (ZipFile archive = new ZipFile(zip)) {
+            java.util.Enumeration<? extends ZipEntry> entries = archive.entries();
+            while (entries.hasMoreElements()) {
+                long size = entries.nextElement().getSize();
+                if (size > 0) expandedBytes += size;
+            }
+        }
+        long requiredBytes = expandedBytes > 0 ? expandedBytes + (64L * 1024L * 1024L)
+            : zip.length() * 6L;
+        if (getFilesDir().getUsableSpace() < requiredBytes) {
+            return "Not enough free storage to unpack the on-device compiler. Required about "
+                + (requiredBytes / (1024L * 1024L)) + " MiB.";
+        }
+
+        File staging = new File(compilerDirectory, "toolchain.importing");
+        File backup = new File(compilerDirectory, "toolchain.previous");
+        deleteTree(staging);
+        if (!staging.mkdirs()) return "Could not create temporary compiler storage.";
+        String stagingRoot = staging.getCanonicalPath() + File.separator;
+        try (ZipInputStream input = new ZipInputStream(
+                new BufferedInputStream(new FileInputStream(zip)))) {
+            ZipEntry entry;
+            byte[] buffer = new byte[65536];
+            while ((entry = input.getNextEntry()) != null) {
+                File output = new File(staging, entry.getName());
+                if (!output.getCanonicalPath().startsWith(stagingRoot)) {
+                    deleteTree(staging);
+                    return "The compiler archive contains an unsafe path.";
+                }
+                if (entry.isDirectory()) {
+                    if (!output.isDirectory() && !output.mkdirs()) {
+                        deleteTree(staging);
+                        return "Could not create a compiler directory.";
+                    }
+                } else {
+                    File parent = output.getParentFile();
+                    if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                        deleteTree(staging);
+                        return "Could not create a compiler directory.";
+                    }
+                    try (FileOutputStream stream = new FileOutputStream(output)) {
+                        int count;
+                        while ((count = input.read(buffer)) != -1) stream.write(buffer, 0, count);
+                        stream.getFD().sync();
+                    }
+                }
+                input.closeEntry();
+            }
+        }
+
+        File stagedCompiler = new File(staging, "bin/clang++");
+        File stagedClang = new File(staging, "bin/clang");
+        File stagedLinker = new File(staging, "bin/ld.lld");
+        File stagedBuiltins = new File(staging, "lib/clang/20/lib/linux/arm/libclang_rt.builtins-arm-android.a");
+        File stagedCrt = new File(staging, "sysroot/usr/lib/arm-linux-androideabi/22/crtbegin_so.o");
+        File stagedCxx = new File(staging, "sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so");
+        if (!stagedCompiler.isFile() || !stagedClang.isFile() || !stagedLinker.isFile()
+                || !new File(staging, "BUILD-INFO.txt").isFile()
+                || !new File(staging, "sysroot/usr/include/c++/v1/vector").isFile()
+                || !new File(staging, "lib/clang/20/include/stdint.h").isFile()
+                || !stagedBuiltins.isFile() || !stagedCrt.isFile() || !stagedCxx.isFile()
+                || !readText(new File(staging, "BUILD-INFO.txt")).contains("llvmorg-20.1.8")) {
+            deleteTree(staging);
+            return "The compiler archive is incomplete or has an unexpected layout.";
+        }
+        if (!stagedCompiler.setExecutable(true, true) || !stagedClang.setExecutable(true, true)
+                || !stagedLinker.setExecutable(true, true)) {
+            deleteTree(staging);
+            return "Could not mark the ARMv7 compiler binaries executable.";
+        }
+        deleteTree(backup);
+        if (toolchain.exists() && !toolchain.renameTo(backup)) {
+            deleteTree(staging);
+            return "Could not preserve the previous compiler installation.";
+        }
+        if (!staging.renameTo(toolchain)) {
+            if (backup.exists()) backup.renameTo(toolchain);
+            deleteTree(staging);
+            return "Could not activate the compiler installation.";
+        }
+        deleteTree(backup);
+
+        File includeStaging = new File(compilerDirectory, "include.importing");
+        File includeTarget = new File(compilerDirectory, "include");
+        File includeBackup = new File(compilerDirectory, "include.previous");
+        deleteTree(includeStaging);
+        copyAssetTree("compiler/include", includeStaging);
+        if (!new File(includeStaging, "runtime/ps1_runtime_macros.h").isFile()
+                || !new File(includeStaging, "runtime/pavo_recomp_api.h").isFile()
+                || !new File(includeStaging, "fmt/format.h").isFile()
+                || !new File(includeStaging, "SDL2/SDL.h").isFile()) {
+            deleteTree(includeStaging);
+            return "The runtime, fmt, or SDL2 headers are missing from this APK.";
+        }
+        writeTextAtomically(new File(includeStaging, "BUILD-INFO.txt"), CLANG_VERSION + "\n");
+        deleteTree(includeBackup);
+        if (includeTarget.exists() && !includeTarget.renameTo(includeBackup)) {
+            deleteTree(includeStaging);
+            return "Could not preserve the previous compiler headers.";
+        }
+        if (!includeStaging.renameTo(includeTarget)) {
+            if (includeBackup.exists()) includeBackup.renameTo(includeTarget);
+            deleteTree(includeStaging);
+            return "Could not activate the compiler headers.";
+        }
+        deleteTree(includeBackup);
+        copyAsset("compiler/recomp_game_module.cpp", moduleWrapper);
+        deleteTree(zip);
+        deleteTree(zipSha);
+        return null;
+    }
+
+    private String compileGameModule() throws Exception {
+        File source = new File(new File(gameRoot, "generated"), "recompiled_out.cpp");
+        File wrapper = new File(compilerDirectory, "recomp_game_module.cpp");
+        if (!source.isFile() || source.length() == 0) return "The generated C++ source is missing.";
+        if (!wrapper.isFile() || wrapper.length() == 0) return "The generated-game module ABI wrapper is missing.";
+        String sourceSha = sha256File(source);
+        File module = new File(gameRoot, "libcrash1game.so");
+        File marker = new File(gameRoot, "libcrash1game.so.sha256");
+        String configPath = new File(gameRoot, "game.toml").getAbsolutePath();
+        File config = new File(configPath);
+        if (!config.isFile()) return "The generated private game configuration is missing.";
+        String expectedMarker = CLANG_VERSION + "\n" + sourceSha + "\n" + sha256File(config)
+            + "\n" + sha256File(wrapper) + "\n";
+        if (module.isFile() && module.length() > 0 && verifyArmElf32(module)
+                && marker.isFile() && readText(marker).equals(expectedMarker)) return null;
+
+        File toolchain = new File(compilerDirectory, "toolchain");
+        File clang = new File(toolchain, "bin/clang++");
+        File sysroot = new File(toolchain, "sysroot");
+        File include = new File(compilerDirectory, "include");
+        File output = new File(gameRoot, "libcrash1game.so.new");
+        File log = new File(gameRoot, "compiler.log");
+        File temporary = new File(gameRoot, "tmp");
+        File home = new File(gameRoot, "compiler-home");
+        temporary.mkdirs();
+        home.mkdirs();
+        deleteTree(output);
+
+        ArrayList<String> command = new ArrayList<>();
+        command.add(clang.getAbsolutePath());
+        command.add("--target=armv7a-linux-androideabi22");
+        command.add("--sysroot=" + sysroot.getAbsolutePath());
+        command.add("-resource-dir=" + new File(toolchain, "lib/clang/20").getAbsolutePath());
+        command.add("-B" + new File(toolchain, "bin").getAbsolutePath());
+        command.add("-fuse-ld=lld");
+        command.add("-std=c++20");
+        command.add("-stdlib=libc++");
+        // Generated PS1 code is one large translation unit; O0 materially
+        // reduces compiler peak memory on 1-GiB Android 5.1 devices.
+        command.add("-O0");
+        command.add("-g0");
+        command.add("-fPIC");
+        command.add("-shared");
+        command.add("-march=armv7-a");
+        command.add("-mthumb");
+        command.add("-mfpu=vfpv3-d16");
+        command.add("-mfloat-abi=softfp");
+        command.add("-I" + include.getAbsolutePath());
+        command.add("-I" + new File(include, "SDL2").getAbsolutePath());
+        command.add("-L" + getApplicationInfo().nativeLibraryDir);
+        command.add("-Wl,-rpath-link," + getApplicationInfo().nativeLibraryDir);
+        command.add("-L" + new File(sysroot, "usr/lib/arm-linux-androideabi").getAbsolutePath());
+        command.add("-L" + new File(sysroot, "usr/lib/arm-linux-androideabi/22").getAbsolutePath());
+        command.add("-Wl,--no-undefined");
+        // Generated code exports recomp_dispatch; bind its own calls locally
+        // so the host's forwarding symbol cannot interpose and recurse.
+        command.add("-Wl,-Bsymbolic");
+        command.add("-Wl,-soname,libcrash1game.so");
+        command.add("-o");
+        command.add(output.getAbsolutePath());
+        command.add(source.getAbsolutePath());
+        command.add(wrapper.getAbsolutePath());
+        command.add("-lmain");
+        command.add("-lc++_shared");
+        command.add("-ldl");
+        command.add("-lm");
+
+        ProcessBuilder builder = new ProcessBuilder(command);
+        builder.directory(gameRoot);
+        builder.redirectErrorStream(true);
+        builder.redirectOutput(log);
+        Map<String, String> environment = builder.environment();
+        environment.put("HOME", home.getAbsolutePath());
+        environment.put("TMPDIR", temporary.getAbsolutePath());
+        environment.put("LD_LIBRARY_PATH", new File(sysroot, "usr/lib/arm-linux-androideabi").getAbsolutePath()
+            + ":" + getApplicationInfo().nativeLibraryDir + ":/system/lib");
+        environment.put("PATH", new File(toolchain, "bin").getAbsolutePath() + ":/system/bin:/system/xbin");
+        Process process = builder.start();
+        long deadline = SystemClock.elapsedRealtime() + (30L * 60L * 1000L);
+        boolean finished = false;
+        while (SystemClock.elapsedRealtime() < deadline) {
+            try { process.exitValue(); finished = true; break; }
+            catch (IllegalThreadStateException stillRunning) { Thread.sleep(500L); }
+        }
+        if (!finished) {
+            process.destroy();
+            return "The on-device C++ compile exceeded 30 minutes.\n" + readTail(log);
+        }
+        if (process.exitValue() != 0) {
+            return "Clang++ failed with exit code " + process.exitValue() + ".\n" + readTail(log);
+        }
+        if (!output.isFile() || output.length() < 65536 || !verifyArmElf32(output)) {
+            return "Clang++ did not produce a valid 32-bit ARM game module.\n" + readTail(log);
+        }
+
+        File backup = new File(gameRoot, "libcrash1game.so.previous");
+        File markerTemp = new File(gameRoot, "libcrash1game.so.sha256.new");
+        File markerBackup = new File(gameRoot, "libcrash1game.so.sha256.previous");
+        deleteTree(backup);
+        deleteTree(markerBackup);
+        writeTextAtomically(markerTemp, expectedMarker);
+        if (module.exists() && !module.renameTo(backup)) {
+            deleteTree(output);
+            deleteTree(markerTemp);
+            return "Could not preserve the previous game module.";
+        }
+        if (!output.renameTo(module)) {
+            if (backup.exists()) backup.renameTo(module);
+            deleteTree(output);
+            deleteTree(markerTemp);
+            return "Could not activate the newly compiled game module.";
+        }
+        if (marker.exists() && !marker.renameTo(markerBackup)) {
+            deleteTree(module);
+            if (backup.exists()) backup.renameTo(module);
+            deleteTree(markerTemp);
+            return "Could not preserve the previous module marker.";
+        }
+        if (!markerTemp.renameTo(marker)) {
+            if (markerBackup.exists()) markerBackup.renameTo(marker);
+            deleteTree(module);
+            if (backup.exists()) backup.renameTo(module);
+            deleteTree(markerTemp);
+            return "Could not finalize the compiled module marker.";
+        }
+        deleteTree(backup);
+        deleteTree(markerBackup);
+        return null;
+    }
+
+    private boolean gameModuleReady() throws Exception {
+        File source = new File(new File(gameRoot, "generated"), "recompiled_out.cpp");
+        File wrapper = new File(compilerDirectory, "recomp_game_module.cpp");
+        File module = new File(gameRoot, "libcrash1game.so");
+        File marker = new File(gameRoot, "libcrash1game.so.sha256");
+        if (!source.isFile() || !wrapper.isFile() || !module.isFile() || module.length() == 0 || !marker.isFile()) return false;
+        File config = new File(gameRoot, "game.toml");
+        if (!config.isFile()) return false;
+        String expected = CLANG_VERSION + "\n" + sha256File(source) + "\n" + sha256File(config)
+            + "\n" + sha256File(wrapper) + "\n";
+        return readText(marker).equals(expected) && verifyArmElf32(module);
+    }
+
+    private boolean verifyArmElf32(File file) {
+        byte[] header = new byte[20];
+        try (InputStream input = new FileInputStream(file)) {
+            if (input.read(header) != header.length) return false;
+        } catch (Exception error) { return false; }
+        return header[0] == 0x7f && header[1] == 'E' && header[2] == 'L' && header[3] == 'F'
+            && header[4] == 1 && header[5] == 1
+            && (header[16] & 0xff) == 3 && header[17] == 0
+            && (header[18] & 0xff) == 40 && (header[19] & 0xff) == 0;
+    }
+
+    private String sha256File(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream input = new BufferedInputStream(new FileInputStream(file))) {
+            byte[] buffer = new byte[65536];
+            int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+        }
+        StringBuilder hex = new StringBuilder();
+        for (byte value : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", value & 0xff));
+        return hex.toString();
+    }
+
+    private String readFirstToken(File file) throws Exception {
+        String value = readText(file).trim();
+        int space = value.indexOf(' ');
+        return space < 0 ? value : value.substring(0, space);
+    }
+
+    private void copyAssetTree(String assetPath, File destination) throws Exception {
+        String[] children = getAssets().list(assetPath);
+        if (children != null && children.length > 0) {
+            if (!destination.isDirectory() && !destination.mkdirs()) {
+                throw new IllegalStateException("Could not create " + destination.getAbsolutePath());
+            }
+            for (String child : children) copyAssetTree(assetPath + "/" + child, new File(destination, child));
+        } else {
+            copyAsset(assetPath, destination);
+        }
+    }
+
+    private void writeTextAtomically(File destination, String value) throws Exception {
+        File temporary = new File(destination.getParentFile(), destination.getName() + ".writing");
+        try (FileOutputStream output = new FileOutputStream(temporary)) {
+            output.write(value.getBytes(StandardCharsets.UTF_8));
+            output.getFD().sync();
+        }
+        if (destination.exists() && !destination.delete()) {
+            deleteTree(temporary);
+            throw new IllegalStateException("Could not replace " + destination.getName());
+        }
+        if (!temporary.renameTo(destination)) {
+            deleteTree(temporary);
+            throw new IllegalStateException("Could not activate " + destination.getName());
+        }
+    }
+
+    private void startGame() {
+        startActivity(new Intent(this, Crash1Activity.class));
+        finish();
     }
 
     private String readText(File file) throws Exception {
@@ -596,6 +965,20 @@ public final class BootstrapActivity extends Activity {
             while ((line = reader.readLine()) != null) text.append(line).append('\n');
         }
         return text.toString();
+    }
+
+    private String readTail(File file) {
+        if (!file.isFile()) return "Compiler log was not created.";
+        try (RandomAccessFile input = new RandomAccessFile(file, "r")) {
+            long length = input.length();
+            long start = Math.max(0L, length - (24L * 1024L));
+            input.seek(start);
+            byte[] bytes = new byte[(int) (length - start)];
+            input.readFully(bytes);
+            return new String(bytes, StandardCharsets.UTF_8);
+        } catch (Exception error) {
+            return "Could not read compiler log: " + error.getMessage();
+        }
     }
 
     private void deleteTree(File file) {
