@@ -49,6 +49,7 @@ git apply --unidiff-zero /path/to/psxrecomp-android5-gles2.patch
 ```
 
 - The Android patch fetches SDL2 at commit `8236e01a9f758d15927624925c6043f84d8a261f`, builds SDL2 shared + the runtime as `libmain.so`, and uses the SDL2 `opengles2` renderer. It expands only the active display rectangle (up to 640x480) from PS1 5551 VRAM to RGBA32 before upload; it does not use GLES3, desktop OpenGL, or Vulkan.
+- The Android patch keeps context-bearing hunks around `main_host.cpp` entrypoint and event handlers. Do not convert those hunks to zero-context: earlier zero-context placement could put the Android storage setup inside `nsw()` and move the default config assignment before its declaration. The workflow now asserts the exact function placement and desktop-only `SDL_GL_GetCurrentWindow()` guards after applying the patch.
 - The write-guard patch also guards `PS1_STALL_SAMPLE`'s `backtrace()` and `backtrace_symbols()` calls; those diagnostics are x86-64 Linux-only.
 - The GLES2 patch updates `DispatchEmitter.FatalPathPrintsAHostStack` so the generated `backtrace_symbols_fd` call is explicitly asserted to remain inside the x86-64 Linux preprocessor guard.
 - Local patch application and GitHub Actions NDK/API22/ARMv7 native compilation are verified against the pinned upstream checkout (run #50951252959). The artifact is a stub-backed native pair, not a playable Crash 1 APK; generated game code and physical-device validation are still required.

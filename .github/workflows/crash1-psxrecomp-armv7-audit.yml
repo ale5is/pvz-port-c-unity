@@ -138,6 +138,28 @@ jobs:
           assert '#if defined(__x86_64__) && defined(__linux__)' in emitter
           test = Path('build/ps1-recomp/ps1Test/recompiler/test_dispatch_emitter.cpp').read_text()
           assert 'host stack diagnostics must be x86-64 Linux-only' in test
+          host = Path('build/ps1-recomp/ps1Runtime/src/main_host.cpp').read_text()
+          nsw = host.index('static uint32_t nsw(')
+          main = host.index('int main(int argc, char *argv[])', nsw)
+          pref = host.index('SDL_GetPrefPath("Pavo", "Crash1")')
+          assert nsw < main < pref and 'SDL_GetPrefPath' not in host[nsw:main]
+          config_decl = host.index('std::string config_path;', main)
+          config_default = host.index('config_path = "game.toml";', config_decl)
+          arg_loop = host.index('for (int i = 1; i < argc; i++)', config_default)
+          assert config_decl < config_default < arg_loop
+          usage = host.index('Usage: ps1Runtime', main)
+          usage_guard = host.rfind('#if !defined(__ANDROID__)', main, usage)
+          usage_end = host.find('#endif', usage)
+          assert usage_guard != -1 and usage_end > usage
+          cursor = 0
+          while True:
+              call = host.find('SDL_GL_GetCurrentWindow()', cursor)
+              if call == -1:
+                  break
+              guard = host.rfind('#if !defined(__ANDROID__)', 0, call)
+              end = host.find('#endif', call)
+              assert guard != -1 and end != -1, 'desktop SDL_GL call must be Android-guarded'
+              cursor = call + 1
           PY
           grep -q 'SDL_GetPrefPath("Pavo", "Crash1")' \
             build/ps1-recomp/ps1Runtime/src/main_host.cpp
@@ -178,7 +200,7 @@ jobs:
           cp "$MAIN" build/crash1-native/libmain.so
           cp "$SDL2" build/crash1-native/libSDL2.so
 
-      - name: Verify Crash 1 ARMv7 ELF, SDL2 dependency and GLES2-only backend
+      - name: Verify Crash 1 ARMv7 ELF, SDL2 dependency and GLES2 renderer backend
         run: |
           READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           for lib in libmain.so libSDL2.so; do
