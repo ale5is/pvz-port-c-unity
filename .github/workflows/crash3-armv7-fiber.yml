@@ -9,6 +9,7 @@ on:
       - "ports/crash-android5/patches/psxrecomp-crash3-armv7-fiber.patch"
       - "ports/crash-android5/tests/test_psx_fiber_armv7.c"
       - "ports/crash-android5/patches/crash3-android5-gles2-game-config.patch"
+      - "ports/crash-android5/patches/psxrecomp-crash3-android5-shared-gles2.patch"
   workflow_dispatch:
 
 jobs:
@@ -33,6 +34,14 @@ jobs:
           echo 'Checking the Android ARMv7 backend in the pinned framework.'
           grep -q 'defined(__ANDROID__) && defined(__arm__)' \
             build/psxrecomp-crash3/runtime/src/psx_fiber.c
+          git -C build/psxrecomp-crash3 apply --check \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-crash3-android5-shared-gles2.patch"
+          git -C build/psxrecomp-crash3 apply \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-crash3-android5-shared-gles2.patch"
+          grep -q 'set_target_properties(${target} PROPERTIES OUTPUT_NAME main)' \
+            build/psxrecomp-crash3/runtime/runtime.cmake
+          grep -q 'psx_android_gl_get_tex_image' \
+            build/psxrecomp-crash3/runtime/src/gpu_gl_renderer.c
 
       - name: Install ARMv7 QEMU toolchain
         run: |
