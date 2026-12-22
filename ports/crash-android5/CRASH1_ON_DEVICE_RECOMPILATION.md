@@ -218,7 +218,7 @@ repository; no upstream source was copied into this public repository).
 2. GitHub Actions builds the ARMv7/API22 self-hosted Clang/LLD toolchain from
    pinned LLVM 20.1.8, assembles the API22 sysroot and compiler-rt archive,
    validates its ELF dependencies, then uploads/caches it before emulator
-   validation. The compiler build and emulator smoke are still in progress.
+   validation. Clang/LLD now builds and uploads successfully; the first emulator smoke reached the on-device compile step but exposed a non-interactive ZIP extraction collision. Commit `fad3fbb` clears the extraction directory before unpacking, and bootstrap run [#51157622984](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51157622984) is verifying the cached compiler and rebuilding the tool artifacts.
 3. The install-first APK workflow stages the runtime, analyzer/recompiler,
    compiler ZIP, sysroot and headers. It verifies minSdk 22, `armeabi-v7a`,
    GLES2, required runtime libraries and absence of private disc/generated
