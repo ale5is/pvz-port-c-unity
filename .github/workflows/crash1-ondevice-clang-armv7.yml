@@ -387,6 +387,8 @@ jobs:
       - name: Run the packaged ARMv7 compiler and C++ link test on Android 5.1
         run: |
           set -euo pipefail
+          rm -rf out/compiler/toolchain
+          mkdir -p out/compiler/toolchain
           unzip -q out/compiler/crash1-clang-armv7-api22.zip -d out/compiler/toolchain
           REMOTE=/data/local/tmp/crash1-clang-armv7-api22
           adb -s emulator-5554 shell mkdir -p "$REMOTE"
