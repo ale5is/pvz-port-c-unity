@@ -1,6 +1,6 @@
 # Android 5 renderer ownership and surface lifecycle
 
-This note records the ownership boundary in the pinned Horizon 0.7.8 source. It is an architectural constraint for the GLES2 port, not a claim that GLES2 is already integrated.
+This note records the ownership boundary in the pinned Horizon 0.7.8 source. The current clean-source patch chain transfers the existing event-thread GLES2 Runtime from Loading into Game; this document remains an architectural constraint, not proof of device rendering or full feature parity.
 
 ## Current wgpu ownership
 

@@ -1,6 +1,6 @@
 # Android 5.1 GLES2 — master replacement audit
 
-Status: **source audit and replacement specification are closed for the pinned Horizon 0.7.8 revision; executable one-pass replacement package and gameplay migration remain incomplete**.
+Status (2026-12-22): **the active clean-source patcher chain now installs the single-owner Loading-to-Game EGL Runtime transfer, passes the static live-renderer integration gate, and cross-compiles the ARMv7/API-22 native library in CI #1979**. This is not a claim of complete Horizon feature parity or physical-device acceptance; unsupported optional render modes remain fail-closed, and APK/device validation has not been performed.
 This document is the authoritative replacement map for the Android 5.1 / API 22 / ARMv7 / GLES 2.0 port. It records both implemented partial GLES2 passes and remaining replacement work; an individual pass does not establish a complete Game backend.
 
 ## Fixed scope and upstream
@@ -16,7 +16,7 @@ This document is the authoritative replacement map for the Android 5.1 / API 22 
 
 The audit cross-checked the pinned upstream Game owner and render call sites (`game.rs`, `game/render_tick.rs`, Android `launcher.rs`), the WGPU renderer and its full `Frame` contract (`horizon-client-render/src/gfx.rs`), streaming (`streaming.rs`), sprite animation (`sprites.rs`), HUD/atlas (`hud.rs`), and the existing Android patchers, native EGL/GLES2 owner, contracts and static checkers in this repository.
 
-The native C++ renderer and Rust Runtime are real GLES2 building blocks, but they are not a playable Game backend. The current source-level guard correctly prevents Loading from handing an incomplete GLES2 owner to Game. The native renderer checks passing only prove the native library/shaders/contracts that those checks cover; they do not prove complete frame parity or gameplay.
+The native C++ renderer and Rust Runtime are now connected to Game through the active clean-source Loading-to-Game handoff. GitHub Actions #1979 passed the static integration gate and ARMv7/API-22 native-library compile. These are source/host/compile proofs only; they do not establish full Frame feature parity, Mali-450 rendering, or gameplay correctness on hardware.
 
 ## Global replacement rule
 
