@@ -44,8 +44,15 @@ for stale in ("renderer.render(&frame)", "renderer.render(&loading_frame(&hud))"
 owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not owner or "renderer: Option<Renderer>" not in owner.group(2) or "renderer: Option<Box<dyn GameRendererBackend>>" in owner.group(2):
     raise SystemExit("FAIL: Game must retain the concrete WGPU renderer until legacy consumers are migrated")
-if "game.renderer = Some(renderer);" not in game:
-    raise SystemExit("FAIL: concrete WGPU handoff from Loading to Game is missing")
+finish_start = game.find("fn finish(&mut self, loaded: Loaded)")
+finish_end = game.find("enum App {", finish_start)
+finish = game[finish_start:finish_end] if finish_start >= 0 and finish_end > finish_start else ""
+if "game.renderer = Some(renderer);" in finish or "game.renderer = renderer;" not in finish or "game.renderer = None;" not in finish:
+    raise SystemExit("FAIL: Loading must install GLES2 only on Android and retain the optional WGPU renderer only on desktop")
+if '#[cfg(not(target_os = "android"))]\n            {\n                game.renderer = renderer;\n            }' not in finish:
+    raise SystemExit("FAIL: desktop WGPU renderer ownership is not isolated from Android Game")
+if "game.native_backend = Some(Box::new(Gles2GameBackend::new(runtime, window.clone())))" not in finish:
+    raise SystemExit("FAIL: Android Game does not receive the Loading-owned GLES2 Runtime")
 loading_owner = re.search(r"(?ms)(^struct Loading \{\n)(.*?)(^\})", game)
 if not loading_owner or "renderer: Option<Renderer>" not in loading_owner.group(2):
     raise SystemExit("FAIL: Loading must retain its concrete WGPU fallback until event-thread handoff")
@@ -60,6 +67,6 @@ begin_frame_at = native_build.find("self.begin_frame(generation, frame_clear)?;"
 if render_start < 0 or guard_at < render_start or begin_frame_at < 0 or guard_at > begin_frame_at:
     raise SystemExit("FAIL: field-57 shader-pack rejection must precede GLES2 framebuffer clear")
 print("PASS: both ordinary frames use RenderBackend and all 5 Game loading frames carry their HUD through GameRendererBackend.")
-print("PASS: Game retains concrete WGPU ownership while frame submissions use the shared backend contract; Loading-to-Game GLES2 transfer remains fail-closed.")
+print("PASS: Game retains a concrete optional WGPU owner for desktop; Android receives the unique Loading-owned GLES2 backend after start_game.")
 print("PASS: active shader-pack field-57 inputs are rejected before the native GLES2 framebuffer clear.")
-print("LIMITATION: native Runtime ownership transfer and the complete Horizon Frame graph remain separate requirements.")
+print("LIMITATION: Android device installation, Mali-450 rendering and the 60 FPS target still require on-device validation.")

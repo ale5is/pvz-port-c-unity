@@ -126,12 +126,17 @@ if "fn lod_distance_capped(&self, distance: u32)" in backend:
 finish_start = game.find("fn finish(&mut self, loaded: Loaded)")
 finish_end = game.find("enum App {", finish_start)
 finish = game[finish_start:finish_end] if finish_start >= 0 and finish_end > finish_start else ""
-guard = finish.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
+preflight = finish.find("Gles2GameBackend::initialize_runtime_world_assets(")
 consume = finish.find("self.options.take()")
-handoff = finish.find("let renderer = build_wgpu_renderer!();")
-game_handoff = finish.find("game.renderer = Some(renderer);")
-if guard < 0 or consume < 0 or guard > consume or handoff < 0 or game_handoff < handoff:
-    raise SystemExit("Loading::finish must fail closed before consuming Loading state and hand off only the concrete WGPU fallback")
+start_game = finish.find("start_game(")
+runtime_take = finish.find("self.gles2.take()")
+native_handoff = finish.find("game.native_backend = Some(Box::new(Gles2GameBackend::new(runtime, window.clone())))")
+desktop_renderer = finish.find('#[cfg(not(target_os = "android"))]\n        let renderer = Some(build_wgpu_renderer!());')
+desktop_handoff = finish.find("game.renderer = renderer;")
+if not (0 <= preflight < consume < start_game < runtime_take < native_handoff):
+    raise SystemExit("Loading::finish must preflight the existing Runtime and transfer it once only after start_game returns")
+if desktop_renderer < 0 or desktop_handoff < desktop_renderer or "game.renderer = None;" not in finish:
+    raise SystemExit("Loading::finish must isolate the Android GLES2 owner from the desktop WGPU renderer")
 if "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh>" not in backend:
     raise SystemExit("GLES2 wrapper does not forward native terrain operations")
 if "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh>" not in backend:
@@ -227,4 +232,4 @@ for marker in (
     if marker not in clouds_api:
         raise SystemExit("Native GLES2 cloud mesh API is missing " + marker)
 
-print("Android 5 GLES2 Game backend adapter contract: OK (native Loading-to-Game transfer remains fail-closed)")
+print("Android 5 GLES2 Game backend adapter contract: OK (single-owner Loading-to-Game Runtime transfer installed)")

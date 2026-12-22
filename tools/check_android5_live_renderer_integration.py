@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail closed until native GLES2 owns and draws real Horizon frames."""
+"""Check native GLES2 frame ownership, supported pass coverage and fail-closed gaps."""
 import re
 import json
 import sys
@@ -2158,8 +2158,10 @@ game_next_impl = game.find("\nstruct Loading {", game_app_impl + 1)
 game_app_source = game[game_app_impl:game_next_impl] if game_app_impl >= 0 and game_next_impl > game_app_impl else ""
 if game_app_source.count("self.renderer = Some(r);") != 1:
     blockers.append("Game must retain its single desktop WGPU renderer construction path")
-if game.count("game.renderer = Some(renderer);") != 1:
-    blockers.append("Loading must retain the desktop WGPU Game renderer handoff")
+if (game.count("game.renderer = renderer;") != 1
+        or game.count("game.renderer = None;") != 1
+        or '#[cfg(not(target_os = "android"))]\n            {\n                game.renderer = renderer;\n            }' not in game):
+    blockers.append("Loading must install GLES2 only on Android and retain the optional WGPU Game renderer only on desktop")
 if "renderer: Option<Renderer>" in launcher and "gles2: Option<super::gles2_egl::Runtime>" not in launcher:
     blockers.append("Launcher has no native GLES2 renderer alongside its WGPU fallback")
 if "game::loading_renderer(" in launcher:
@@ -2351,8 +2353,9 @@ if ('#[cfg(not(target_os = "android"))]\n    fn new_renderer(&self, window: Arc<
         or "Android Game cannot construct a WGPU renderer" not in game
         or "Android Game resumed without the native GLES2 backend transferred by Loading" not in game):
     blockers.append("Game's concrete WGPU renderer construction must remain desktop-only; Android must fail closed without Loading's native backend handoff")
-if "game.renderer = Some(renderer);" not in game:
-    blockers.append("The existing WGPU Game renderer handoff is missing")
+if ("game.renderer = renderer;" not in game or "game.renderer = None;" not in game
+        or '#[cfg(not(target_os = "android"))]\n            {\n                game.renderer = renderer;\n            }' not in game):
+    blockers.append("The desktop WGPU Game renderer handoff or Android renderer-free handoff is missing")
 if ("game.native_backend = Some(Box::new(Gles2GameBackend::new(runtime, window.clone())))" in game
         and "game.renderer = None;" not in game):
     blockers.append("Android Game must not inherit a WGPU renderer alongside its native GLES2 backend")
@@ -3073,7 +3076,7 @@ else:
     start_game_at = finish_code.find("start_game(")
     runtime_transfer = finish_code.find("self.gles2.take()")
     native_handoff = finish_code.find("game.native_backend = Some(Box::new(Gles2GameBackend::new(runtime, window.clone())))")
-    desktop_handoff = finish_code.find("game.renderer = Some(renderer);")
+    desktop_handoff = finish_code.find("game.renderer = renderer;")
     if "Android GLES2 world startup is blocked" in finish_code or native_preflight < 0:
         blockers.append("Loading::finish has not preflighted and initialized the Loading-owned GLES2 Runtime")
     if consume_options < 0 or desktop_handoff < 0:
@@ -3089,8 +3092,11 @@ else:
     if native_handoff >= 0 and "game.renderer = None;" not in finish_code:
         blockers.append("Android Game must not inherit a WGPU renderer alongside its native GLES2 backend")
     desktop_finish_body = '#[cfg(not(target_os = "android"))]\n        {'
+    desktop_renderer = '#[cfg(not(target_os = "android"))]\n        let renderer = Some(build_wgpu_renderer!());'
+    desktop_owner = '#[cfg(not(target_os = "android"))]\n            {\n                game.renderer = renderer;\n            }'
     if (finish_code.count(desktop_finish_body) != 1
-            or finish_code.find("let renderer = build_wgpu_renderer!();") < finish_code.find(desktop_finish_body)):
+            or desktop_renderer not in finish_code
+            or desktop_owner not in finish_code):
         blockers.append("Loading WGPU renderer construction must be desktop-only")
 
 terrain_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")

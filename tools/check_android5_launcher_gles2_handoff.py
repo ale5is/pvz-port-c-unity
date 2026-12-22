@@ -10,6 +10,11 @@ launcher = (root / "crates/horizon-client/src/android/launcher.rs").read_text(en
 game_launch = (root / "crates/horizon-client/src/android/game_launch.rs").read_text(encoding="utf-8")
 game = (root / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
 patcher = (Path(__file__).resolve().parents[1] / "patches/horizon-078/renderer-loading-gles2.py").read_text(encoding="utf-8")
+finish_start = game.find("    fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {")
+finish_end = game.find("\n    }\n}\n\n/// The application", finish_start)
+if finish_start < 0 or finish_end < 0:
+    raise SystemExit("Could not isolate Loading::finish for the Launcher -> Loading -> Game ownership audit")
+finish = game[finish_start:finish_end]
 
 checks = {
     "Launcher suspends its current EGL Runtime before taking ownership":
@@ -33,8 +38,18 @@ checks = {
         "if let Some(renderer) = &mut self.gles2" in patcher
         and "renderer.resume(generation, &window)" in patcher
         and patcher.find("renderer.resume(generation, &window)") < patcher.find("super::gles2_egl::Runtime::new(&window)"),
-    "Loading -> Game remains fail-closed until the full Frame graph exists":
-        "Game still lacks the complete native Frame pass graph and event-thread backend handoff" in game,
+    "Loading preflights the existing Runtime before consuming state":
+        "Gles2GameBackend::initialize_runtime_world_assets(" in game
+        and game.find("Gles2GameBackend::initialize_runtime_world_assets(") < game.find("self.options.take()"),
+    "Loading retains EGL ownership until start_game returns a Game":
+        finish.find("start_game(") < finish.find("self.gles2.take()")
+        and finish.count("self.gles2.take()") == 1,
+    "Game receives the unique event-thread GLES2 backend":
+        game.count("game.native_backend = Some(Box::new(Gles2GameBackend::new(runtime, window.clone())))") == 1
+        and "game.renderer = None;" in game,
+    "Desktop WGPU construction and ownership remain isolated":
+        '#[cfg(not(target_os = "android"))]\n        let renderer = Some(build_wgpu_renderer!());' in game
+        and '#[cfg(not(target_os = "android"))]\n            {\n                game.renderer = renderer;\n            }' in game,
 }
 
 failed = []
@@ -44,4 +59,4 @@ for label, passed in checks.items():
         failed.append(label)
 if failed:
     raise SystemExit("Launcher/Loading EGL ownership contract is incomplete: " + "; ".join(failed))
-print("PASS: Launcher -> Loading uses one event-thread EGL Runtime; world entry remains safely blocked.")
+print("PASS: Launcher -> Loading -> Game transfers one event-thread EGL Runtime; desktop WGPU remains unchanged.")

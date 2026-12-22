@@ -89,6 +89,7 @@
     "renderer-game-desktop-wgpu-fallback.py",
     "renderer-frustum-api.py",
     "renderer-frustum-followup.py",
+    "renderer-loading-game-handoff.py",
     "renderer-game-resolution-scale.py",
     "renderer-game-menu-blur-capability.py",
     "renderer-game-detailed-gpu-timing.py",
@@ -554,12 +555,12 @@
     },
     {
       "file": "renderer-query-api.py",
-      "status": "deferred-required",
+      "status": "deferred-optional",
       "depends_on": [
         "renderer-capabilities-api.py",
         "renderer-metrics-api.py"
       ],
-      "reason": "Moves direct Game renderer queries/metadata behind neutral query snapshots."
+      "reason": "Superseded for live Game screen-size queries by the existing GameRendererBackend::screen_size contract and its WGPU/GLES2 implementations. This legacy patcher instead adds a WGPU-only RenderBackend::surface_size method and blindly rewrites 20+ call sites; do not activate it without a separate audit of remaining non-Game query consumers."
     },
     {
       "file": "renderer-terrain-api.py",
@@ -596,11 +597,11 @@
     },
     {
       "file": "renderer-visible-block-entities.py",
-      "status": "deferred-required",
+      "status": "deferred-optional",
       "depends_on": [
         "renderer-backend-api.py"
       ],
-      "reason": "Moves block-entity visibility/fade queries behind the backend API."
+      "reason": "Superseded for live Game consumers by GameRendererBackend::visible_block_entities and the active WGPU/GLES2 visitor implementations. This legacy patcher adds a duplicate method to the lower RenderBackend API and is not needed for the native Game adapter."
     },
     {
       "file": "gles2-native-lod-cutout.py",
@@ -738,14 +739,22 @@
     },
     {
       "file": "renderer-loading-game-handoff.py",
-      "status": "deferred-required",
+      "status": "active-diagnostic-workflow",
       "depends_on": [
         "renderer-loading-gles2.py",
+        "renderer-loading-android-gles2-only.py",
         "renderer-gles2-game-backend.py",
         "renderer-game-native-slot.py",
-        "renderer-game-desktop-wgpu-fallback.py"
+        "renderer-game-active-frame.py",
+        "renderer-game-active-stream.py",
+        "renderer-game-active-entities.py",
+        "renderer-game-active-surface.py",
+        "renderer-game-active-inventory-ui.py",
+        "renderer-game-active-world-icon.py",
+        "renderer-game-desktop-wgpu-fallback.py",
+        "renderer-frustum-followup.py"
       ],
-      "reason": "Deferred-required: do not apply until the complete native Frame pass graph, Game consumer inventory, and Android target compile are validated. Applying this patcher early removes the fail-closed Loading guard and violates the migration gate."
+      "reason": "Transfers the already-owned event-thread EGL Runtime exactly once after start_game returns a Game, after the native Frame pass graph and Game consumer inventory have been implemented. The same CI chain then verifies the generated source and ARMv7/API-22 compilation. Initializes world assets in place before Loading state is consumed and leaves WGPU construction/ownership desktop-only."
     },
     {
       "file": "renderer-game-resolution-scale.py",
@@ -892,8 +901,38 @@
     },
     {
       "file": "check_android5_gles2_game_backend.py",
-      "runs_after": "renderer-gles2-game-backend.py",
-      "purpose": "Checks borrowed Frame lifetime, native terrain/LOD forwarding, Game surface methods, live settings and the retained Loading guard."
+      "runs_after": "renderer-loading-game-handoff.py",
+      "purpose": "Checks borrowed Frame lifetime, native terrain/LOD forwarding, Game surface methods, live settings, and the single-owner Loading-to-Game EGL Runtime transfer while desktop WGPU remains intact."
+    },
+    {
+      "file": "check_android5_loading_game_handoff.py",
+      "runs_after": "renderer-loading-game-handoff.py",
+      "purpose": "Checks in-place world-asset preflight, no WGPU owner on Android, exact one-time Runtime transfer after start_game returns, and desktop WGPU ownership."
+    },
+    {
+      "file": "test_android5_loading_game_handoff_patcher.py",
+      "runs_after": "renderer-loading-game-handoff.py",
+      "purpose": "TDD red/green, fail-closed guard replacement, single EGL ownership, start_game transfer ordering, desktop WGPU preservation, byte-idempotence and duplicate-transfer conflict rejection."
+    },
+    {
+      "file": "check_android5_event_thread_ownership.py",
+      "runs_after": "renderer-loading-game-handoff.py",
+      "purpose": "Verifies the GLES2 Runtime is !Send/!Sync, all EGL calls check the owner thread, Loading retains it through start_game, and Game receives it exactly once on that same event thread."
+    },
+    {
+      "file": "check_android5_launcher_gles2_handoff.py",
+      "runs_after": "renderer-loading-game-handoff.py",
+      "purpose": "Checks the continuous single-owner EGL chain Launcher -> Loading -> Game, failure rollback to Launcher, in-place Loading asset preflight, post-start_game transfer and desktop WGPU preservation."
+    },
+    {
+      "file": "check_android5_game_renderer_object.py",
+      "runs_after": "renderer-loading-game-handoff.py",
+      "purpose": "Checks the concrete optional WGPU desktop owner, separate Android GLES2 backend installation, and preservation of all migrated Game service/callsite contracts."
+    },
+    {
+      "file": "check_android5_game_backend_dispatch.py",
+      "runs_after": "renderer-loading-game-handoff.py",
+      "purpose": "Checks all frame/HUD dispatch remains backend-neutral while Loading assigns GLES2 only on Android and preserves the optional WGPU renderer only on desktop."
     },
     {
       "file": "test_android5_remote_column_eviction_patcher.py",
@@ -1087,8 +1126,8 @@
     },
     {
       "file": "check_android5_loading_guard.py",
-      "runs_after": "renderer-game-desktop-wgpu-fallback.py",
-      "purpose": "Requires the Android Loading-to-Game fail-closed guard to remain installed and verifies the transfer patcher is deferred and absent from the diagnostic workflow."
+      "runs_after": "renderer-loading-game-handoff.py",
+      "purpose": "Verifies Loading initializes its existing EGL Runtime before consuming state, transfers it exactly once after start_game returns, keeps Android GLES2 and desktop WGPU ownership cfg-isolated, and confirms the handoff patcher is active in CI."
     },
     {
       "file": "check_android5_game_resolution_scale.py",

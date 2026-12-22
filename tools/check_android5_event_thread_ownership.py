@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail closed if GLES2 creation or use can escape Android's event thread."""
+"""Verify the EGL Runtime stays event-thread-owned through Loading -> Game transfer."""
 import re
 import sys
 from pathlib import Path
@@ -59,8 +59,8 @@ if "fn check_owner(&self)" not in native or "thread::current().id() != self.owne
 if "pub(crate) struct Runtime" not in egl or "renderer: super::gles2_native::Backend" not in egl:
     blockers.append("EGL Runtime no longer owns the thread-affine native backend")
 
-if "game.renderer = Some(renderer);" not in finish or "game.renderer = Some(Box::new(renderer));" in finish:
-    blockers.append("Loading-to-Game WGPU fallback must retain the concrete Renderer owner until service migration is complete")
+if "game.renderer = renderer;" not in finish or "game.renderer = Some(Box::new(renderer));" in finish:
+    blockers.append("Desktop Loading-to-Game fallback must retain the concrete optional WGPU Renderer")
 game_owner = re.search(r"(?ms)(^struct Game<'a> \{\n)(.*?)(^\})", game)
 if not game_owner:
     blockers.append("Cannot isolate Game renderer owner for event-thread affinity audit")
@@ -73,19 +73,21 @@ loading_owner = section(game, "struct Loading {", "impl Loading", "Loading owner
 if "renderer: Option<Renderer>" not in loading_owner:
     blockers.append("Loading must retain its separate concrete WGPU fallback renderer")
 if "gles2: Option<super::gles2_egl::Runtime>" not in loading_owner:
-    blockers.append("Loading must retain the thread-affine GLES2 Runtime until a complete Game handoff")
+    blockers.append("Loading must retain the thread-affine GLES2 Runtime before the Game handoff")
 
-guard_index = finish.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
-handoff_index = finish.find("game.renderer = Some(renderer);")
+preflight_index = finish.find("Gles2GameBackend::initialize_runtime_world_assets(")
 consume_index = finish.find("self.options.take()")
-if guard_index < 0:
-    blockers.append("Loading::finish no longer fails closed while GLES2 Game rendering is incomplete")
-elif handoff_index < 0 or guard_index > handoff_index:
-    blockers.append("Loading::finish guard must run before any Game renderer handoff")
-elif consume_index >= 0 and guard_index > consume_index:
-    blockers.append("Loading::finish guard must run before consuming Loading state")
-if "self.gles2.take()" in finish:
-    blockers.append("Thread-affine GLES2 Runtime must remain in Loading until the complete Game handoff is implemented")
+start_game_index = finish.find("start_game(")
+runtime_take_index = finish.find("self.gles2.take()")
+native_install_index = finish.find("game.native_backend = Some(Box::new(Gles2GameBackend::new(runtime, window.clone())))")
+if not (0 <= preflight_index < consume_index < start_game_index < runtime_take_index < native_install_index):
+    blockers.append("Loading must preflight assets, retain Runtime through start_game, then transfer it once to Game")
+if finish.count("self.gles2.take()") != 1:
+    blockers.append("The event-thread EGL Runtime must be transferred exactly once")
+if "game.renderer = None;" not in finish:
+    blockers.append("Android Game must not receive a WGPU renderer alongside its GLES2 Runtime")
+if '#[cfg(not(target_os = "android"))]\n        let renderer = Some(build_wgpu_renderer!());' not in finish:
+    blockers.append("Desktop WGPU renderer construction must remain cfg-isolated")
 if "GameRendererBackend + Send" in game:
     blockers.append("Game renderer object incorrectly requires Send and cannot own the EGL thread-affine Runtime")
 if "game::loading_renderer(" not in launcher_open or "renderer.set_loading_ui(" not in launcher_open:
@@ -97,5 +99,5 @@ if blockers:
         print(" - " + blocker)
     raise SystemExit(2)
 
-print("PASS: GLES2 backend is !Send/!Sync, checks its owner thread, and the Runtime stays in Loading behind the fail-closed Game handoff.")
-print("NOTE: Game remains WGPU-concrete until its cross-module WGPU-only services are migrated; this is not proof of a live GLES2 renderer.")
+print("PASS: GLES2 backend is !Send/!Sync, checks its owner thread, and Loading transfers its Runtime only after start_game returns on the event thread.")
+print("NOTE: This proves source-level ownership and thread-affinity contracts, not Android device rendering or frame-rate performance.")

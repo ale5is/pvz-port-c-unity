@@ -35,8 +35,11 @@ if finish_start < 0 or finish_end < 0:
     raise SystemExit("Could not isolate Loading::finish")
 finish = source[finish_start:finish_end]
 
-guard = """        #[cfg(target_os = "android")]
-        if self.gles2.is_some() {
+guard = """        // Keep Loading recoverable until the complete native Frame pass graph
+        // and every Game/launcher consumer are implemented and verified.
+        #[cfg(target_os = "android")]
+        {
+            let _ = loaded;
             return Err("Android GLES2 world startup is blocked: Game still lacks the complete native Frame pass graph and event-thread backend handoff".into());
         }
 """

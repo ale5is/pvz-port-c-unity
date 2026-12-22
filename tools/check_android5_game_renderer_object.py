@@ -124,15 +124,15 @@ required = {
     "Options uses backend framebuffer size instead of WGPU config": "r.config.width" not in options and "r.config.height" not in options and (options.count("renderer.screen_size()") + options.count("super::GameRendererBackend::screen_size(renderer)") == 5),
     "Options routes HDR calibration through the backend-neutral contract": "super::GameRendererBackend::set_hdr_calibration(" in options and "(step.number(), nits, band)" in options and "horizon_client::gfx::HdrCalibration" not in options and "fn set_hdr_calibration(" in game,
     "WGPU implements the prepared backend capability boundary": "impl GameRendererBackend for Renderer" in game and "fn recreate(" in wgpu_impl,
-    "Game renderer recreation preserves the concrete WGPU context until the native handoff is ready": "fn renderer_for(\n        &self," in game and ") -> Result<Renderer>" in game and "self.renderer.as_ref()" in game and "Gles2GameBackend::new(runtime, window.clone())" not in game,
-    "Loading retains the fail-closed native handoff guard": "Game still lacks the complete native Frame pass graph and event-thread backend handoff" in game and "if self.gles2.is_some()" in game,
-    "Loading handoff retains the concrete WGPU fallback": "game.renderer = Some(renderer);" in game,
+    "Game renderer recreation preserves the concrete WGPU context while the native backend is installed separately": "fn renderer_for(\n        &self," in game and ") -> Result<Renderer>" in game and "self.renderer.as_ref()" in game and "Gles2GameBackend::new(runtime, window.clone())" in game,
+    "Loading initializes and transfers its existing EGL Runtime": "Gles2GameBackend::initialize_runtime_world_assets(" in game and game.count("self.gles2.take()") == 1 and "game.native_backend = Some(Box::new(Gles2GameBackend::new(runtime, window.clone())))" in game,
+    "Loading handoff keeps Android renderer-free and retains the desktop WGPU fallback": "game.renderer = None;" in game and "game.renderer = renderer;" in game and '#[cfg(not(target_os = "android"))]\n            {\n                game.renderer = renderer;\n            }' in game,
     "All three world/dimension clears use the backend contract and propagate failures": game.count("GameRendererBackend::clear_sections(r, self.world.layout())") == 3 and game.count("map_err(|error| Box::new(error) as Box<dyn std::error::Error>)?;") == 3,
     "No direct concrete section clear remains": "r.clear_sections(self.world.layout())" not in game,
     "All current build/loading HUD setup uses the backend capability": game.count("GameRendererBackend::configure_hud(&mut renderer,") == 4,
     "Game no longer accesses WGPU HUD/device fields directly": "renderer.hud" not in game and "renderer.device" not in game,
     "Sprite-layout reuse is queried through the backend capability": game.count("GameRendererBackend::matches_sprite_layout(\n                        renderer,\n                        loaded.pack.render.texture_layers,") == 1,
-    "Loading installs world assets through the backend capability while native recreation remains deferred": game.count("GameRendererBackend::set_world_assets(") == 1,
+    "Loading installs desktop world assets through the backend capability and preflights native assets in place": game.count("GameRendererBackend::set_world_assets(") == 1 and "Gles2GameBackend::initialize_runtime_world_assets(" in game,
     "Menu blur invalidation is backend-dispatched": game.count("GameRendererBackend::invalidate_menu_blur(renderer);") == 1,
     "Menu blur cache queries are backend-dispatched": game.count("GameRendererBackend::has_cached_menu_blur(renderer, r)") == 1,
     "Pass timing is backend-dispatched": game.count("GameRendererBackend::set_pass_timing(renderer, self.debug);") == 1,
@@ -508,18 +508,23 @@ else:
 finish_start = game.find("fn finish(&mut self, loaded: Loaded)")
 finish_end = game.find("\nenum App {", finish_start)
 finish = game[finish_start:finish_end] if finish_start >= 0 and finish_end >= 0 else ""
-guard = finish.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
+preflight = finish.find("Gles2GameBackend::initialize_runtime_world_assets(")
 consume = finish.find("self.options.take()")
-handoff = finish.find("game.renderer = Some(renderer);")
-guard = finish.find("Game still lacks the complete native Frame pass graph and event-thread backend handoff")
-consume = finish.find("self.options.take()")
-wgpu_fallback = finish.find("let renderer = build_wgpu_renderer!();")
-if guard < 0 or consume < 0 or guard > consume or wgpu_fallback < 0 or handoff < 0:
-    failed.append("Loading::finish must reject incomplete GLES2 before consuming state and retain a concrete WGPU fallback")
-    print("FAIL: Loading::finish must fail closed before consuming Loading state and retain a concrete WGPU fallback")
+start_game = finish.find("start_game(")
+runtime_take = finish.find("self.gles2.take()")
+native_handoff = finish.find("game.native_backend = Some(Box::new(Gles2GameBackend::new(runtime, window.clone())))")
+wgpu_fallback = finish.find('#[cfg(not(target_os = "android"))]\n        let renderer = Some(build_wgpu_renderer!());')
+desktop_handoff = finish.find("game.renderer = renderer;")
+android_handoff = finish.find("game.renderer = None;")
+if not (0 <= preflight < consume < start_game < runtime_take < native_handoff):
+    failed.append("Loading::finish must initialize the Runtime before state consumption and transfer it once after start_game")
+    print("FAIL: Loading::finish does not preserve single-owner Runtime ordering")
+elif wgpu_fallback < 0 or desktop_handoff < wgpu_fallback or android_handoff < 0:
+    failed.append("Loading::finish must preserve desktop WGPU and isolate Android GLES2 ownership")
+    print("FAIL: Loading::finish does not cfg-isolate the desktop WGPU and Android GLES2 owners")
 else:
-    print("PASS: Loading::finish rejects incomplete GLES2 before state consumption and hands off a concrete WGPU renderer")
+    print("PASS: Loading::finish initializes and transfers one EGL Runtime after start_game; desktop WGPU remains intact")
 
 if failed:
     raise SystemExit("Game renderer object boundary is incomplete: " + "; ".join(failed))
-print("PASS: backend contract and WGPU adapter are installed; Game ownership and native Loading-to-Game transfer remain fail-closed.")
+print("PASS: backend contract and WGPU adapter are installed; Android Game receives the event-thread GLES2 owner.")
