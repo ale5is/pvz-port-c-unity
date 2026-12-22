@@ -17,6 +17,18 @@ PATCHER = ROOT / "patches/horizon-078/renderer-game-active-inventory-ui.py"
 CHECKER = ROOT / "tools/check_android5_game_active_inventory_ui.py"
 
 
+def verify_module_marker_coverage() -> None:
+    patcher = PATCHER.read_text(encoding="utf-8")
+    marker_block_start = patcher.index("method_markers = {")
+    marker_block_end = patcher.index("\n}\nfor name, path in module_paths.items():", marker_block_start)
+    marker_block = patcher[marker_block_start:marker_block_end]
+    for name in MODULE_NAMES:
+        if f'"{name}":' not in marker_block:
+            raise SystemExit(f"Patcher method_markers is missing the {name} module")
+    if '"debug_options": "    fn cycle_debug_gui_scale(&mut self, back: bool) {"' not in marker_block:
+        raise SystemExit("Debug-options method marker must identify cycle_debug_gui_scale")
+
+
 def run(*args: str, success: bool = True) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(args, capture_output=True, text=True)
     if (result.returncode == 0) != success:
@@ -25,6 +37,7 @@ def run(*args: str, success: bool = True) -> subprocess.CompletedProcess[str]:
 
 
 def main() -> None:
+    verify_module_marker_coverage()
     with tempfile.TemporaryDirectory(prefix="android5-game-active-inventory-ui-") as temp:
         root = Path(temp)
         game_path = root / "crates/horizon-client/src/game.rs"
