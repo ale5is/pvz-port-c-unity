@@ -92,3 +92,28 @@ jobs:
           grep -q 'set(PSX_ENABLE_VULKAN OFF CACHE BOOL "No Vulkan on GLES2 target" FORCE)' build/crash3-game/CMakeLists.txt
           grep -q 'set(PSX_RECOMP_UI OFF CACHE BOOL "Android native activity UI" FORCE)' build/crash3-game/CMakeLists.txt
           grep -q 'renderer = "software"' build/crash3-game/game.toml
+
+      - name: Configure Crash 3 Android 5.1 runtime (API 22 / ARMv7)
+        run: |
+          cmake -S build/crash3-game -B build/crash3-android \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=armeabi-v7a \
+            -DANDROID_PLATFORM=android-22 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DPSXRECOMP_ROOT="$GITHUB_WORKSPACE/build/psxrecomp-crash3" \
+            -DPSX_SDL3_FETCH=ON \
+            -DPSXRECOMP_REQUIRE_GAME_C=OFF \
+            -DPSX_ENABLE_VULKAN=OFF \
+            -DPSX_RECOMP_UI=OFF \
+            -DPSX_SETUP_WIZARD=OFF
+
+      - name: Build Android shared runtime host
+        run: |
+          cmake --build build/crash3-android --target psx-runtime --parallel 2
+          LIBMAIN="$(find build/crash3-android -type f -name libmain.so -print -quit)"
+          test -n "$LIBMAIN"
+          "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
+            -h "$LIBMAIN" | tee build/crash3-libmain-elf.txt
+          grep -q 'Class:.*ELF32' build/crash3-libmain-elf.txt
+          grep -q 'Machine:.*ARM' build/crash3-libmain-elf.txt
+          grep -q 'Type:.*DYN' build/crash3-libmain-elf.txt
