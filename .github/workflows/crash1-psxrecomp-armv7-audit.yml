@@ -280,6 +280,31 @@ jobs:
           "$READELF" -h build/crash1-apk/libcrash1game.so | grep -q 'Machine:.*ARM'
           "$READELF" -d build/crash1-apk/libcrash1game.so | grep -q 'Shared library: \[libmain.so\]'
           "$READELF" --dyn-syms build/crash1-apk/libcrash1game.so | grep -q 'pavo_game_get_api'
+
+      - name: Compile the real module wrapper against a synthetic ABI-only translation unit
+        run: |
+          set -euo pipefail
+          RUNTIME_SRC=build/ps1-recomp/ps1Runtime/src
+          cat > "$RUNTIME_SRC/recompiled_out.cpp" <<'EOF'
+          #include "runtime/cpu_context.h"
+          #include <cstdint>
+          using recomp_func_t = void (*)(uint8_t *, recomp_context *);
+          void recomp_init_dispatch_table() {}
+          recomp_func_t recomp_lookup(uint32_t address) { (void)address; return nullptr; }
+          void recomp_dispatch(uint8_t *ram, recomp_context *ctx, uint32_t addr) { (void)ram; (void)ctx; (void)addr; }
+          EOF
+          cmake -S build/ps1-recomp -B build/ps1-recomp-android \
+            -DPS1RECOMP_USE_STUB=OFF -DPS1RECOMP_REQUIRE_GAME_C=ON
+          cmake --build build/ps1-recomp-android --parallel 2 --target pavo_game_module
+          find build/ps1-recomp-android -name libcrash1game.so -exec cp {} build/crash1-apk/libcrash1game-real-wrapper-smoke.so \; -quit
+          test -s build/crash1-apk/libcrash1game-real-wrapper-smoke.so
+          NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          READELF="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          "$READELF" -h build/crash1-apk/libcrash1game-real-wrapper-smoke.so | grep -q 'Class:.*ELF32'
+          "$READELF" -h build/crash1-apk/libcrash1game-real-wrapper-smoke.so | grep -q 'Machine:.*ARM'
+          "$READELF" -d build/crash1-apk/libcrash1game-real-wrapper-smoke.so | grep -q 'Shared library: \[libmain.so\]'
+          "$READELF" --dyn-syms build/crash1-apk/libcrash1game-real-wrapper-smoke.so | grep -q 'pavo_game_get_api'
+          # This is only a wrapper/ABI link smoke test; it is not Crash 1 game code.
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
