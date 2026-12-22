@@ -321,7 +321,10 @@ jobs:
           EOF
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           HOST="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
-          "$HOST/bin/clang++" --target=armv7a-linux-androideabi22 \
+          ls -lh build/crash1-native/libmain.so build/crash1-native/libc++_shared.so \
+            build/ps1-recomp/third_party/fmt/include/fmt/format.h
+          set +e
+          "$HOST/bin/clang++" -v --target=armv7a-linux-androideabi22 \
             --sysroot="$HOST/sysroot" -resource-dir="$HOST/lib/clang/19" \
             -stdlib=libc++ -fuse-ld=lld -B"$HOST/bin" \
             -std=c++20 -O0 -DFMT_HEADER_ONLY -fPIC -shared \
@@ -331,7 +334,15 @@ jobs:
             build/ps1-recomp/ps1Runtime/src/recomp_game_module.cpp \
             -L build/crash1-native -Wl,-rpath-link,build/crash1-native \
             -Wl,--no-undefined -Wl,-Bsymbolic -Wl,-soname,libcrash1game.so \
-            -lmain -lc++_shared -ldl -lm -o build/crash1-apk/libcrash1game-fmt-fixture.so
+            -lmain -lc++_shared -ldl -lm -o build/crash1-apk/libcrash1game-fmt-fixture.so \
+            > build/crash1-apk/fmt-link.log 2>&1
+          LINK_STATUS=$?
+          set -e
+          cat build/crash1-apk/fmt-link.log
+          if [ "$LINK_STATUS" -ne 0 ]; then
+            echo "fmt module link failed with exit code $LINK_STATUS" >&2
+            exit "$LINK_STATUS"
+          fi
           "$HOST/bin/llvm-readelf" -h build/crash1-apk/libcrash1game-fmt-fixture.so | grep -q 'Class:.*ELF32'
           "$HOST/bin/llvm-readelf" -d build/crash1-apk/libcrash1game-fmt-fixture.so | grep -q 'Shared library: \[libmain.so\]'
           "$HOST/bin/llvm-readelf" --dyn-syms build/crash1-apk/libcrash1game-fmt-fixture.so | grep -q 'pavo_game_get_api'
