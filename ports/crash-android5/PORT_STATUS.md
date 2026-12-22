@@ -45,7 +45,9 @@ Game project: [alexbeavs-ps1-ports/crash-bandicoot-3-warped-recomp](https://gith
 - Added `psxrecomp-crash3-armv7-fiber.patch`: a dedicated ARMv7 AAPCS/VFP context switch that saves r4-r11, SP/LR, d8-d15 and FPSCR.
 - Added `.github/workflows/crash3-armv7-fiber.yml`: applies the patch, runs the existing context-switch/VFP/FPSCR smoke under QEMU, and compiles the backend with NDK API22 Clang.
 
-Latest fiber workflow must pass before treating this backend as validated. This does not yet build the full Crash 3 runtime or APK.
+Latest verified run before the API22 clock fix: QEMU fiber smoke and NDK fiber object compilation passed, as did the Android CMake configure. The subsequent shared-runtime build reached 98% and failed in upstream `dma.c`: Android 5.1 bionic does not expose C11 `timespec_get()`. This was a real API-floor incompatibility, not a fiber or GLES2 failure.
+
+The Android-only integration script now replaces that diagnostics-only wall-clock call with `clock_gettime(CLOCK_MONOTONIC)`, available from Android API 21, preserving the Windows QueryPerformanceCounter path and leaving upstream desktop behavior unchanged. CI run [#50939887829](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939887829) is re-running the full sequence, including the runtime link. Do not claim the library build passed until its final ELF32/ARM/DYN checks complete.
 
 The Crash 3 framework is PolyForm Noncommercial 1.0.0. The project is not an MIT-only runtime; preserve and review both project and framework notices.
 
