@@ -387,14 +387,14 @@ jobs:
       - name: Run the packaged ARMv7 compiler and C++ link test on Android 5.1
         run: |
           set -euo pipefail
-          rm -rf out/compiler/toolchain
-          mkdir -p out/compiler/toolchain
-          unzip -q out/compiler/crash1-clang-armv7-api22.zip -d out/compiler/toolchain
+          # The NDK sysroot contains distinct headers whose names differ only
+          # by case (for example ip6t_HL.h and ip6t_hl.h). The macOS runner
+          # filesystem is case-insensitive, so never extract this archive on
+          # the host. Extract it on the Android ext4 image instead.
           REMOTE=/data/local/tmp/crash1-clang-armv7-api22
-          adb -s emulator-5554 shell mkdir -p "$REMOTE"
-          adb -s emulator-5554 push out/compiler/toolchain/bin "$REMOTE/"
-          adb -s emulator-5554 push out/compiler/toolchain/lib "$REMOTE/"
-          adb -s emulator-5554 push out/compiler/toolchain/sysroot "$REMOTE/"
+          adb -s emulator-5554 shell "rm -rf '$REMOTE' && mkdir -p '$REMOTE'"
+          adb -s emulator-5554 push out/compiler/crash1-clang-armv7-api22.zip "$REMOTE/toolchain.zip"
+          adb -s emulator-5554 shell "cd '$REMOTE' && unzip -oq toolchain.zip -d toolchain && rm toolchain.zip"
           adb -s emulator-5554 shell "chmod 0755 '$REMOTE'/bin/clang '$REMOTE'/bin/clang++ '$REMOTE'/bin/ld.lld '$REMOTE'/bin/clang-api22 '$REMOTE'/bin/clang++-api22"
           RESOURCE_DIR="$(adb -s emulator-5554 shell "$REMOTE/bin/clang++-api22" -print-resource-dir | tr -d '\r')"
           test "$RESOURCE_DIR" = "$REMOTE/lib/clang/20"
