@@ -49,7 +49,7 @@ QEMU fiber smoke, NDK API22 fiber object compilation, and Android CMake configur
 
 The API21 clock correction is also applied: the Android-only integration script substitutes `clock_gettime(CLOCK_MONOTONIC)`, available from API 21, while preserving the Windows QueryPerformanceCounter path and desktop behavior. The failure was not a compiler/linker error; it was a real packaging-contract failure after linking. A focused regression test now checks that `OUTPUT_NAME=main` is set **after** `psxrecomp_add_game_runtime()` returns, so the framework helper cannot overwrite it. The workflow applies the correction to the pinned game CMake file and requires the resulting `libmain.so` to be ELF32/ARM/DYN.
 
-Failed runs that exposed this issue: [#50939887829](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939887829) and [#50939875177](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939875177). The corrected workflow has not yet run; do not claim a verified Crash 3 shared library until it passes.
+Failed runs that exposed the output-name issue: [#50939887829](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939887829) and [#50939875177](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939875177). First correction run [#50945220966](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50945220966) then exposed a workflow-ordering mistake: it checked the SDL/clock edits before running the integration patcher. Those checks have been moved after the patcher. A fresh run is required; do not claim a verified Crash 3 shared library until it passes.
 
 The Crash 3 framework is PolyForm Noncommercial 1.0.0. The project is not an MIT-only runtime; preserve and review both project and framework notices.
 
