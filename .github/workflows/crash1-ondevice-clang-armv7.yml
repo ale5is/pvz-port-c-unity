@@ -14,7 +14,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Restore cached Android ARMv7 compiler toolchain
+        id: clang-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            out/crash1-clang-armv7-api22.zip
+            out/crash1-clang-armv7-api22.zip.sha256
+          key: crash1-clang-armv7-api22-llvm20.1.8-v2
+
       - name: Checkout pinned LLVM/Clang/LLD source
+        if: steps.clang-cache.outputs.cache-hit != 'true'
         uses: actions/checkout@v4
         with:
           repository: llvm/llvm-project
@@ -34,9 +44,11 @@ jobs:
 
       - name: Install Android API 22 NDK and CMake
         run: |
-          sdkmanager 'platforms;android-34' 'ndk;28.2.13676358' 'cmake;3.22.1'
+          sdkmanager 'platforms;android-34' 'ndk;28.2.13676358' 'cmake;3.22.1' \
+            'emulator' 'platform-tools' 'system-images;android-22;google_apis;armeabi-v7a'
 
       - name: Configure Clang and LLD to run natively on Android ARMv7 API 22
+        if: steps.clang-cache.outputs.cache-hit != 'true'
         run: |
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
           # LLVM cross-builds need native TableGen binaries on the Ubuntu
@@ -53,6 +65,8 @@ jobs:
             -DCLANG_ENABLE_STATIC_ANALYZER=OFF -DCLANG_ENABLE_ARCMT=OFF \
             -DCLANG_ENABLE_FORMAT=OFF -DCLANG_ENABLE_REPL=OFF
           cmake --build build/llvm-host --parallel 2 --target llvm-tblgen clang-tblgen
+          readelf -h build/llvm-host/bin/llvm-tblgen | grep -q 'Machine:.*X86-64'
+          readelf -h build/llvm-host/bin/clang-tblgen | grep -q 'Machine:.*X86-64'
           cmake -S build/llvm-project/llvm -B build/clang-android-armv7 -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=armeabi-v7a \
@@ -96,10 +110,12 @@ jobs:
             -DLLVM_BUILD_UTILS=OFF
 
       - name: Build self-hosted Android Clang and LLD
+        if: steps.clang-cache.outputs.cache-hit != 'true'
         run: |
           cmake --build build/clang-android-armv7 --parallel 2 --target clang lld
 
       - name: Assemble minimal Android ARMv7 C++ toolchain and API 22 sysroot
+        if: steps.clang-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           NDK="$ANDROID_HOME/ndk/28.2.13676358"
@@ -138,6 +154,28 @@ jobs:
           rm -f "$OUT/smoke.cpp" "$OUT/smoke-api22-armv7"
           "$NDK_HOST/bin/llvm-strip" "$OUT/bin/clang" "$OUT/bin/clang++" "$OUT/bin/ld.lld"
           chmod 0755 "$OUT/bin/clang" "$OUT/bin/clang++" "$OUT/bin/ld.lld"
+          cat > "$OUT/bin/clang-api22" <<'EOF'
+          #!/system/bin/sh
+          BIN_DIR="$(CDPATH= cd "$(dirname "$0")" && pwd)"
+          ROOT="$(dirname "$BIN_DIR")"
+          export LD_LIBRARY_PATH="$ROOT/sysroot/usr/lib/arm-linux-androideabi${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          exec "$BIN_DIR/clang" --target=armv7a-linux-androideabi22 \
+            --sysroot="$ROOT/sysroot" -resource-dir="$ROOT/lib/clang/20" \
+            -B"$BIN_DIR" -L"$ROOT/sysroot/usr/lib/arm-linux-androideabi/22" \
+            -L"$ROOT/sysroot/usr/lib/arm-linux-androideabi" -fuse-ld=lld "$@"
+          EOF
+          cat > "$OUT/bin/clang++-api22" <<'EOF'
+          #!/system/bin/sh
+          BIN_DIR="$(CDPATH= cd "$(dirname "$0")" && pwd)"
+          ROOT="$(dirname "$BIN_DIR")"
+          export LD_LIBRARY_PATH="$ROOT/sysroot/usr/lib/arm-linux-androideabi${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          exec "$BIN_DIR/clang++" --target=armv7a-linux-androideabi22 \
+            --sysroot="$ROOT/sysroot" -resource-dir="$ROOT/lib/clang/20" \
+            -stdlib=libc++ -B"$BIN_DIR" \
+            -L"$ROOT/sysroot/usr/lib/arm-linux-androideabi/22" \
+            -L"$ROOT/sysroot/usr/lib/arm-linux-androideabi" -fuse-ld=lld "$@"
+          EOF
+          chmod 0755 "$OUT/bin/clang-api22" "$OUT/bin/clang++-api22"
           cat > "$OUT/BUILD-INFO.txt" <<'EOF'
           LLVM/Clang: llvmorg-20.1.8
           Android ABI: armeabi-v7a
@@ -145,8 +183,17 @@ jobs:
           Default target: armv7a-linux-androideabi22
           Linker: LLD
           C++ runtime: libc++
+          Relocatable entry points: bin/clang-api22 and bin/clang++-api22
+          Resource directory: lib/clang/20
+          Sysroot: sysroot/usr
           EOF
           (cd "$OUT" && zip -qr "$GITHUB_WORKSPACE/out/crash1-clang-armv7-api22.zip" bin lib sysroot BUILD-INFO.txt)
+
+      - name: Extract cached Android ARMv7 compiler for verification
+        if: steps.clang-cache.outputs.cache-hit == 'true'
+        run: |
+          mkdir -p out/crash1-clang-armv7-api22
+          unzip -q out/crash1-clang-armv7-api22.zip -d out/crash1-clang-armv7-api22
 
       - name: Verify Android ARMv7 compiler binaries and dependencies
         run: |
@@ -171,13 +218,71 @@ jobs:
           test -s out/crash1-clang-armv7-api22/sysroot/usr/include/c++/v1/vector
           test -s out/crash1-clang-armv7-api22/lib/clang/20/include/stdint.h
           test -s out/crash1-clang-armv7-api22/lib/clang/20/lib/linux/arm/libclang_rt.builtins-arm-android.a
-          sha256sum out/crash1-clang-armv7-api22.zip > out/crash1-clang-armv7-api22.zip.sha256
+          if [ -s out/crash1-clang-armv7-api22.zip.sha256 ]; then
+            sha256sum -c out/crash1-clang-armv7-api22.zip.sha256
+          else
+            sha256sum out/crash1-clang-armv7-api22.zip > out/crash1-clang-armv7-api22.zip.sha256
+          fi
+
+      - name: Run packaged compiler and C++ link smoke test on Android 5.1 API 22 ARMv7
+        run: |
+          set -euo pipefail
+          REMOTE=/data/local/tmp/crash1-clang-armv7-api22
+          echo no | avdmanager create avd --force -n crash1-api22-armv7 \
+            -k 'system-images;android-22;google_apis;armeabi-v7a'
+          "$ANDROID_HOME/emulator/emulator" -avd crash1-api22-armv7 \
+            -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -accel off \
+            > "$RUNNER_TEMP/crash1-api22-emulator.log" 2>&1 &
+          timeout 300 adb wait-for-device
+          BOOTED=0
+          for attempt in $(seq 1 120); do
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+              BOOTED=1
+              break
+            fi
+            sleep 5
+          done
+          test "$BOOTED" = 1 || { cat "$RUNNER_TEMP/crash1-api22-emulator.log"; exit 1; }
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 22
+          test "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" = armeabi-v7a
+          adb shell mkdir -p "$REMOTE"
+          adb push out/crash1-clang-armv7-api22/bin "$REMOTE/"
+          adb push out/crash1-clang-armv7-api22/lib "$REMOTE/"
+          adb push out/crash1-clang-armv7-api22/sysroot "$REMOTE/"
+          adb shell "chmod 0755 '$REMOTE'/bin/clang '$REMOTE'/bin/clang++ '$REMOTE'/bin/ld.lld '$REMOTE'/bin/clang-api22 '$REMOTE'/bin/clang++-api22"
+          RESOURCE_DIR="$(adb shell "$REMOTE/bin/clang++-api22" -print-resource-dir | tr -d '\r')"
+          test "$RESOURCE_DIR" = "$REMOTE/lib/clang/20"
+          cat > "$RUNNER_TEMP/crash1-api22-smoke.cpp" <<'EOF'
+          #include <cstdio>
+          #include <vector>
+          int main() {
+            std::vector<int> values{1, 2, 3};
+            volatile unsigned long long numerator = 1234567890123ULL;
+            volatile unsigned long long divisor = 7;
+            volatile unsigned long long quotient = numerator / divisor;
+            if (quotient == 0) return 2;
+            std::printf("%zu\n", values.size());
+            return 0;
+          }
+          EOF
+          adb push "$RUNNER_TEMP/crash1-api22-smoke.cpp" "$REMOTE/smoke.cpp"
+          adb shell "$REMOTE/bin/clang++-api22" -O0 "$REMOTE/smoke.cpp" -o "$REMOTE/smoke"
+          SMOKE_OUTPUT="$(adb shell "LD_LIBRARY_PATH='$REMOTE/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/smoke'" | tr -d '\r')"
+          test "$SMOKE_OUTPUT" = 3
+          adb pull "$REMOTE/smoke" "$RUNNER_TEMP/crash1-api22-smoke"
+          READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          "$READELF" -h "$RUNNER_TEMP/crash1-api22-smoke" | grep -q 'Class:.*ELF32'
+          "$READELF" -h "$RUNNER_TEMP/crash1-api22-smoke" | grep -q 'Machine:.*ARM'
 
       - name: Cache verified Android ARMv7 compiler for APK assembly
+        if: steps.clang-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: out/crash1-clang-armv7-api22.zip
-          key: crash1-clang-armv7-api22-llvm20.1.8-v1
+          path: |
+            out/crash1-clang-armv7-api22.zip
+            out/crash1-clang-armv7-api22.zip.sha256
+          key: crash1-clang-armv7-api22-llvm20.1.8-v2
       - name: Upload self-hosted Android ARMv7 C++ compiler toolchain
         uses: actions/upload-artifact@v4
         with:
