@@ -1,0 +1,11 @@
+name: Crash 1 private build dispatcher
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  private-build:
+    uses: ale5is/pvz-port-c-unity/.github/workflows/crash1-private-armv7.yml@port/crash-trilogy-android5-armv7
