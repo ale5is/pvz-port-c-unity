@@ -85,3 +85,61 @@ launch from a phone-generated module.
 
 The previously built private APK is only a runtime package with game code
 compiled on the PC. It is not the intended install-first recompilation app.
+
+## Additional pinned-source findings (2026-12-22)
+
+The exact pinned source was fetched and inspected at commit
+`49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1` (temporary checkout outside the
+repository; no upstream source was copied into this public repository).
+
+- `ps1Analyzer/CMakeLists.txt` builds `ps1Analyzer_lib` from the seven parser,
+  function-discovery, PsyQ and config-generation sources, then builds the CLI
+  `ps1Analyzer` from `src/main.cpp` linked to that library.
+- `ps1Recomp/CMakeLists.txt` builds `ps1Recomp_lib` from its decoder/emitter
+  sources, then builds the CLI `ps1Recomp` from `src/main.cpp` linked to both
+  libraries. Both command-line front ends are small relative to their reusable
+  libraries. An Android build can therefore produce ARMv7 command-line tools;
+  alternatively, a future JNI entry point can call the library APIs directly.
+- The analyzer's BIN path is self-contained for executable extraction: it
+  opens the BIN, parses ISO9660, reads `SYSTEM.CNF`, extracts the selected boot
+  executable to `<bin>.boot.exe`, and then analyzes that file. It does not
+  require a separately supplied `.boot.exe`. Keep the CUE and all tracks for
+  runtime/audio, but do not make them prerequisites for the analyzer stage.
+- PsyQ data lookup first checks `PS1RECOMP_DATA_DIR`, then a compile-time
+  source-tree path, then relative source-tree paths. The baked-in source-tree
+  path is invalid after installation on Android. The app must copy the two
+  upstream data files (`psyq_signatures.toml`, `psyq_metadata.toml`) to a
+  private app directory and set `PS1RECOMP_DATA_DIR` for the analyzer process,
+  or the build must embed the data. Without this, analysis silently continues
+  with an empty matcher and changes HLE coverage.
+- `ps1Recomp` is currently a CLI front end which parses TOML and ELF, builds a
+  complete `result_cpp` string in memory, and writes one output translation
+  unit. For this title the known generated output is ~4.0 MB. This is not a
+  compiler: its output still needs a target C++ compiler, Android sysroot,
+  linker, libc++ headers/runtime and the PS1 runtime link inputs.
+
+### Preferred staged implementation
+
+1. Add an Android NDK CMake build of the pinned analyzer and recompiler tools
+   for `armeabi-v7a` / API22, using the existing upstream libraries and CLI
+   front ends. Package only those tool executables and the two data files in
+   the bootstrap APK; never package a generated game or disc image.
+2. On first launch, use SAF to select BIN and CUE plus every CUE-referenced
+   track, copy them transactionally to app-private storage, and validate
+   hashes/paths. Run analyzer on the BIN; then run recompiler on the generated
+   TOML. Use private working directories and delete partial results on failure.
+3. Before changing the bootstrap to launch a game, separately prove an
+   Android-5-compatible self-hosted C++ compilation path. Candidate is a
+   deliberately minimized NDK Clang/LLD + API22 sysroot + libc++ package, but
+   its size, execution from app-private storage, SELinux policy, compiler RSS,
+   temporary storage, link time and runtime module ABI are all unverified.
+   Do not ship an untested toolchain or claim this candidate works.
+4. Compile generated C++ to a versioned game module, link against the matching
+   ARMv7 runtime, verify its ABI and atomically swap the active module only
+   after a successful link. Cache using source/disc/tool/config hashes.
+
+A command-line tool packaged as an Android executable may be simpler than a
+JNI wrapper for the first analyzer/recompiler milestone, but execution of
+extracted executables from the app's private data directory is itself a
+physical-device gate on API22. If blocked, switch to JNI/library entry points;
+do not silently fall back to a PC-built game module.
