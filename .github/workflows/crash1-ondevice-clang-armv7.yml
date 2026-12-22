@@ -21,7 +21,7 @@ jobs:
           path: |
             out/crash1-clang-armv7-api22.zip
             out/crash1-clang-armv7-api22.zip.sha256
-          key: crash1-clang-armv7-api22-llvm20.1.8-elf-only-v3
+          key: crash1-clang-armv7-api22-llvm20.1.8-elf-only-v4
 
       - name: Checkout pinned LLVM/Clang/LLD source
         if: steps.clang-cache.outputs.cache-hit != 'true'
@@ -168,6 +168,21 @@ jobs:
           fi
           echo "Using NDK ARMv7 builtins: $BUILTINS"
           cp "$BUILTINS" "$OUT/lib/clang/20/lib/linux/arm/"
+          # Clang 20's Android driver requests the target-triple builtins name,
+          # while the NDK archive uses the legacy *-arm-android filename.
+          mkdir -p "$OUT/lib/clang/20/lib/armv7a-unknown-linux-android22"
+          cp "$BUILTINS" \
+            "$OUT/lib/clang/20/lib/armv7a-unknown-linux-android22/libclang_rt.builtins.a"
+          # Android's default -unwindlib=libunwind needs the NDK's ARM archive
+          # in the Clang resource search directory (not only in the sysroot).
+          UNWIND="$(find "$NDK_HOST" -type f -path '*/lib/linux/arm/libunwind.a' -print -quit)"
+          if [ -z "$UNWIND" ] || [ ! -s "$UNWIND" ]; then
+            echo "NDK ARMv7 libunwind.a was not found under $NDK_HOST" >&2
+            find "$NDK_HOST" -type f -name 'libunwind.a' -print >&2
+            exit 1
+          fi
+          echo "Using NDK ARMv7 unwinder: $UNWIND"
+          cp "$UNWIND" "$OUT/lib/clang/20/lib/linux/arm/libunwind.a"
           cat > "$OUT/smoke.cpp" <<'EOF'
           #include <cstdio>
           #include <vector>
@@ -213,6 +228,8 @@ jobs:
           C++ runtime: libc++
           Relocatable entry points: bin/clang-api22 and bin/clang++-api22
           Resource directory: lib/clang/20
+          ARMv7 compiler-rt builtins: lib/clang/20/lib/armv7a-unknown-linux-android22/libclang_rt.builtins.a
+          ARMv7 unwinder: lib/clang/20/lib/linux/arm/libunwind.a
           Sysroot: sysroot/usr
           EOF
           (cd "$OUT" && zip -qr "$GITHUB_WORKSPACE/out/crash1-clang-armv7-api22.zip" bin lib sysroot BUILD-INFO.txt)
@@ -246,6 +263,8 @@ jobs:
           test -s out/crash1-clang-armv7-api22/sysroot/usr/include/c++/v1/vector
           test -s out/crash1-clang-armv7-api22/lib/clang/20/include/stdint.h
           test -s out/crash1-clang-armv7-api22/lib/clang/20/lib/linux/arm/libclang_rt.builtins-arm-android.a
+          test -s out/crash1-clang-armv7-api22/lib/clang/20/lib/armv7a-unknown-linux-android22/libclang_rt.builtins.a
+          test -s out/crash1-clang-armv7-api22/lib/clang/20/lib/linux/arm/libunwind.a
           if [ -s out/crash1-clang-armv7-api22.zip.sha256 ]; then
             sha256sum -c out/crash1-clang-armv7-api22.zip.sha256
           else
@@ -475,8 +494,12 @@ jobs:
               }
               File clang = new File(root, "bin/clang");
               File vector = new File(root, "sysroot/usr/include/c++/v1/vector");
-              if (!clang.isFile() || !clang.canExecute() || vector.length() == 0)
-                throw new IllegalStateException("required compiler or C++ header missing after extraction");
+              File builtins = new File(root,
+                  "lib/clang/20/lib/armv7a-unknown-linux-android22/libclang_rt.builtins.a");
+              File unwind = new File(root, "lib/clang/20/lib/linux/arm/libunwind.a");
+              if (!clang.isFile() || !clang.canExecute() || vector.length() == 0 ||
+                  builtins.length() == 0 || unwind.length() == 0)
+                throw new IllegalStateException("required compiler, C++ header, or ARMv7 runtime archive missing after extraction");
               System.out.println("ZIP_EXTRACT_OK entries=" + extracted + " clang=" + clang.length());
             }
           }
