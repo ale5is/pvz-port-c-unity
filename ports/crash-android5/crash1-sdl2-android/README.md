@@ -13,6 +13,8 @@ On first launch, `BootstrapActivity` imports the user's own Crash 1 USA CUE, eve
 
 The `.boot.exe` and generated `recompiled_out.cpp` must correspond to the exact same Crash 1 disc revision used to build `libmain.so`. The current CI package uses `PS1RECOMP_USE_STUB=ON`; it is an app/native integration shell, not a playable Crash 1 build. Never add the user's disc or generated proprietary game code to this public repository or its public CI artifacts.
 
+The installable stub APK is published as the `crash1-android5-api22-armv7-stub-debug-apk` artifact in [GitHub Actions run #50954648689](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50954648689). Download it from that run's **Artifacts** section. Do not mistake it for the final game build.
+
 For a private, user-disc build, from the pinned PS1Recomp checkout place the user's own USA `.bin` at the path expected by `tools/regen_crash.sh`, build its desktop `ps1Analyzer` and `ps1Recomp` tools, and run `tools/regen_crash.sh --recomp`. Then, from the workspace root, run:
 
 ```sh
