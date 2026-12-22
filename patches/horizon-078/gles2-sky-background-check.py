@@ -221,9 +221,16 @@ def check_fixture():
                        "glUniform1f(cloud_fog_end_, cloud_fog_end)",
                        "glUniform1f(dark_disc_, dark_disc ? 1.0f : 0.0f)"):
             require(marker in sky_cpp, "GLSL renderer missing cloud fog end: " + marker)
-        draw_body = sky_cpp[sky_cpp.index("bool Gles2SkyBackground::draw("):]
+        sky_draw_start = sky_cpp.index("bool Gles2SkyBackground::draw(")
+        panorama_init_start = sky_cpp.index("bool Gles2SkyBackground::initialize_title_panorama(", sky_draw_start)
+        draw_body = sky_cpp[sky_draw_start:panorama_init_start]
+        title_draw_start = sky_cpp.index("bool Gles2SkyBackground::draw_title_panorama(", panorama_init_start)
+        title_draw_end = sky_cpp.index("void Gles2SkyBackground::abandon_context(", title_draw_start)
+        title_draw_body = sky_cpp[title_draw_start:title_draw_end]
         require(draw_body.count("glDrawArrays(") == 1,
-                "each sky renderer invocation must draw exactly one pass")
+                "vanilla sky renderer invocation must draw exactly one pass")
+        require(title_draw_body.count("glDrawArrays(") == 1,
+                "title panorama renderer invocation must draw exactly one pass")
 
 def main():
     parser = argparse.ArgumentParser()
