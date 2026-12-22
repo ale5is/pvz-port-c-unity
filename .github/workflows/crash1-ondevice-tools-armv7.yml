@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/crash1-ondevice-tools-armv7.yml'
       - 'ports/crash-android5/patches/ps1recomp-armv7-generated-code.patch'
+      - 'ports/crash-android5/patches/ps1recomp-tools-only.patch'
   workflow_dispatch:
 
 permissions:
@@ -36,6 +37,12 @@ jobs:
           grep -Fq '#if defined(__x86_64__) && defined(__linux__)' \
             build/ps1-recomp/ps1Recomp/src/dispatch_emitter.cpp
 
+      - name: Disable unrelated PS1 runtime target for tool-only build
+        run: |
+          git -C build/ps1-recomp apply --check \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-tools-only.patch"
+          git -C build/ps1-recomp apply \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-tools-only.patch"
       - uses: android-actions/setup-android@v4
 
       - name: Install Android API 22 NDK and CMake
@@ -52,7 +59,8 @@ jobs:
             -DANDROID_STL=c++_static \
             -DCMAKE_BUILD_TYPE=Release \
             -DPS1RECOMP_BUILD_INTERFACE=OFF \
-            -DPS1RECOMP_BUILD_TESTS=OFF
+            -DPS1RECOMP_BUILD_TESTS=OFF \
+            -DPS1RECOMP_BUILD_RUNTIME=OFF
 
       - name: Build analyzer and C++ generator for ARMv7
         run: |
