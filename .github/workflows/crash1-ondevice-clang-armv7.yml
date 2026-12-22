@@ -146,7 +146,7 @@ jobs:
           Linker: LLD
           C++ runtime: libc++
           EOF
-          (cd "$OUT" && zip -qr "$GITHUB_WORKSPACE/out/crash1-clang-armv7-api22.zip" .)
+          (cd "$OUT" && zip -qr "$GITHUB_WORKSPACE/out/crash1-clang-armv7-api22.zip" bin lib sysroot BUILD-INFO.txt)
 
       - name: Verify Android ARMv7 compiler binaries and dependencies
         run: |

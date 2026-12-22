@@ -658,16 +658,23 @@ public final class BootstrapActivity extends Activity {
         File backup = new File(compilerDirectory, "toolchain.previous");
         deleteTree(staging);
         if (!staging.mkdirs()) return "Could not create temporary compiler storage.";
-        String stagingRoot = staging.getCanonicalPath() + File.separator;
+        String stagingCanonical = staging.getCanonicalPath();
+        String stagingRoot = stagingCanonical + File.separator;
         try (ZipInputStream input = new ZipInputStream(
                 new BufferedInputStream(new FileInputStream(zip)))) {
             ZipEntry entry;
             byte[] buffer = new byte[65536];
             while ((entry = input.getNextEntry()) != null) {
                 File output = new File(staging, entry.getName());
-                if (!output.getCanonicalPath().startsWith(stagingRoot)) {
+                String canonicalOutput = output.getCanonicalPath();
+                if (!canonicalOutput.equals(stagingCanonical)
+                        && !canonicalOutput.startsWith(stagingRoot)) {
                     deleteTree(staging);
                     return "The compiler archive contains an unsafe path.";
+                }
+                if (canonicalOutput.equals(stagingCanonical)) {
+                    input.closeEntry();
+                    continue;
                 }
                 if (entry.isDirectory()) {
                     if (!output.isDirectory() && !output.mkdirs()) {
