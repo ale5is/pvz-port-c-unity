@@ -1,7 +1,7 @@
 diff --git a/runtime/runtime.cmake b/runtime/runtime.cmake
 --- a/runtime/runtime.cmake
 +++ b/runtime/runtime.cmake
-@@ -1713,6 +1713,16 @@
+@@ -1713,6 +1713,17 @@
 -    add_executable(${target}
 +    if(ANDROID)
 +        # SDLActivity loads the Android game entry point from libmain.so.
@@ -21,7 +21,7 @@ diff --git a/runtime/runtime.cmake b/runtime/runtime.cmake
 -    )
 +        )
 +    endif()
-@@ -2444,1 +2454,4 @@
+@@ -2444,1 +2455,4 @@
 -    if(WIN32 OR MINGW)
 +    if(ANDROID)
 +        find_package(Threads REQUIRED)
