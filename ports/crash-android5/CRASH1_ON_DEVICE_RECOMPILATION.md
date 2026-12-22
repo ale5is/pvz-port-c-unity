@@ -7,7 +7,7 @@ product and must not be presented as such.
 ## Latest validation snapshot (2026-12-22; workflow correction after `db8697d` is pending validation)
 
 - Bootstrap run [#51164933266](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51164933266), source commit `db8697d`, passed the ARMv7 analyzer/recompiler build and cached Clang/LLD artifact verification. The emulator booted Android 5.1 ARMv7, but smoke failed because `/system/bin/sh` has no `unzip` command; the compiler was not invoked and APK packaging was skipped.
-- The current workflow correction converts the ZIP to TAR on the macOS runner without extracting case-distinct paths there, then pushes and extracts the TAR on Android. This avoids both the macOS case-folding collision and the absent Android `unzip` binary. It is not yet validated by CI.
+- The first ZIP-to-PAX-TAR attempt in [#51168941546](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51168941546) transferred the archive but did not leave `toolchain/bin/clang` at the expected location. The current correction emits plain USTAR (the longest of the 3,062 archive paths is 84 bytes), changes into the target directory before extraction rather than using `tar -C`, and checks the compiler plus a C++ header before continuing. This USTAR path still needs CI validation.
 - Earlier compiler run [#51144437063](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51144437063) passed Clang/LLD configuration and the reduced Ninja graph check, and is building the 2,684-task compiler graph. Its build-tools job passed. This run can seed the compiler cache, but its app source predates the newest generated-output hash checks.
 - Native runtime/module audit [#51144938958](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51144938958) passed all 28 steps at commit `e9adc13fd33967a2913814385862244535149bc2`: Android API22 ARMv7 GLES2 runtime and SDL2 build, analyzer/recompiler ELF checks, versioned module ABI, real wrapper fixture, fmt header-only/link flags and generated config-path rewrite. The same audit is running on the latest source in [#51145335744](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51145335744).
 - The emulator failure in [#51096297912](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51096297912) was QEMU2 rejecting the ARM guest (`CPU Architecture 'arm' is not supported by the QEMU2 emulator`). The attempted Linux legacy-emulator download was also invalid; the workflow now builds on Ubuntu and moves the API22 ARMv7 emulator smoke test to a separate `macos-15-intel` job using Google's legacy Darwin Emulator 30.0.26 package. This new smoke path has not passed yet.
@@ -220,9 +220,10 @@ repository; no upstream source was copied into this public repository).
    validation. The emulator boot and artifact verification passed in
    [#51164933266](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51164933266),
    but smoke stopped before compilation because Android 5.1 has no `unzip`
-   executable. The current workflow converts ZIP members to TAR on the macOS
-   runner (without extracting case-distinct paths there) and extracts that TAR
-   on Android. The TAR path still needs a passing CI run.
+   executable. The initial PAX-TAR workaround transferred its archive but did
+   not produce the expected compiler path. The current USTAR workaround avoids
+   PAX headers and `tar -C`, and verifies the extracted compiler and header in
+   the same remote shell command. This path still needs a passing CI run.
 3. The install-first APK workflow stages the runtime, analyzer/recompiler,
    compiler ZIP, sysroot and headers. It verifies minSdk 22, `armeabi-v7a`,
    GLES2, required runtime libraries and absence of private disc/generated

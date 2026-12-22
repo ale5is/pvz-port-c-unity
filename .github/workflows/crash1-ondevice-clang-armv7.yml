@@ -404,12 +404,14 @@ jobs:
 
           source = pathlib.Path(sys.argv[1])
           destination = pathlib.Path(sys.argv[2])
-          with zipfile.ZipFile(source) as archive, tarfile.open(destination, "w", format=tarfile.PAX_FORMAT) as output:
+          with zipfile.ZipFile(source) as archive, tarfile.open(destination, "w", format=tarfile.USTAR_FORMAT) as output:
               for entry in archive.infolist():
                   name = entry.filename.rstrip("/")
                   parts = pathlib.PurePosixPath(name).parts
                   if not name or name.startswith("/") or ".." in parts:
                       raise SystemExit(f"Unsafe compiler archive path: {entry.filename!r}")
+                  if len(name.encode("utf-8")) > 100:
+                      raise SystemExit(f"Compiler archive path exceeds the Android 5.1 ustar limit: {name!r}")
                   mode = (entry.external_attr >> 16) & 0o777
                   info = tarfile.TarInfo(name + ("/" if entry.is_dir() else ""))
                   info.mode = mode or (0o755 if entry.is_dir() else 0o644)
@@ -423,7 +425,7 @@ jobs:
                           output.addfile(info, stream)
           PY
           adb -s emulator-5554 push "$RUNNER_TEMP/crash1-clang-armv7-api22.tar" "$REMOTE/toolchain.tar"
-          adb -s emulator-5554 shell "command -v tar >/dev/null && mkdir -p '$REMOTE/toolchain' && tar -xf '$REMOTE/toolchain.tar' -C '$REMOTE/toolchain' && rm '$REMOTE/toolchain.tar'"
+          adb -s emulator-5554 shell "set -e; command -v tar >/dev/null; mkdir -p '$REMOTE/toolchain'; cd '$REMOTE/toolchain'; tar -xf '../toolchain.tar'; test -s bin/clang; test -s sysroot/usr/include/c++/v1/vector; rm '../toolchain.tar'"
           adb -s emulator-5554 shell "test -x '$REMOTE/toolchain/bin/clang' && test -s '$REMOTE/toolchain/sysroot/usr/include/c++/v1/vector'"
           adb -s emulator-5554 shell "chmod 0755 '$REMOTE/toolchain/bin/clang' '$REMOTE/toolchain/bin/clang++' '$REMOTE/toolchain/bin/ld.lld' '$REMOTE/toolchain/bin/clang-api22' '$REMOTE/toolchain/bin/clang++-api22'"
           RESOURCE_DIR="$(adb -s emulator-5554 shell "$REMOTE/toolchain/bin/clang++-api22" -print-resource-dir | tr -d '\r')"
