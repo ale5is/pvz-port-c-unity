@@ -66,7 +66,7 @@ Pinned upstream: [PS1Recomp/ps1-recomp](https://github.com/PS1Recomp/ps1-recomp)
 - The same run passed the generated config path rewrite test. `Crash1Activity` passes `--config` with the absolute app-private `game.toml` path; the Android runtime changes CWD to that file's parent so relative disc and module paths resolve there.
 - The public bootstrap source imports one BIN, its matching CUE and all referenced tracks through SAF; the analyzer extracts the boot EXE from the BIN, validates SCUS-94900, `ps1Recomp` emits the generated C++, and the app compiles a separate `libcrash1game.so` with the packaged ARMv7 compiler. The APK is designed to exclude BIN/CUE, boot EXE and generated game C++.
 
-**Latest bootstrap CI state (2026-12-22; branch HEAD `f4ee37a22eb740e2875f8fe82cff025833101746`):**
+**Latest bootstrap CI state (2026-12-22; branch HEAD `d4a0ca339ce7d58ab9c42a1e233c7a6597efef4a`):**
 
 - The ARMv7 tool/generator artifact is available from the latest bootstrap run [#51145335793](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51145335793): `crash1-ondevice-tools-api22-armv7`, 8,483,370 bytes. The analyzer/recompiler build-tools job passed.
 - The self-hosted Clang/LLD job in [#51145335793](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51145335793) is still configuring the Android ARMv7/API22 build. No compiler artifact has been uploaded from this run yet.
