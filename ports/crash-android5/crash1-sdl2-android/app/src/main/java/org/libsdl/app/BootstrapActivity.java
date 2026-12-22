@@ -674,6 +674,7 @@ public final class BootstrapActivity extends Activity {
         File compilerSmokeMarker = new File(compilerDirectory, "COMPILER-SMOKE-OK.txt");
         File archiveMarker = new File(compilerDirectory, "COMPILER-ARCHIVE-SHA256.txt");
         String packagedCompilerSha = readAssetFirstToken("compiler/clang-armv7-api22.zip.sha256");
+        String packagedWrapperSha = sha256Asset("compiler/recomp_game_module.cpp");
         String expectedSmokeMarker = CLANG_VERSION + "\n" + runtimeLinkFingerprint();
         if (compiler.isFile() && compiler.canExecute() && linker.isFile() && linker.canExecute()
                 && new File(toolchain, "bin/clang").canExecute() && resource.isFile()
@@ -681,6 +682,7 @@ public final class BootstrapActivity extends Activity {
                 && toolchainInfo.isFile() && archiveMarker.isFile()
                 && readText(archiveMarker).trim().equalsIgnoreCase(packagedCompilerSha)
                 && moduleWrapper.isFile() && moduleWrapper.length() > 0
+                && sha256File(moduleWrapper).equalsIgnoreCase(packagedWrapperSha)
                 && readText(toolchainInfo).contains("llvmorg-20.1.8")
                 && readText(headerMarker).equals(CLANG_VERSION + "\n")) {
             if (compilerSmokeMarker.isFile()
@@ -1124,6 +1126,18 @@ public final class BootstrapActivity extends Activity {
         StringBuilder hex = new StringBuilder();
         for (byte value : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", value & 0xff));
         return hex.toString();
+    }
+
+    private String sha256Asset(String assetPath) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream input = getAssets().open(assetPath)) {
+            byte[] buffer = new byte[65536];
+            int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+        }
+        StringBuilder result = new StringBuilder(64);
+        for (byte value : digest.digest()) result.append(String.format(Locale.ROOT, "%02x", value & 0xff));
+        return result.toString();
     }
 
     private String readAssetFirstToken(String assetPath) throws Exception {
