@@ -356,7 +356,7 @@ jobs:
           hw.dPad=no
           hw.gps=no
           hw.gpu.enabled=yes
-          hw.gpu.mode=swiftshader_indirect
+          hw.gpu.mode=swiftshader
           hw.keyboard=yes
           hw.lcd.density=160
           hw.lcd.height=800
@@ -380,7 +380,7 @@ jobs:
             -kernel "$RUNNER_TEMP/kernel-qemu-armv7" \
             -avd crash1-api22-armv7 \
             -verbose -no-window -no-audio -no-boot-anim -no-snapshot-load \
-            -no-snapshot-save -gpu swiftshader_indirect \
+            -no-snapshot-save -gpu swiftshader \
             > "$RUNNER_TEMP/crash1-api22-emulator.log" 2>&1 &
           EMU_PID=$!
           echo "$EMU_PID" > "$RUNNER_TEMP/crash1-api22-emulator.pid"
