@@ -27,6 +27,17 @@ class WorkflowContractTests(unittest.TestCase):
         )
         self.assertTrue(any("low-memory Android feature" in item for item in workflow_contract_blockers(broken)))
 
+    def test_armv7_library_uses_optimized_release_profile(self):
+        self.assertIn("build --release --manifest-path crates/horizon-android/Cargo.toml", self.workflow)
+        self.assertIn('source_so="target/armv7-linux-androideabi/release/libhorizon_android.so"', self.workflow)
+        self.assertIn('echo "profile=release"', self.workflow)
+        self.assertIn('echo "opt_level=3"', self.workflow)
+        self.assertIn('echo "lto=thin"', self.workflow)
+
+    def test_debug_profile_artifact_is_rejected(self):
+        broken = self.workflow.replace("build --release --manifest-path", "build --manifest-path", 1)
+        self.assertTrue(any("optimized release-profile" in item for item in workflow_contract_blockers(broken)))
+
     def test_native_library_artifact_upload_is_not_mistaken_for_apk_upload(self):
         self.assertIn("Upload the ARMv7 API-22 native library artifact", self.workflow)
         self.assertNotIn("Build API-22 ARMv7 diagnostic APK", self.workflow)

@@ -6,7 +6,7 @@ def workflow_contract_blockers(diagnostic_workflow: str) -> list[str]:
     validation_job_condition = "if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}"
     diagnostic_only_condition = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
     armv7_push_build_condition = "if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)"
-    armv7_build_command = 'cargo "+$RUST_TOOLCHAIN" build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio,android5-low-memory'
+    armv7_build_command = 'cargo "+$RUST_TOOLCHAIN" build --release --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio,android5-low-memory'
     game_host_compile_step = "Compile the Game WGPU consumer boundary and run section-upload tests"
     game_host_compile_command = "cargo test -p horizon-client --bin horizon-client game::stream_upload::tests"
 
@@ -21,7 +21,15 @@ def workflow_contract_blockers(diagnostic_workflow: str) -> list[str]:
     ):
         blockers.append("ARMv7 compilation must require either the explicit manual input or the one-shot [armv7-validation] commit marker")
     if diagnostic_workflow.count(armv7_build_command) != 1:
-        blockers.append("The workflow must contain exactly one API-22 ARMv7 native-library build command with the low-memory Android feature")
+        blockers.append("The workflow must contain exactly one optimized release-profile API-22 ARMv7 native-library build command with the low-memory Android feature")
+    for marker in (
+        'source_so="target/armv7-linux-androideabi/release/libhorizon_android.so"',
+        'echo "profile=release"',
+        'echo "opt_level=3"',
+        'echo "lto=thin"',
+    ):
+        if marker not in diagnostic_workflow:
+            blockers.append("The ARMv7 artifact must stage and identify the optimized Cargo release profile: " + marker)
     target_setup = (
         'RUST_TOOLCHAIN="$(awk -F \'"\' \'/^channel[[:space:]]*=/ { print $2; exit }\' "$RUNNER_TEMP/horizon-078/rust-toolchain.toml")"',
         'rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target armv7-linux-androideabi',

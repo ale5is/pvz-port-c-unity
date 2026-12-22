@@ -814,14 +814,14 @@ jobs:
         working-directory: ${{ runner.temp }}/horizon-078
         env:
           CARGO_BUILD_JOBS: 2
-        run: cargo "+$RUST_TOOLCHAIN" build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio,android5-low-memory
+        run: cargo "+$RUST_TOOLCHAIN" build --release --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio,android5-low-memory
 
       - name: Stage and checksum the ARMv7 native library
         if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
         working-directory: ${{ runner.temp }}/horizon-078
         run: |
           set -euo pipefail
-          source_so="target/armv7-linux-androideabi/debug/libhorizon_android.so"
+          source_so="target/armv7-linux-androideabi/release/libhorizon_android.so"
           test -s "$source_so"
           artifact_dir="$RUNNER_TEMP/pavo-horizon-armv7-api22"
           mkdir -p "$artifact_dir"
@@ -838,8 +838,11 @@ jobs:
             echo "ndk=27.2.12479018"
             echo "rust_toolchain=$RUST_TOOLCHAIN"
             echo "features=audio,android5-low-memory"
+            echo "profile=release"
+            echo "opt_level=3"
+            echo "lto=thin"
             echo "native_dependencies=libc++_shared.so"
-            echo "build=cargo build --lib --no-default-features"
+            echo "build=cargo build --release --lib --no-default-features"
             echo "apk_built=false"
             echo "device_tested=false"
           } > "$artifact_dir/BUILD-INFO.txt"
