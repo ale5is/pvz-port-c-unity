@@ -66,7 +66,14 @@ Pinned upstream: [PS1Recomp/ps1-recomp](https://github.com/PS1Recomp/ps1-recomp)
 - The same run passed the generated config path rewrite test. `Crash1Activity` passes `--config` with the absolute app-private `game.toml` path; the Android runtime changes CWD to that file's parent so relative disc and module paths resolve there.
 - The public bootstrap source imports one BIN, its matching CUE and all referenced tracks through SAF; the analyzer extracts the boot EXE from the BIN, validates SCUS-94900, `ps1Recomp` emits the generated C++, and the app compiles a separate `libcrash1game.so` with the packaged ARMv7 compiler. The APK is designed to exclude BIN/CUE, boot EXE and generated game C++.
 
-**Latest bootstrap CI state (2026-12-22; branch HEAD before this workflow correction `2e58524311c09946dada766bc8c1efcdcffeedb7`):**
+**Local Windows PC build (2026-12-22; source branch HEAD `478383e2ee2ea10bdcad0a44f351ef7c52007eb0`):**
+- Installed Temurin JDK 17, Android SDK platform 34, NDK `28.2.13676358`, CMake `3.22.1` and Build Tools `34.0.0`.
+- Checked out PS1Recomp `49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1`, applied the three pinned Android/ARMv7/module patches, and configured `armeabi-v7a`, API 22, SDL2 GLES2 with Vulkan disabled and `PS1RECOMP_USE_STUB=ON`.
+- Local native build completed all 321 Ninja tasks and linked `libmain.so` plus `libSDL2.so`; both are ELF32/ARM shared objects. `libmain.so` depends on `libSDL2.so`, and SDL2 uses GLESv2/OpenSLES; no Vulkan, GLES3 or AAudio dependency was found.
+- Gradle `:app:assembleDebug` passed. The install-first bootstrap APK is 108,765,267 bytes, SHA-256 `2a5c0fca9b84cc773ebc33f5b8f89a1fa30c2160c555804a2c5606d0869ae7df`. `aapt` reports package `com.pavo.crash1`, minSdk 22, targetSdk 28, `armeabi-v7a`, and GLES 2.0. The embedded compiler ZIP SHA-256 matches its packaged checksum; analyzer/recompiler are ELF32/ARM; APK v1/v2 signature verification passed.
+- The APK contains the on-device analyzer, recompiler, Clang/LLD archive, runtime headers and shared libraries, and no BIN/CUE, boot EXE or generated game C++. This is the install-first bootstrap, not a playable precompiled game. Android 5.1 compiler execution and physical-device gameplay remain unverified.
+
+**Latest bootstrap CI state (2026-12-22; branch HEAD `478383e2ee2ea10bdcad0a44f351ef7c52007eb0`):**
 
 - Build-tools artifact `crash1-ondevice-tools-api22-armv7` from [#51145335793](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51145335793) passed and is 8,483,370 bytes. The self-hosted Clang/LLD build also passed in that run and uploaded `crash1-selfhosted-clang-api22-armv7` (96,999,015 bytes).
 - Emulator smoke [#51157622984](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51157622984) booted Android 5.1 ARMv7 successfully, but failed at host-side ZIP extraction. Inspection of the exact compiler artifact found no duplicate archive entries; instead, the NDK sysroot contains eight pairs of distinct headers differing only by letter case (for example `ip6t_HL.h` and `ip6t_hl.h`), which collide on the macOS runner's case-insensitive filesystem.
