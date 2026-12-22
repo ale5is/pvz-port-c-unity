@@ -22,9 +22,10 @@ def verify_module_marker_coverage() -> None:
     marker_block_start = patcher.index("method_markers = {")
     marker_block_end = patcher.index("\n}\nfor name, path in module_paths.items():", marker_block_start)
     marker_block = patcher[marker_block_start:marker_block_end]
-    for name in MODULE_NAMES:
+    for filename in MODULE_NAMES:
+        name = Path(filename).stem
         if f'"{name}":' not in marker_block:
-            raise SystemExit(f"Patcher method_markers is missing the {name} module")
+            raise SystemExit(f"Patcher method_markers is missing the {filename} module")
     if '"debug_options": "    fn cycle_debug_gui_scale(&mut self, back: bool) {"' not in marker_block:
         raise SystemExit("Debug-options method marker must identify cycle_debug_gui_scale")
 
