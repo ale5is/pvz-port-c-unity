@@ -6,6 +6,11 @@ product and must not be presented as such.
 
 ## Latest validation snapshot (2026-12-22)
 
+- Bootstrap run [#51044904674](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51044904674) failed before compiler artifact upload. The analyzer/recompiler job passed; the ELF-only Clang/LLD build reached its final packaging step, “Assemble minimal Android ARMv7 C++ toolchain and API 22 sysroot”, which exited 1. The downloaded log does not expose the failing subcommand, so the root cause is not yet proven.
+- Follow-up commit [5c71a5a](https://github.com/ale5is/pvz-port-c-unity/commit/5c71a5a89058eba563afecc559a6b69f0ec9b5a7) changes compiler-rt discovery to avoid assuming the NDK Clang resource version. This correction still needs a fresh Actions build; no APK is available from run #51044904674.
+- Runtime/module audit [#51044904733](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51044904733) passed on the same pre-correction source commit. It does not validate the compiler packaging or bootstrap APK.
+- No physical-device installation, on-device compilation, module load, or game boot has been verified.
+
 - Runtime/module audit [#51041426365](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51041426365) passed after replacing global -Bsymbolic with -Bsymbolic-functions. The audit compiles the ARMv7/API22 GLES2 runtime, validates analyzer/recompiler ELF dependencies, links the real module wrapper against a synthetic ABI fixture, checks header-only fmt linkage, and verifies config-path rewriting.
 - The cross-DSO RTTI correction is included in commit 655ba8612699c96c58e750b5a9d002cdd2ded0fd. A separate read-only ABI audit confirmed ps1::CpuException uses header-defined RTTI and that binding all symbols locally could break typed catches across libmain.so and libcrash1game.so.
 - The broad LLD compiler job [#51042635929](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51042635929) is still configuring the previous all-backends build and is not the validation run for the ELF-only fix.
