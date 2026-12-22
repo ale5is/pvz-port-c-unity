@@ -300,4 +300,4 @@ public final class BootstrapActivity extends Activity {
             .setPositiveButton("Exit", (dialog, which) -> finish())
             .show();
     }
-}\n
+}

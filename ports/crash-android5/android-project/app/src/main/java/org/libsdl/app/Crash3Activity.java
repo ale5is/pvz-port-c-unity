@@ -7,4 +7,4 @@ public final class Crash3Activity extends SDLActivity {
         // game.toml, BIOS and disc are staged in SDL_GetPrefPath()/getFilesDir().
         return new String[0];
     }
-}\n
+}

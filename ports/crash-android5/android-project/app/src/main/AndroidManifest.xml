@@ -36,4 +36,4 @@
             android:configChanges="layoutDirection|locale|fontScale|orientation|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
             android:screenOrientation="landscape" />
     </application>
-</manifest>\n
+</manifest>
