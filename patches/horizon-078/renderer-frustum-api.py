@@ -242,8 +242,8 @@ if old_intersects in m:
 elif new_intersects not in m:
     raise SystemExit("Could not locate Game frustum intersection call")
 
-if "horizon_client::gfx::Frustum" in m or "bob: glam::Mat4" in m:
-    raise SystemExit("Game still depends on the renderer-local Frustum or glam matrix API")
+if old_field in m or old_game_method in m:
+    raise SystemExit("GameRendererBackend still depends on the renderer-local Frustum or glam matrix API")
 if "pub struct Frustum" in g:
     raise SystemExit("Renderer-local Frustum definition remains after extraction")
 if "wgpu::" in a or "winit::" in a or "glam::" in a:
