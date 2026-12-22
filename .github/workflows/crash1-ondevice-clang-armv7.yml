@@ -304,6 +304,15 @@ jobs:
           mkdir -p "$LEGACY_DIR"
           unzip -q "$ARCHIVE" -d "$LEGACY_DIR"
           test -x "$LEGACY_DIR/emulator/emulator"
+          # Emulator 30 ships QEMU2 but omits its old QEMU1 ARM executable.
+          # Google still publishes that classic engine in SDK Tools 25.2.5;
+          # Emulator 29.0.10+ supports pairing these binaries in one folder.
+          CLASSIC_ARCHIVE="$RUNNER_TEMP/tools-r25.2.5-macosx.zip"
+          curl --fail --location --retry 3 --retry-delay 2 --output "$CLASSIC_ARCHIVE" \
+            https://dl.google.com/android/repository/tools_r25.2.5-macosx.zip
+          unzip -p "$CLASSIC_ARCHIVE" tools/emulator64-arm > "$LEGACY_DIR/emulator/emulator64-arm"
+          chmod 0755 "$LEGACY_DIR/emulator/emulator64-arm"
+          file "$LEGACY_DIR/emulator/emulator64-arm" | grep -q 'x86_64'
           CLASSIC_ARM=""
           for candidate in "$LEGACY_DIR/emulator/emulator64-arm" "$LEGACY_DIR/emulator/emulator-arm"; do
             if [ -x "$candidate" ]; then CLASSIC_ARM="$candidate"; break; fi
