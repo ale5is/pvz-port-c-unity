@@ -31,7 +31,7 @@ jobs:
       - name: Install Android SDK, NDK and CMake
         run: |
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" \
-            "ndk;28.2.13676358" "cmake;3.22.1" "cmake;4.4.3"
+            "ndk;28.2.13676358" "cmake;3.22.1"
 
       - name: Checkout pinned Crash 2 Android project
         uses: actions/checkout@v4
