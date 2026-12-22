@@ -1,0 +1,123 @@
+diff --git a/runtime/src/psx_fiber.c b/runtime/src/psx_fiber.c
+--- a/runtime/src/psx_fiber.c
++++ b/runtime/src/psx_fiber.c
+@@ -32,7 +32,91 @@
+ void psx_fiber_switch(psx_fiber_t target) { SwitchToFiber((LPVOID)target); }
+ void psx_fiber_destroy(psx_fiber_t fiber) { if (fiber) DeleteFiber((LPVOID)fiber); }
+ 
++#elif defined(__ANDROID__) && defined(__arm__)
++
++/* Android armeabi-v7a: bionic's ucontext/makecontext path is not a safe
++ * portable fiber backend for this target. Save the AAPCS callee-saved core
++ * and VFP registers explicitly. The layout is consumed by the assembly
++ * below; keep the 10 core words followed by d8-d15 and FPSCR. */
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++
++typedef struct psx_fiber_impl {
++    uint32_t r4, r5, r6, r7, r8, r9, r10, r11;
++    uint32_t sp, lr;
++    uint64_t d8, d9, d10, d11, d12, d13, d14, d15;
++    uint32_t fpscr;
++    void* stack;
++    psx_fiber_entry entry;
++    void* arg;
++} psx_fiber_impl;
++
++static psx_fiber_impl* s_current;
++
++static void psx_fiber_asm_switch(psx_fiber_impl* from,
++                                const psx_fiber_impl* to);
++static void psx_fiber_asm_start(void);
++
++void psx_fiber_asm_trampoline_c(psx_fiber_impl* f)
++{
++    f->entry(f->arg);
++    abort(); /* BIOS fiber entries must switch back; they must not return. */
++}
++
++__asm__(
++    ".syntax unified\n"
++    ".fpu vfpv3-d16\n"
++    ".thumb\n"
++    ".text\n"
++    ".balign 2\n"
++    ".global psx_fiber_asm_switch\n"
++    ".type psx_fiber_asm_switch, %function\n"
++    ".thumb_func\n"
++    "psx_fiber_asm_switch:\n"
++    "    stmia r0!, {r4-r11}\n"
++    "    mov r2, sp\n"
++    "    str r2, [r0], #4\n"
++    "    mov r3, lr\n"
++    "    str r3, [r0], #4\n"
++    "    vstmia r0!, {d8-d15}\n"
++    "    vmrs r2, fpscr\n"
++    "    str r2, [r0]\n"
++    "    ldmia r1!, {r4-r11}\n"
++    "    ldr r2, [r1], #4\n"
++    "    mov sp, r2\n"
++    "    ldr r3, [r1], #4\n"
++    "    mov lr, r3\n"
++    "    vldmia r1!, {d8-d15}\n"
++    "    ldr r2, [r1]\n"
++    "    vmsr fpscr, r2\n"
++    "    bx lr\n"
++    ".size psx_fiber_asm_switch, .-psx_fiber_asm_switch\n"
++    ".global psx_fiber_asm_start\n"
++    ".type psx_fiber_asm_start, %function\n"
++    ".thumb_func\n"
++    "psx_fiber_asm_start:\n"
++    "    mov r0, r4\n"
++    "    bl psx_fiber_asm_trampoline_c\n"
++    "    udf #0\n"
++    ".size psx_fiber_asm_start, .-psx_fiber_asm_start\n"
++);
++
++psx_fiber_t psx_fiber_convert_thread(void)
++{
++    if (!s_current) {
++        s_current = (psx_fiber_impl*)calloc(1, sizeof(*s_current));
++    }
++    return (psx_fiber_t)s_current;
++}
++
++psx_fiber_t psx_fiber_current(void) { return (psx_fiber_t)s_current; }
++
++psx_fiber_t psx_fiber_create(size_t stack_size, psx_fiber_entry entry, void* arg)
++{
++    if (!entry) return NULL;
++    if (stack_size < 16384u) stack_size = 16384u;
++    psx_fiber_impl* f = (psx_fiber_impl*)calloc(1, sizeof(*f));
++    if (!f) return NULL;
++    f->stack = malloc(stack_size);
++    if (!f->stack) { free(f); return NULL; }
++    f->entry = entry;
++    f->arg = arg;
++    uintptr_t top = ((uintptr_t)f->stack + stack_size) & ~(uintptr_t)7u;
++    f->sp = (uint32_t)top;
++    f->r4 = (uint32_t)(uintptr_t)f;
++    f->lr = (uint32_t)(uintptr_t)&psx_fiber_asm_start;
++    __asm__ volatile("vmrs %0, fpscr" : "=r"(f->fpscr));
++    return (psx_fiber_t)f;
++}
++
++void psx_fiber_switch(psx_fiber_t target)
++{
++    psx_fiber_impl* to = (psx_fiber_impl*)target;
++    psx_fiber_impl* from = s_current;
++    if (!to || !from || to == from) return;
++    s_current = to;
++    psx_fiber_asm_switch(from, to);
++}
++
++void psx_fiber_destroy(psx_fiber_t fiber)
++{
++    psx_fiber_impl* f = (psx_fiber_impl*)fiber;
++    if (!f || f == s_current) return;
++    free(f->stack);
++    free(f);
++}
++
+ #else /* POSIX: ucontext */
