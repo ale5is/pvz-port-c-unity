@@ -303,14 +303,38 @@ index 0000000..6bbe595
 +
 +} // namespace ps1::gpu
 diff --git a/ps1Runtime/src/main_host.cpp b/ps1Runtime/src/main_host.cpp
-index 44ee631..36e356b 100644
+index a5925f0..36e356b 100644
 --- a/ps1Runtime/src/main_host.cpp
 +++ b/ps1Runtime/src/main_host.cpp
-@@ -415,0 +416 @@ static void announceController(SDL_GameController *pad) {
-+#if !defined(__ANDROID__)
-@@ -419,0 +421 @@ static void announceController(SDL_GameController *pad) {
+@@ -10,0 +11 @@
++#if defined(__x86_64__) && defined(__linux__)
+@@ -13,0 +15 @@
 +#endif
-@@ -490,0 +493,21 @@ int main(int argc, char *argv[]) {
+@@ -37 +38,0 @@
+-#include <execinfo.h>
+@@ -83,0 +85 @@ namespace {
++#if defined(__x86_64__) && defined(__linux__)
+@@ -237,0 +240 @@ void guardSigsegv(int sig, siginfo_t *info, void *ctx) {
++#endif
+@@ -266,0 +270 @@ void reportClocks(uint64_t renderFrames) {
++#if defined(__x86_64__) && defined(__linux__)
+@@ -368,0 +373,7 @@ void installWriteGuard(uint8_t *ramPtr) {
++#else
++uint32_t g_guardArmAt = 0;
++bool g_guardArmed = false;
++void dumpWriteGuard() {}
++void armWriteGuard() {}
++void installWriteGuard(uint8_t *) {}
++#endif
+@@ -404,0 +416 @@ static void announceController(SDL_GameController *pad) {
++#if !defined(__ANDROID__)
+@@ -408,0 +421 @@ static void announceController(SDL_GameController *pad) {
++#endif
+@@ -448,0 +462 @@ static constexpr uint32_t SCANLINES_PER_FRAME = 263;  // NTSC
++#if defined(__x86_64__) && defined(__linux__)
+@@ -456,0 +471 @@ static void stallSampler(int) {
++#endif
+@@ -477,0 +493,21 @@ int main(int argc, char *argv[]) {
 +#if defined(__ANDROID__)
 +  // SDLActivity loads libmain.so from the read-only nativeLibraryDir. All
 +  // relative config, disc, and memory-card paths must instead resolve under
@@ -332,16 +356,34 @@ index 44ee631..36e356b 100644
 +#endif
 +
 +#if !defined(__ANDROID__)
-@@ -496,0 +520 @@ int main(int argc, char *argv[]) {
+@@ -483,0 +520 @@ int main(int argc, char *argv[]) {
 +#endif
-@@ -504,0 +529,6 @@ int main(int argc, char *argv[]) {
+@@ -491,0 +529,6 @@ int main(int argc, char *argv[]) {
 +#if defined(__ANDROID__)
 +  // SDLActivity launches SDL_main without desktop command-line arguments.
 +  // The Android importer places the selected game and config in SDL's private
 +  // Pavo/Crash1 directory, so use that config as the deterministic entrypoint.
 +  config_path = "game.toml";
 +#endif
-@@ -1463,0 +1494 @@ int main(int argc, char *argv[]) {
-+#if !defined(__ANDROID__)
-@@ -1464,0 +1496 @@ int main(int argc, char *argv[]) {
+@@ -1364,0 +1408 @@ int main(int argc, char *argv[]) {
++#if defined(__x86_64__) && defined(__linux__)
+@@ -1390,0 +1435 @@ int main(int argc, char *argv[]) {
 +#endif
+@@ -1448,0 +1494 @@ int main(int argc, char *argv[]) {
++#if !defined(__ANDROID__)
+@@ -1449,0 +1496 @@ int main(int argc, char *argv[]) {
++#endif
+diff --git a/ps1Test/recompiler/test_dispatch_emitter.cpp b/ps1Test/recompiler/test_dispatch_emitter.cpp
+index f2745d2..375ffe4 100644
+--- a/ps1Test/recompiler/test_dispatch_emitter.cpp
++++ b/ps1Test/recompiler/test_dispatch_emitter.cpp
+@@ -112,0 +113 @@ TEST(DispatchEmitter, FatalPathPrintsAHostStack) {
++  const size_t guardAt = at(body, "#if defined(__x86_64__) && defined(__linux__)");
+@@ -114,0 +116 @@ TEST(DispatchEmitter, FatalPathPrintsAHostStack) {
++  const size_t guardEnd = at(body, "#endif");
+@@ -115,0 +118,2 @@ TEST(DispatchEmitter, FatalPathPrintsAHostStack) {
++  ASSERT_NE(guardAt, std::string::npos);
++  ASSERT_NE(guardEnd, std::string::npos);
+@@ -116,0 +121,2 @@ TEST(DispatchEmitter, FatalPathPrintsAHostStack) {
++  EXPECT_LT(guardAt, stackAt) << "host stack diagnostics must be x86-64 Linux-only";
++  EXPECT_LT(stackAt, guardEnd) << "ARM builds must not compile execinfo calls";

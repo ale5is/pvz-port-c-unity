@@ -136,6 +136,8 @@ jobs:
           assert 'result_cpp += "#if defined(__x86_64__) && defined(__linux__)\\n";' in generated
           emitter = Path('build/ps1-recomp/ps1Recomp/src/dispatch_emitter.cpp').read_text()
           assert '#if defined(__x86_64__) && defined(__linux__)' in emitter
+          test = Path('build/ps1-recomp/ps1Test/recompiler/test_dispatch_emitter.cpp').read_text()
+          assert 'host stack diagnostics must be x86-64 Linux-only' in test
           PY
           grep -q 'SDL_GetPrefPath("Pavo", "Crash1")' \
             build/ps1-recomp/ps1Runtime/src/main_host.cpp
