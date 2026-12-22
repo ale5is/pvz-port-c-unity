@@ -67,6 +67,12 @@ The first complete `build-tools.sh` attempt passed framework patches, QEMU fiber
 
 The corrected full APK workflow is running at [run 50929000619](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50929000619). **No Crash 2 APK has been produced yet.**
 
+### GLES3 link dependency found by independent APK inspection
+
+The first full APK passed its CI checks, but independent `readelf -d` inspection found `libmain.so` still had `NEEDED libGLESv3.so`. The runtime template's Android link line hard-coded `GLESv3` even when the ARMv7 build forced the software renderer and SDL presenter to GLES2. The APK had only GLES2 GL entry points, but retaining a GLES3 loader dependency is an unnecessary compatibility risk for Mali-450/API22.
+
+The ARMv7 renderer patch now changes that direct dependency to `GLESv2`. CI asserts the patched runtime CMake links GLESv2 (and not GLESv3), and the APK verification rejects `libGLESv3.so` in `libmain.so` dynamic dependencies. The earlier APK is a successful build artifact but is **not** the final Mali-450 candidate until the corrected APK passes this stricter audit.
+
 ## Research conclusions
 
 ### Crash 1
