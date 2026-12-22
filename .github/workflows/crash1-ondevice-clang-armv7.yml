@@ -54,6 +54,20 @@ jobs:
           sdkmanager 'platforms;android-34' 'ndk;28.2.13676358' 'cmake;3.22.1' \
             'emulator' 'platform-tools' 'system-images;android-22;google_apis;armeabi-v7a'
 
+      - name: Install legacy ARMv7-capable Android emulator
+        run: |
+          set -euo pipefail
+          ARCHIVE="$RUNNER_TEMP/emulator-linux_x64-6885378.zip"
+          LEGACY_EMULATOR="$RUNNER_TEMP/android-emulator-30.0.26"
+          curl --fail --location --retry 3 --retry-delay 2 \\
+            https://dl.google.com/android/repository/emulator-linux_x64-6885378.zip \\
+            --output "$ARCHIVE"
+          mkdir -p "$LEGACY_EMULATOR"
+          unzip -q "$ARCHIVE" -d "$LEGACY_EMULATOR"
+          test -x "$LEGACY_EMULATOR/emulator/emulator"
+          test -x "$LEGACY_EMULATOR/emulator/emulator64-arm"
+          "$LEGACY_EMULATOR/emulator/emulator" -version
+
       - name: Configure Clang and LLD to run natively on Android ARMv7 API 22
         if: steps.clang-cache.outputs.cache-hit != 'true'
         run: |
@@ -252,6 +266,24 @@ jobs:
             sha256sum out/crash1-clang-armv7-api22.zip > out/crash1-clang-armv7-api22.zip.sha256
           fi
 
+      - name: Cache assembled Android ARMv7 compiler for APK assembly
+        if: steps.clang-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            out/crash1-clang-armv7-api22.zip
+            out/crash1-clang-armv7-api22.zip.sha256
+          key: crash1-clang-armv7-api22-llvm20.1.8-elf-only-v3
+      - name: Upload self-hosted Android ARMv7 C++ compiler toolchain
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash1-selfhosted-clang-api22-armv7
+          path: |
+            out/crash1-clang-armv7-api22.zip
+            out/crash1-clang-armv7-api22.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Run packaged compiler and C++ link smoke test on Android 5.1 API 22 ARMv7
         run: |
           set -euo pipefail
@@ -351,20 +383,3 @@ jobs:
           "$READELF" -h "$RUNNER_TEMP/crash1-api22-smoke" | grep -q 'Class:.*ELF32'
           "$READELF" -h "$RUNNER_TEMP/crash1-api22-smoke" | grep -q 'Machine:.*ARM'
 
-      - name: Cache verified Android ARMv7 compiler for APK assembly
-        if: steps.clang-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            out/crash1-clang-armv7-api22.zip
-            out/crash1-clang-armv7-api22.zip.sha256
-          key: crash1-clang-armv7-api22-llvm20.1.8-elf-only-v3
-      - name: Upload self-hosted Android ARMv7 C++ compiler toolchain
-        uses: actions/upload-artifact@v4
-        with:
-          name: crash1-selfhosted-clang-api22-armv7
-          path: |
-            out/crash1-clang-armv7-api22.zip
-            out/crash1-clang-armv7-api22.zip.sha256
-          if-no-files-found: error
-          retention-days: 30
