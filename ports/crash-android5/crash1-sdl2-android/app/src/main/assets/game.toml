@@ -1,0 +1,3 @@
+name = "Crash Bandicoot"
+exe_path = "disc/Crash Bandicoot (USA).bin.boot.exe"
+disc_path = "disc/Crash Bandicoot (USA).cue"

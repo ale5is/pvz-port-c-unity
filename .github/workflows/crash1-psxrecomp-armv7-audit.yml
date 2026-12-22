@@ -1,4 +1,4 @@
-name: Crash 1 Android 5.1 ARMv7 native build
+name: Crash 1 Android 5.1 ARMv7 native + APK shell build
 
 on:
   push:
@@ -9,6 +9,7 @@ on:
       - "ports/crash-android5/patches/psxrecomp-game-template-armv7.patch"
       - "ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch"
       - "ports/crash-android5/patches/psxrecomp-android5-gles2.patch"
+      - "ports/crash-android5/crash1-sdl2-android/**"
       - ".github/workflows/crash1-psxrecomp-armv7-audit.yml"
   workflow_dispatch:
 
@@ -173,7 +174,7 @@ jobs:
 
       - uses: android-actions/setup-android@v4
       - name: Install Android NDK and CMake
-        run: sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"
+        run: sdkmanager "ndk;28.2.13676358" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Configure PS1Recomp Android 5.1 / ARMv7 / GLES2 stub runtime
         run: |
@@ -218,6 +219,70 @@ jobs:
             echo 'Unexpected desktop GL, GLES3, Vulkan or AAudio dependency' >&2
             exit 1
           fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Assemble SDL2 Android 5.1 ARMv7 APK shell
+        run: |
+          mkdir -p build/crash1-android
+          cp -a build/ps1-recomp-android/_deps/sdl2-src/android-project/. build/crash1-android/
+          cp -a ports/crash-android5/crash1-sdl2-android/app/. build/crash1-android/app/
+          mkdir -p build/crash1-android/app/src/main/jniLibs/armeabi-v7a
+          cp build/crash1-native/*.so build/crash1-android/app/src/main/jniLibs/armeabi-v7a/
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path('build/crash1-android/app/src/main')
+          manifest = (root / 'AndroidManifest.xml').read_text()
+          gradle = Path('build/crash1-android/app/build.gradle').read_text()
+          bootstrap = (root / 'java/org/libsdl/app/BootstrapActivity.java').read_text()
+          activity = (root / 'java/org/libsdl/app/Crash1Activity.java').read_text()
+          config = (root / 'assets/game.toml').read_text()
+          assert '0x00020000' in manifest and 'minSdkVersion 22' in gradle
+          assert "applicationId 'com.pavo.crash1'" in gradle
+          assert "abiFilters 'armeabi-v7a'" in gradle
+          assert 'Intent.ACTION_OPEN_DOCUMENT' in bootstrap
+          assert 'Intent.EXTRA_ALLOW_MULTIPLE' in bootstrap
+          assert 'Crash Bandicoot (USA).bin.boot.exe' in bootstrap
+          assert 'Crash Bandicoot (USA).cue' in bootstrap
+          assert 'BIOS' not in bootstrap
+          assert 'extends SDLActivity' in activity
+          assert 'disc/Crash Bandicoot (USA).bin.boot.exe' in config
+          assert 'disc/Crash Bandicoot (USA).cue' in config
+          PY
+          cd build/crash1-android
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+          mkdir -p ../crash1-apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../crash1-apk/Crash1-Android5-API22-ARMv7-stub-debug.apk
+
+      - name: Verify Crash 1 APK manifest, GLES2 and packaged ARMv7 libraries
+        run: |
+          APK=build/crash1-apk/Crash1-Android5-API22-ARMv7-stub-debug.apk
+          AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt"
+          "$AAPT" dump badging "$APK" | tee build/crash1-apk/badging.txt
+          grep -q "package: name='com.pavo.crash1'" build/crash1-apk/badging.txt
+          grep -q "sdkVersion:'22'" build/crash1-apk/badging.txt
+          grep -q "targetSdkVersion:'28'" build/crash1-apk/badging.txt
+          grep -q "uses-gl-es: '0x00020000'" build/crash1-apk/badging.txt
+          grep -q "native-code: 'armeabi-v7a'" build/crash1-apk/badging.txt
+          unzip -l "$APK" | tee build/crash1-apk/apk-contents.txt
+          grep -q 'lib/armeabi-v7a/libmain.so' build/crash1-apk/apk-contents.txt
+          grep -q 'lib/armeabi-v7a/libSDL2.so' build/crash1-apk/apk-contents.txt
+          if grep -Eiq '\.(cue|bin|boot\.exe)$' build/crash1-apk/apk-contents.txt; then
+            echo 'User game data must not be bundled in the APK' >&2
+            exit 1
+          fi
+
+      - name: Upload Crash 1 Android 5.1 ARMv7 stub APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash1-android5-api22-armv7-stub-debug-apk
+          path: build/crash1-apk/*.apk
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload Crash 1 Android 5.1 ARMv7 stub native runtime
         uses: actions/upload-artifact@v4
