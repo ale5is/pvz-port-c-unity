@@ -1,0 +1,162 @@
+name: Crash 1 Android 5.1 self-hosted Clang ARMv7 toolchain
+
+on:
+  push:
+    branches:
+      - port/crash-trilogy-android5-armv7
+    paths:
+      - '.github/workflows/crash1-ondevice-clang-armv7.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-clang:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout pinned LLVM/Clang/LLD source
+        uses: actions/checkout@v4
+        with:
+          repository: llvm/llvm-project
+          ref: llvmorg-20.1.8
+          path: build/llvm-project
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: |
+            llvm
+            clang
+            lld
+            cmake
+            third-party
+          sparse-checkout-cone-mode: true
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install Android API 22 NDK and CMake
+        run: |
+          sdkmanager 'platforms;android-34' 'ndk;28.2.13676358' 'cmake;3.22.1'
+
+      - name: Configure Clang and LLD to run natively on Android ARMv7 API 22
+        run: |
+          NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          cmake -S build/llvm-project/llvm -B build/clang-android-armv7 -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=armeabi-v7a \
+            -DANDROID_PLATFORM=android-22 \
+            -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/out/clang-armv7-api22" \
+            -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLVM_TARGETS_TO_BUILD=ARM \
+            -DLLVM_HOST_TRIPLE=armv7a-linux-androideabi22 \
+            -DLLVM_DEFAULT_TARGET_TRIPLE=armv7a-linux-androideabi22 \
+            -DLLVM_TARGET_ARCH=ARM \
+            -DLLVM_ENABLE_RTTI=ON \
+            -DLLVM_ENABLE_EH=ON \
+            -DLLVM_STATIC_LINK_CXX_STDLIB=ON \
+            -DLLVM_ENABLE_PIC=ON \
+            -DLLVM_ENABLE_ZLIB=OFF \
+            -DLLVM_ENABLE_ZSTD=OFF \
+            -DLLVM_ENABLE_LIBXML2=OFF \
+            -DLLVM_ENABLE_LIBEDIT=OFF \
+            -DLLVM_ENABLE_TERMINFO=OFF \
+            -DLLVM_ENABLE_CURL=OFF \
+            -DLLVM_ENABLE_LIBPFM=OFF \
+            -DLLVM_ENABLE_LZMA=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=OFF \
+            -DLLVM_LINK_LLVM_DYLIB=OFF \
+            -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_INCLUDE_EXAMPLES=OFF \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_ENABLE_ASSERTIONS=OFF \
+            -DCLANG_ENABLE_STATIC_ANALYZER=OFF \
+            -DCLANG_ENABLE_ARCMT=OFF \
+            -DCLANG_ENABLE_FORMAT=OFF \
+            -DCLANG_ENABLE_REPL=OFF \
+            -DCLANG_DEFAULT_LINKER=lld \
+            -DCLANG_DEFAULT_CXX_STDLIB=libc++ \
+            -DLLVM_BUILD_TOOLS=ON \
+            -DLLVM_BUILD_UTILS=OFF
+
+      - name: Build self-hosted Android Clang and LLD
+        run: |
+          cmake --build build/clang-android-armv7 --parallel 2 --target clang ld.lld
+
+      - name: Assemble minimal Android ARMv7 C++ toolchain and API 22 sysroot
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          NDK_HOST="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
+          SYSROOT="$NDK_HOST/sysroot"
+          OUT="$GITHUB_WORKSPACE/out/crash1-clang-armv7-api22"
+          mkdir -p "$OUT/bin" "$OUT/lib/clang/20/include" \
+            "$OUT/lib/clang/20/lib/linux/arm" \
+            "$OUT/sysroot/usr/include" \
+            "$OUT/sysroot/usr/lib/arm-linux-androideabi/22"
+          cp build/clang-android-armv7/bin/clang "$OUT/bin/clang"
+          cp build/clang-android-armv7/bin/ld.lld "$OUT/bin/ld.lld"
+          cp build/clang-android-armv7/bin/clang "$OUT/bin/clang++"
+          cp -a build/clang-android-armv7/lib/clang/20/include/. "$OUT/lib/clang/20/include/"
+          cp -a "$SYSROOT/usr/include/." "$OUT/sysroot/usr/include/"
+          cp -a "$SYSROOT/usr/lib/arm-linux-androideabi/22/." \
+            "$OUT/sysroot/usr/lib/arm-linux-androideabi/22/"
+          cp "$SYSROOT/usr/lib/arm-linux-androideabi/libc++_shared.so" \
+            "$OUT/sysroot/usr/lib/arm-linux-androideabi/"
+          cp "$SYSROOT/usr/lib/arm-linux-androideabi/libc++_static.a" \
+            "$OUT/sysroot/usr/lib/arm-linux-androideabi/"
+          BUILTINS="$NDK_HOST/lib/clang/19/lib/linux/arm/libclang_rt.builtins-arm-android.a"
+          test -s "$BUILTINS"
+          cp "$BUILTINS" "$OUT/lib/clang/20/lib/linux/arm/"
+          "$NDK_HOST/bin/llvm-strip" "$OUT/bin/clang" "$OUT/bin/clang++" "$OUT/bin/ld.lld"
+          chmod 0755 "$OUT/bin/clang" "$OUT/bin/clang++" "$OUT/bin/ld.lld"
+          cat > "$OUT/BUILD-INFO.txt" <<'EOF'
+          LLVM/Clang: llvmorg-20.1.8
+          Android ABI: armeabi-v7a
+          Minimum Android API: 22
+          Default target: armv7a-linux-androideabi22
+          Linker: LLD
+          C++ runtime: libc++
+          EOF
+          (cd "$OUT" && zip -qr "$GITHUB_WORKSPACE/out/crash1-clang-armv7-api22.zip" .)
+
+      - name: Verify Android ARMv7 compiler binaries and dependencies
+        run: |
+          NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          READELF="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          for binary in out/crash1-clang-armv7-api22/bin/clang \
+                        out/crash1-clang-armv7-api22/bin/clang++ \
+                        out/crash1-clang-armv7-api22/bin/ld.lld; do
+            "$READELF" -h "$binary" > "$binary.header"
+            grep -q 'Class:.*ELF32' "$binary.header"
+            grep -q 'Machine:.*ARM' "$binary.header"
+            grep -q 'Type:.*DYN' "$binary.header"
+            "$READELF" -l "$binary" | grep -q '/system/bin/linker'
+            "$READELF" -d "$binary" > "$binary.dynamic"
+            if grep -Eq 'libLLVM|libclang-cpp|libunwind\.so' "$binary.dynamic"; then
+              echo "Unexpected non-system shared dependency in $binary" >&2
+              exit 1
+            fi
+          done
+          test -s out/crash1-clang-armv7-api22/sysroot/usr/include/c++/v1/vector
+          test -s out/crash1-clang-armv7-api22/lib/clang/20/include/stdint.h
+          test -s out/crash1-clang-armv7-api22/lib/clang/20/lib/linux/arm/libclang_rt.builtins-arm-android.a
+          sha256sum out/crash1-clang-armv7-api22.zip > out/crash1-clang-armv7-api22.zip.sha256
+
+      - name: Cache verified Android ARMv7 compiler for APK assembly
+        uses: actions/cache/save@v4
+        with:
+          path: out/crash1-clang-armv7-api22.zip
+          key: crash1-clang-armv7-api22-llvm20.1.8-v1
+      - name: Upload self-hosted Android ARMv7 C++ compiler toolchain
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash1-selfhosted-clang-api22-armv7
+          path: |
+            out/crash1-clang-armv7-api22.zip
+            out/crash1-clang-armv7-api22.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
