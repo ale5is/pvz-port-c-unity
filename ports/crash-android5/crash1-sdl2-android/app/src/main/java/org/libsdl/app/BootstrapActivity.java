@@ -918,7 +918,7 @@ public final class BootstrapActivity extends Activity {
         if (!config.isFile()) return "The generated private game configuration is missing.";
         String expectedMarker = CLANG_VERSION + "\n" + MODULE_BUILD_VERSION + "\n"
             + sourceSha + "\n" + sha256File(config)
-            + "\n" + sha256File(wrapper) + "\n";
+            + "\n" + sha256File(wrapper) + "\n" + runtimeLinkFingerprint();
         if (module.isFile() && module.length() > 0 && verifyArmElf32(module)
                 && marker.isFile() && readText(marker).equals(expectedMarker)) return null;
 
@@ -1072,8 +1072,21 @@ public final class BootstrapActivity extends Activity {
         if (!config.isFile()) return false;
         String expected = CLANG_VERSION + "\n" + MODULE_BUILD_VERSION + "\n"
             + sha256File(source) + "\n" + sha256File(config)
-            + "\n" + sha256File(wrapper) + "\n";
+            + "\n" + sha256File(wrapper) + "\n" + runtimeLinkFingerprint();
         return readText(marker).equals(expected) && verifyArmElf32(module);
+    }
+
+    private String runtimeLinkFingerprint() throws Exception {
+        StringBuilder fingerprint = new StringBuilder();
+        String[] libraries = {"libmain.so", "libSDL2.so", "libc++_shared.so"};
+        for (String name : libraries) {
+            File library = new File(getApplicationInfo().nativeLibraryDir, name);
+            if (!library.isFile() || library.length() == 0) {
+                throw new IllegalStateException("Required runtime library is missing: " + name);
+            }
+            fingerprint.append(name).append('=').append(sha256File(library)).append('\n');
+        }
+        return fingerprint.toString();
     }
 
     private boolean verifyArmElf32(File file) {
