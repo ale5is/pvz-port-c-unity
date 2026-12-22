@@ -2,7 +2,7 @@
 
 Target: Android 5.1/API 22, `armeabi-v7a`, Mali-450, OpenGL ES 2.0, 1 GiB RAM class.
 
-This directory contains an independently authored GLES2 native-library probe, a PS1 1024x512 VRAM presenter, a JNI bridge, and a minimal Android `GLSurfaceView` probe app. It is not yet a game port. The Java app is intended to run on API 22+ with `armeabi-v7a`; its APK build is gated by GitHub Actions. The native library expects the host app to make an EGL/GLES2 context current before calling its exported functions.
+This directory contains the Android 5.1 GLES2 renderer probe and the Crash 1 PS1Recomp runtime/bootstrap work. The install-first Crash 1 flow is tracked in [CRASH1_ON_DEVICE_RECOMPILATION.md](CRASH1_ON_DEVICE_RECOMPILATION.md); it imports the user's own BIN/CUE, analyzes and recompiles on-device, and keeps retail game data out of the APK and GitHub. The native renderer probe remains separately documented below.
 
 ## Build with Android NDK
 

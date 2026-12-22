@@ -515,17 +515,27 @@ public final class BootstrapActivity extends Activity {
     }
 
     private boolean generatedReady() {
-        File cpp = new File(new File(gameRoot, "generated"), "recompiled_out.cpp");
+        File generatedDirectory = new File(gameRoot, "generated");
+        File cpp = new File(generatedDirectory, "recompiled_out.cpp");
+        File generatedConfig = new File(generatedDirectory, "game.toml");
         File config = new File(gameRoot, "game.toml");
         File boot = new File(discDirectory, BOOT_EXE_NAME);
-        File marker = new File(new File(gameRoot, "generated"), "TOOL-VERSION.txt");
+        File marker = new File(generatedDirectory, "TOOL-VERSION.txt");
         boolean toolVersionMatches = false;
+        boolean configMatches = false;
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 new FileInputStream(marker), StandardCharsets.UTF_8))) {
             toolVersionMatches = TOOL_VERSION.equals(reader.readLine());
         } catch (Exception ignored) { }
+        try {
+            // The generated directory and root config are committed in two
+            // renames. Refuse a mixed pair if Android killed the app between them.
+            configMatches = generatedConfig.isFile() && config.isFile()
+                    && sha256File(generatedConfig).equals(sha256File(config));
+        } catch (Exception ignored) { }
         return cpp.isFile() && cpp.length() >= 1024 && config.isFile() && config.length() > 0 &&
-                boot.isFile() && boot.length() > 0 && toolVersionMatches;
+                generatedConfig.isFile() && configMatches && boot.isFile() && boot.length() > 0
+                && toolVersionMatches;
     }
 
     private boolean discReady() { return discReady(discDirectory); }
