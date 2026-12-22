@@ -1,6 +1,7 @@
 package org.libsdl.app;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.ProgressDialog;
 import android.content.ClipData;
@@ -822,8 +823,21 @@ public final class BootstrapActivity extends Activity {
         File log = new File(gameRoot, "compiler.log");
         File temporary = new File(gameRoot, "tmp");
         File home = new File(gameRoot, "compiler-home");
-        temporary.mkdirs();
-        home.mkdirs();
+        deleteTree(temporary);
+        deleteTree(home);
+        if (!temporary.mkdirs() || !home.mkdirs())
+            return "Could not prepare private temporary storage for Clang.";
+        ActivityManager activityManager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        ActivityManager.MemoryInfo memoryInfo = new ActivityManager.MemoryInfo();
+        activityManager.getMemoryInfo(memoryInfo);
+        long minimumCompileMemory = 192L * 1024L * 1024L;
+        if (memoryInfo.lowMemory || memoryInfo.availMem < minimumCompileMemory) {
+            return "Android reports less than 192 MiB of available memory. Close other apps and retry the on-device C++ build.";
+        }
+        long minimumCompileStorage = 128L * 1024L * 1024L;
+        if (gameRoot.getUsableSpace() < minimumCompileStorage) {
+            return "Less than 128 MiB of private storage remains for the compiled game module. Free space and retry.";
+        }
         deleteTree(output);
 
         ArrayList<String> command = new ArrayList<>();
@@ -885,12 +899,18 @@ public final class BootstrapActivity extends Activity {
         }
         if (!finished) {
             process.destroy();
+            try { process.waitFor(); } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            deleteTree(output);
             return "The on-device C++ compile exceeded 30 minutes.\n" + readTail(log);
         }
         if (process.exitValue() != 0) {
+            deleteTree(output);
             return "Clang++ failed with exit code " + process.exitValue() + ".\n" + readTail(log);
         }
         if (!output.isFile() || output.length() < 65536 || !verifyArmElf32(output)) {
+            deleteTree(output);
             return "Clang++ did not produce a valid 32-bit ARM game module.\n" + readTail(log);
         }
 
