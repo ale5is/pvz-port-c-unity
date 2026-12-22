@@ -1,7 +1,7 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -35 +35,4 @@ add_subdirectory(ps1Recomp)
+@@ -35,1 +35,4 @@ add_subdirectory(ps1Recomp)
 -add_subdirectory(ps1Runtime)
 +option(PS1RECOMP_BUILD_RUNTIME "Build the SDL2 desktop/Android runtime" ON)
 +if(PS1RECOMP_BUILD_RUNTIME)
