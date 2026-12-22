@@ -51,7 +51,7 @@ git apply --unidiff-zero /path/to/psxrecomp-android5-gles2.patch
 - The Android patch fetches SDL2 at commit `8236e01a9f758d15927624925c6043f84d8a261f`, builds SDL2 shared + the runtime as `libmain.so`, and uses the SDL2 `opengles2` renderer. It expands only the active display rectangle (up to 640x480) from PS1 5551 VRAM to RGBA32 before upload; it does not use GLES3, desktop OpenGL, or Vulkan.
 - The write-guard patch also guards `PS1_STALL_SAMPLE`'s `backtrace()` and `backtrace_symbols()` calls; those diagnostics are x86-64 Linux-only.
 - The GLES2 patch updates `DispatchEmitter.FatalPathPrintsAHostStack` so the generated `backtrace_symbols_fd` call is explicitly asserted to remain inside the x86-64 Linux preprocessor guard.
-- Local patch application is verified against the pinned upstream checkout. The Android NDK/API22/ARMv7 compile is the next validation gate; no playable Crash 1 APK or 60 FPS result is claimed.
+- Local patch application and GitHub Actions NDK/API22/ARMv7 native compilation are verified against the pinned upstream checkout (run #50951252959). The artifact is a stub-backed native pair, not a playable Crash 1 APK; generated game code and physical-device validation are still required.
 
 - `psxrecomp-armv7-fiber.patch`: proposed ARMv7 Thumb/VFP context-switch backend for the PSXRecomp runtime's cooperative BIOS fibers. The Crash 2 CI applies it, executes a register/FPSCR/stack-alignment smoke test under QEMU, then cross-builds the full ARMv7 runtime.
 
