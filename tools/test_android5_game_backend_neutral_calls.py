@@ -16,7 +16,6 @@ PATCHER = ROOT / "patches/horizon-078/renderer-game-trait-object.py"
 NATIVE_SHADOW = ROOT / "patches/horizon-078/renderer-game-native-shadow.py"
 NATIVE_SLOT = ROOT / "patches/horizon-078/renderer-game-native-slot.py"
 ACTIVE_ENTITIES = ROOT / "patches/horizon-078/renderer-game-active-entities.py"
-CHECKER = ROOT / "tools/check_android5_game_renderer_object.py"
 FILES = (
     "crates/horizon-client/src/game.rs",
     "crates/horizon-client/src/game/debug_lines.rs",
@@ -174,13 +173,19 @@ def main() -> None:
                 and "lightmap_valid = false" not in runtime_update,
                 "Failed GLES2 lightmap updates must retain the last successful CPU cache")
 
-        checked = subprocess.run(
-            [sys.executable, str(CHECKER), str(target)],
-            capture_output=True,
-            text=True,
-        )
-        require(checked.returncode == 0,
-                "Game renderer contract checker rejected the patched fixture: " + checked.stdout + checked.stderr)
+        # This fixture deliberately stops at the staged Game backend contract:
+        # the later Loading handoff patcher has not run here. Assert the
+        # fail-closed intermediate state instead of invoking the final-state
+        # checker, which correctly requires the completed EGL Runtime transfer.
+        game = (target / FILES[0]).read_text(encoding="utf-8")
+        loading_start = game.index("    fn finish(&mut self, loaded: Loaded)")
+        loading_end = game.index("\n    }\n}\n\n/// The application", loading_start)
+        loading_finish = game[loading_start:loading_end]
+        require("renderer: Option<Renderer>" in game and "native_backend: Option<Box<dyn GameRendererBackend>>" in game,
+                "staged Game must retain the concrete WGPU owner and separate native backend slot")
+        require("Android GLES2 world startup is blocked" in loading_finish
+                and loading_finish.index("Android GLES2 world startup is blocked") < loading_finish.index("self.options.take()"),
+                "staged Loading must remain fail-closed until the later event-thread Runtime handoff patcher")
 
         replay_paths = (
             FILES[1], "crates/horizon-client/src/game/saving.rs",
