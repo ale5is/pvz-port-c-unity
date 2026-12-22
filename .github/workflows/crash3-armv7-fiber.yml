@@ -1,0 +1,69 @@
+name: Crash 3 ARMv7 fiber backend smoke
+
+on:
+  push:
+    branches:
+      - port/crash-trilogy-android5-armv7
+    paths:
+      - ".github/workflows/crash3-armv7-fiber.yml"
+      - "ports/crash-android5/patches/psxrecomp-crash3-armv7-fiber.patch"
+      - "ports/crash-android5/tests/test_psx_fiber_armv7.c"
+  workflow_dispatch:
+
+jobs:
+  armv7-fiber:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout pinned Crash 3 PSXRecomp framework
+        uses: actions/checkout@v4
+        with:
+          repository: Alexbeav/psxrecomp
+          ref: b3bb8c59cbd2446f6fd74234a0f3638ba6113e32
+          path: build/psxrecomp-crash3
+
+      - name: Verify and apply Android ARMv7 fiber backend
+        run: |
+          git -C build/psxrecomp-crash3 apply --check \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-crash3-armv7-fiber.patch"
+          git -C build/psxrecomp-crash3 apply \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-crash3-armv7-fiber.patch"
+          grep -q 'defined(__ANDROID__) && defined(__arm__)' \
+            build/psxrecomp-crash3/runtime/src/psx_fiber.c
+          if grep -q 'ucontext.h' build/psxrecomp-crash3/runtime/src/psx_fiber.c; then
+            echo 'ucontext must not be included by the Android ARMv7 branch' >&2
+          fi
+
+      - name: Install ARMv7 QEMU toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-arm-linux-gnueabihf qemu-user
+
+      - name: Run ARMv7 context-switch smoke under QEMU
+        run: |
+          arm-linux-gnueabihf-gcc \
+            -D__ANDROID__ -std=c11 -O2 -Wall -Wextra -Werror \
+            -march=armv7-a -mthumb -mfpu=vfpv3-d16 -mfloat-abi=hard \
+            -I build/psxrecomp-crash3/runtime/include \
+            build/psxrecomp-crash3/runtime/src/psx_fiber.c \
+            ports/crash-android5/tests/test_psx_fiber_armv7.c \
+            -o build/crash3-fiber-armv7
+          qemu-arm -cpu cortex-a9 -L /usr/arm-linux-gnueabihf \
+            build/crash3-fiber-armv7
+
+      - uses: android-actions/setup-android@v4
+      - name: Install Android NDK
+        run: sdkmanager "ndk;28.2.13676358"
+
+      - name: Compile fiber backend with Android API 22 NDK Clang
+        run: |
+          CLANG="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi22-clang"
+          "$CLANG" -std=c11 -O2 -Wall -Wextra -Werror -fPIC -c \
+            -I build/psxrecomp-crash3/runtime/include \
+            build/psxrecomp-crash3/runtime/src/psx_fiber.c \
+            -o build/crash3-psx-fiber-api22.o
+          "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
+            -h build/crash3-psx-fiber-api22.o | tee build/crash3-fiber-elf.txt
+          grep -q 'Class:.*ELF32' build/crash3-fiber-elf.txt
+          grep -q 'Machine:.*ARM' build/crash3-fiber-elf.txt
