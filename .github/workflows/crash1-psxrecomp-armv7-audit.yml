@@ -333,7 +333,7 @@ jobs:
             build/crash1-apk/recompiled_out-fmt-fixture.cpp \
             build/ps1-recomp/ps1Runtime/src/recomp_game_module.cpp \
             -L build/crash1-native -Wl,-rpath-link,build/crash1-native \
-            -Wl,--no-undefined -Wl,-Bsymbolic -Wl,-soname,libcrash1game.so \
+            -Wl,--no-undefined -Wl,-Bsymbolic-functions -Wl,-soname,libcrash1game.so \
             -lmain -lc++_shared -ldl -lm -o build/crash1-apk/libcrash1game-fmt-fixture.so \
             > build/crash1-apk/fmt-link.log 2>&1
           LINK_STATUS=$?

@@ -14,7 +14,7 @@ index 6652ac7..42f29f2 100644
  # Recompiled output generation (manual; see CONTRIBUTING.md)
  # Auto-generation from spinningCube is disabled when using custom game configs.
  # To regenerate manually:
-@@ -104,9 +109,28 @@ message(STATUS "PS1Recomp runtime source: ${RECOMP_SRC}")
+@@ -104,9 +109,30 @@ message(STATUS "PS1Recomp runtime source: ${RECOMP_SRC}")
  if(ANDROID)
      add_library(ps1Runtime SHARED
          src/main_host.cpp
@@ -35,7 +35,9 @@ index 6652ac7..42f29f2 100644
 +    endif()
 +    target_include_directories(pavo_game_module PRIVATE include src)
 +    target_link_libraries(pavo_game_module PRIVATE ps1Runtime)
-+    target_link_options(pavo_game_module PRIVATE "-Wl,--no-undefined" "-Wl,-Bsymbolic")
++    # Bind generated dispatch functions locally, but leave C++ RTTI data
++    # preemptible so CpuException catches match the runtime's type_info.
++    target_link_options(pavo_game_module PRIVATE "-Wl,--no-undefined" "-Wl,-Bsymbolic-functions")
 +    set_target_properties(pavo_game_module PROPERTIES
 +        OUTPUT_NAME crash1game
 +        CXX_VISIBILITY_PRESET default
