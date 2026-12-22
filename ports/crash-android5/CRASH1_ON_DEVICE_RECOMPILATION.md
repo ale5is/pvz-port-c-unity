@@ -4,7 +4,7 @@ Updated 2026-12-22. This document tracks the install-first, select-disc,
 compile-on-phone product. The earlier private precompiled APK is not this
 product and must not be presented as such.
 
-## Latest validation snapshot (2026-12-22; branch HEAD `f4ee37a22eb740e2875f8fe82cff025833101746`)
+## Latest validation snapshot (2026-12-22; branch HEAD `d4a0ca339ce7d58ab9c42a1e233c7a6597efef4a`)
 
 - The latest build-tools job in [bootstrap run #51145335793](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51145335793) passed and uploaded `crash1-ondevice-tools-api22-armv7` (8,483,370 bytes). This contains the ARMv7/API22 analyzer/recompiler tools and data, not the final APK.
 - The Clang/LLD job in [#51145335793](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51145335793) has passed checkout, LLD ELF-only patching, Android SDK/NDK installation and is configuring the self-hosted Android ARMv7/API22 build. It has not uploaded the compiler artifact yet.
