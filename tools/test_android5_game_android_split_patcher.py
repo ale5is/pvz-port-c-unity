@@ -75,8 +75,8 @@ def main() -> None:
         require(
             "pub(super) struct Split<'a>" in android_split
             and "pub(super) host: Game<'a>" in android_split
-            and "pub(super) fn new(host: Game<'a>, _res: &'a Arc<Resources>)" in android_split,
-            "Android Split adapter must preserve the session wrapper and host Game access",
+            and "pub(super) fn new(mut host: Game<'a>, _res: &'a Arc<Resources>)" in android_split,
+            "Android Split adapter must preserve the session wrapper and accept mutable host ownership for fallback normalization",
         )
         clear_guest = android_split.find("host.options.split_guest = false;")
         construct_host = android_split.find("Self { host }")

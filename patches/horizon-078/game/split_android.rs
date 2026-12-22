@@ -16,7 +16,7 @@ pub(super) struct Split<'a> {
 }
 
 impl<'a> Split<'a> {
-    pub(super) fn new(host: Game<'a>, _res: &'a Arc<Resources>) -> Self {
+    pub(super) fn new(mut host: Game<'a>, _res: &'a Arc<Resources>) -> Self {
         if host.options.split_guest || std::env::var_os("HORIZON_SPLIT").is_some() {
             log::warn!(
                 "split-screen windows are unavailable on Android GLES2; continuing in the host window"
