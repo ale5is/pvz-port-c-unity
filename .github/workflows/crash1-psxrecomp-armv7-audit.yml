@@ -110,6 +110,33 @@ jobs:
             build/ps1-recomp/ps1Runtime/src/gpu/renderer_android.cpp
           grep -q 'SDL_GetRendererInfo(renderer_, &info) != 0' \
             build/ps1-recomp/ps1Runtime/src/gpu/renderer_android.cpp
+          python3 - <<'PY'
+          from pathlib import Path
+          for name in ('ps1Runtime/src/main_host.cpp',
+                       'ps1Runtime/src/bios/bios.cpp',
+                       'ps1Runtime/src/gpu/gpu.cpp'):
+              lines = Path('build/ps1-recomp', name).read_text().splitlines()
+              def guarded(index):
+                  depth = 0
+                  for line in lines[:index + 1]:
+                      directive = line.strip()
+                      if directive.startswith('#if '):
+                          depth += 1
+                      elif directive == '#endif':
+                          depth -= 1
+                  return depth > 0
+              for token in ('backtrace(', 'backtrace_symbols', 'REG_RIP', 'REG_EFL', 'mprotect('):
+                  refs = [i for i, line in enumerate(lines) if token in line]
+                  assert all(guarded(i) for i in refs), (name, token, refs)
+              for header in ('execinfo.h', 'sys/mman.h', 'ucontext.h'):
+                  refs = [i for i, line in enumerate(lines)
+                          if f'#include <{header}>' in line]
+                  assert all(guarded(i) for i in refs), (name, header, refs)
+          generated = Path('build/ps1-recomp/ps1Recomp/src/main.cpp').read_text()
+          assert 'result_cpp += "#if defined(__x86_64__) && defined(__linux__)\\n";' in generated
+          emitter = Path('build/ps1-recomp/ps1Recomp/src/dispatch_emitter.cpp').read_text()
+          assert '#if defined(__x86_64__) && defined(__linux__)' in emitter
+          PY
           grep -q 'SDL_GetPrefPath("Pavo", "Crash1")' \
             build/ps1-recomp/ps1Runtime/src/main_host.cpp
           grep -q 'config_path = "game.toml"' \

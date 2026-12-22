@@ -21,6 +21,22 @@ index 1ceb8d0..b1dd388 100644
 +    FetchContent_MakeAvailable(SDL2)
 +endif()
 +
+diff --git a/ps1Recomp/src/dispatch_emitter.cpp b/ps1Recomp/src/dispatch_emitter.cpp
+index 9e53c47..465cdf5 100644
+--- a/ps1Recomp/src/dispatch_emitter.cpp
++++ b/ps1Recomp/src/dispatch_emitter.cpp
+@@ -92,0 +93 @@ std::string emitDispatchBody() {
++#if defined(__x86_64__) && defined(__linux__)
+@@ -95,0 +97 @@ std::string emitDispatchBody() {
++#endif
+diff --git a/ps1Recomp/src/main.cpp b/ps1Recomp/src/main.cpp
+index 98caac2..e20615f 100644
+--- a/ps1Recomp/src/main.cpp
++++ b/ps1Recomp/src/main.cpp
+@@ -247,0 +248 @@ int main(int argc, char *argv[]) {
++    result_cpp += "#if defined(__x86_64__) && defined(__linux__)\n";
+@@ -248,0 +250 @@ int main(int argc, char *argv[]) {
++    result_cpp += "#endif\n";
 diff --git a/ps1Runtime/CMakeLists.txt b/ps1Runtime/CMakeLists.txt
 index 957b513..2192527 100644
 --- a/ps1Runtime/CMakeLists.txt
@@ -88,6 +104,36 @@ index 4aa2127..58e0841 100644
 +  std::vector<uint8_t> uploadBuffer_;
 +#endif
 +
+diff --git a/ps1Runtime/src/bios/bios.cpp b/ps1Runtime/src/bios/bios.cpp
+index 24d54c7..8946284 100644
+--- a/ps1Runtime/src/bios/bios.cpp
++++ b/ps1Runtime/src/bios/bios.cpp
+@@ -12,0 +13 @@
++#if defined(__x86_64__) && defined(__linux__)
+@@ -13,0 +15 @@
++#endif
+@@ -435,0 +438 @@ void Bios::reportBadStackPointer(uint32_t sp) {
++#if defined(__x86_64__) && defined(__linux__)
+@@ -441,0 +445,4 @@ void Bios::reportBadStackPointer(uint32_t sp) {
++#else
++  fmt::print(stderr,
++             "[SP-GUARD] native backtrace unavailable on this architecture\n");
++#endif
+diff --git a/ps1Runtime/src/gpu/gpu.cpp b/ps1Runtime/src/gpu/gpu.cpp
+index 3b79370..0f69b43 100644
+--- a/ps1Runtime/src/gpu/gpu.cpp
++++ b/ps1Runtime/src/gpu/gpu.cpp
+@@ -1,0 +2 @@
++#if defined(__x86_64__) && defined(__linux__)
+@@ -2,0 +4 @@
++#endif
+@@ -122,0 +125 @@ void GPU::writeGP0(uint32_t val) {
++#if defined(__x86_64__) && defined(__linux__)
+@@ -128,0 +132,4 @@ void GPU::writeGP0(uint32_t val) {
++#else
++        fmt::print(stderr,
++                   "[GP0-TRACE] native backtrace unavailable on this architecture\n");
++#endif
 diff --git a/ps1Runtime/src/gpu/renderer_android.cpp b/ps1Runtime/src/gpu/renderer_android.cpp
 new file mode 100644
 index 0000000..6bbe595
