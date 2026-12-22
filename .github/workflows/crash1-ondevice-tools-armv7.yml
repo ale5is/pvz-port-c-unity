@@ -6,8 +6,7 @@ on:
       - port/crash-trilogy-android5-armv7
     paths:
       - '.github/workflows/crash1-ondevice-tools-armv7.yml'
-      - 'ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch'
-      - 'ports/crash-android5/patches/psxrecomp-android5-gles2.patch'
+      - 'ports/crash-android5/patches/ps1recomp-armv7-generated-code.patch'
       - 'ports/crash-android5/patches/ps1recomp-android-dynamic-module-abi.patch'
       - 'ports/crash-android5/crash1-sdl2-android/**'
   workflow_dispatch:
@@ -31,27 +30,18 @@ jobs:
           path: build/ps1-recomp
           submodules: recursive
 
-      - name: Apply ARMv7-safe write-guard patch
+      - name: Apply ARMv7-safe generated-code diagnostics patch
         run: |
           git -C build/ps1-recomp apply --unidiff-zero --check \
-            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch"
-          git -C build/ps1-recomp apply \
-            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch"
-
-      - name: Apply Android GLES2 renderer and Android host boundary
-        run: |
-          git -C build/ps1-recomp apply --unidiff-zero --check \
-            "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-android5-gles2.patch"
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-armv7-generated-code.patch"
           git -C build/ps1-recomp apply --unidiff-zero \
-            "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-android5-gles2.patch"
-          grep -Fq '#if defined(__x86_64__) && defined(__linux__)' \
-            build/ps1-recomp/ps1Recomp/src/dispatch_emitter.cpp
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-armv7-generated-code.patch"
 
       - name: Apply dynamic generated-game module ABI to generator
         run: |
-          git -C build/ps1-recomp apply --unidiff-zero --check \
+          git -C build/ps1-recomp apply --unidiff-zero --include='ps1Recomp/*' --check \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-android-dynamic-module-abi.patch"
-          git -C build/ps1-recomp apply --unidiff-zero \
+          git -C build/ps1-recomp apply --unidiff-zero --include='ps1Recomp/*' \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-android-dynamic-module-abi.patch"
       - name: Disable unrelated PS1 runtime target for tool-only build
         run: |
