@@ -337,7 +337,7 @@ jobs:
           hw.camera.back=none
           hw.camera.front=none
           hw.cpu.arch=arm
-          hw.cpu.ncore=2
+          hw.cpu.ncore=1
           hw.dPad=no
           hw.gps=no
           hw.gpu.enabled=yes
@@ -358,6 +358,7 @@ jobs:
           "$CRASH1_LEGACY_EMULATOR" -avd crash1-api22-armv7 \
             -no-window -no-audio -no-boot-anim -no-snapshot-load \
             -no-snapshot-save -gpu swiftshader_indirect \
+            -qemu -cpu cortex-a8 \
             > "$RUNNER_TEMP/crash1-api22-emulator.log" 2>&1 &
           EMU_PID=$!
           echo "$EMU_PID" > "$RUNNER_TEMP/crash1-api22-emulator.pid"
@@ -388,6 +389,9 @@ jobs:
           fi
           test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 22
           test "$(adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r')" = armeabi-v7a
+          CPUINFO="$(adb -s emulator-5554 shell cat /proc/cpuinfo | tr -d '\r')"
+          echo "$CPUINFO" | grep -i -m 1 'Features'
+          echo "$CPUINFO" | grep -qi 'neon'
 
       - name: Run the packaged ARMv7 compiler and C++ link test on Android 5.1
         run: |
@@ -466,7 +470,13 @@ jobs:
           # Invoke clang++ directly with the same target/sysroot/resource and
           # library paths used by BootstrapActivity. The convenience wrapper
           # calls dirname, which is not part of the Android 5.1 shell tools.
-          RESOURCE_DIR="$(adb -s emulator-5554 shell "LD_LIBRARY_PATH='$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/toolchain/bin/clang++' --target=armv7a-linux-androideabi22 --sysroot='$REMOTE/toolchain/sysroot' -resource-dir='$REMOTE/toolchain/lib/clang/20' -B'$REMOTE/toolchain/bin' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi/22' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' -fuse-ld=lld -print-resource-dir" | tr -d '\r')"
+          if ! CLANG_QUERY_OUTPUT="$(adb -s emulator-5554 shell "LD_LIBRARY_PATH='$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/toolchain/bin/clang++' --target=armv7a-linux-androideabi22 --sysroot='$REMOTE/toolchain/sysroot' -resource-dir='$REMOTE/toolchain/lib/clang/20' -B'$REMOTE/toolchain/bin' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi/22' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' -fuse-ld=lld -print-resource-dir" 2>&1)"; then
+            echo "Clang resource-dir query failed; complete output follows:" >&2
+            printf '%s\n' "$CLANG_QUERY_OUTPUT" >&2
+            exit 1
+          fi
+          printf '%s\n' "$CLANG_QUERY_OUTPUT"
+          RESOURCE_DIR="$(printf '%s\n' "$CLANG_QUERY_OUTPUT" | grep -v '^WARNING: linker:' | tr -d '\r' | tail -n 1)"
           echo "Clang resource directory: $RESOURCE_DIR"
           test "$RESOURCE_DIR" = "$REMOTE/toolchain/lib/clang/20"
           cat > "$RUNNER_TEMP/crash1-api22-smoke.cpp" <<'EOF'
