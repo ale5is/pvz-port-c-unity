@@ -13,7 +13,7 @@ On first launch, `BootstrapActivity` imports the user's own Crash 1 USA CUE, eve
 
 The `.boot.exe` and generated `recompiled_out.cpp` must correspond to the exact same Crash 1 disc revision used to build `libmain.so`. The current CI package uses `PS1RECOMP_USE_STUB=ON`; it is an app/native integration shell, not a playable Crash 1 build. Never add the user's disc or generated proprietary game code to this public repository or its public CI artifacts.
 
-The installable stub APK is published as the `crash1-android5-api22-armv7-stub-debug-apk` artifact in [GitHub Actions run #50954648689](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50954648689). Download it from that run's **Artifacts** section. Do not mistake it for the final game build.
+The latest installable stub APK is in [GitHub Actions run #50962748332](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50962748332): [APK artifact](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50962748332/artifacts/17507112201) (ZIP SHA-256 `0e2ce1eeb8dcd869eb734b1a7cc5e65f77e32f955ccd51ad786bedd685b07133`) and [native libraries](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50962748332/artifacts/17506912803) (ZIP SHA-256 `940af853301de46df9a8026cfa242088cf81514dc16701d13f7c8564a84db984`). Both artifacts are stub-backed; do not mistake them for the final game build.
 
 The public GitHub Actions workflow compiles only the stub-backed runtime/APK shell. Do not upload the disc, extracted boot executable, generated game C++, or private config to this public repository or its artifacts. To compile the actual game code on GitHub, first provide a private GitHub repository or private runner; the current public workflow cannot safely receive these inputs.
 
