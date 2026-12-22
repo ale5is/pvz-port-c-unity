@@ -423,7 +423,7 @@ jobs:
           # has neither unzip nor tar, so run a small DEX helper that uses the
           # same java.util.zip.ZipInputStream extraction API as BootstrapActivity.
           REMOTE=/data/local/tmp/crash1-clang-armv7-api22
-          adb -s emulator-5554 shell "rm -rf '$REMOTE' && mkdir -p '$REMOTE'"
+          adb -s emulator-5554 shell "rm -rf '$REMOTE' && mkdir -p '$REMOTE/tmp'"
           cat > "$RUNNER_TEMP/ZipSmoke.java" <<'JAVA'
           import java.io.BufferedInputStream;
           import java.io.File;
@@ -492,7 +492,7 @@ jobs:
           # Invoke clang++ directly with the same target/sysroot/resource and
           # library paths used by BootstrapActivity. The convenience wrapper
           # calls dirname, which is not part of the Android 5.1 shell tools.
-          if ! CLANG_QUERY_OUTPUT="$(adb -s emulator-5554 shell "LD_LIBRARY_PATH='$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/toolchain/bin/clang++' --target=armv7a-linux-androideabi22 --sysroot='$REMOTE/toolchain/sysroot' -resource-dir='$REMOTE/toolchain/lib/clang/20' -B'$REMOTE/toolchain/bin' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi/22' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' -fuse-ld=lld -print-resource-dir" 2>&1)"; then
+          if ! CLANG_QUERY_OUTPUT="$(adb -s emulator-5554 shell "TMPDIR='$REMOTE/tmp' LD_LIBRARY_PATH='$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/toolchain/bin/clang++' --target=armv7a-linux-androideabi22 --sysroot='$REMOTE/toolchain/sysroot' -resource-dir='$REMOTE/toolchain/lib/clang/20' -B'$REMOTE/toolchain/bin' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi/22' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' -fuse-ld=lld -print-resource-dir" 2>&1)"; then
             echo "Clang resource-dir query failed; complete output follows:" >&2
             printf '%s\n' "$CLANG_QUERY_OUTPUT" >&2
             exit 1
@@ -515,8 +515,8 @@ jobs:
           }
           EOF
           adb -s emulator-5554 push "$RUNNER_TEMP/crash1-api22-smoke.cpp" "$REMOTE/smoke.cpp"
-          adb -s emulator-5554 shell "LD_LIBRARY_PATH='$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/toolchain/bin/clang++' --target=armv7a-linux-androideabi22 --sysroot='$REMOTE/toolchain/sysroot' -resource-dir='$REMOTE/toolchain/lib/clang/20' -stdlib=libc++ -B'$REMOTE/toolchain/bin' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi/22' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' -fuse-ld=lld -O0 '$REMOTE/smoke.cpp' -o '$REMOTE/smoke'"
-          SMOKE_OUTPUT="$(adb -s emulator-5554 shell "LD_LIBRARY_PATH='$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/smoke'" | tr -d '\r')"
+          adb -s emulator-5554 shell "TMPDIR='$REMOTE/tmp' LD_LIBRARY_PATH='$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/toolchain/bin/clang++' --target=armv7a-linux-androideabi22 --sysroot='$REMOTE/toolchain/sysroot' -resource-dir='$REMOTE/toolchain/lib/clang/20' -stdlib=libc++ -B'$REMOTE/toolchain/bin' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi/22' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' -fuse-ld=lld -O0 '$REMOTE/smoke.cpp' -o '$REMOTE/smoke'"
+          SMOKE_OUTPUT="$(adb -s emulator-5554 shell "TMPDIR='$REMOTE/tmp' LD_LIBRARY_PATH='$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/smoke'" | tr -d '\r')"
           test "$SMOKE_OUTPUT" = 3
           adb -s emulator-5554 pull "$REMOTE/smoke" "$RUNNER_TEMP/crash1-api22-smoke"
           READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf"

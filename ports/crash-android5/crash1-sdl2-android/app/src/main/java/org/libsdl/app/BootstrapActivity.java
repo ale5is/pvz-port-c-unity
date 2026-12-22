@@ -827,6 +827,8 @@ public final class BootstrapActivity extends Activity {
         File smokeDirectory = new File(compilerDirectory, "smoke");
         deleteTree(smokeDirectory);
         if (!smokeDirectory.mkdirs()) return "Could not create the private compiler smoke-test directory.";
+        File temporary = new File(smokeDirectory, "tmp");
+        if (!temporary.mkdirs()) return "Could not create the private compiler temporary directory.";
         File source = new File(smokeDirectory, "smoke.cpp");
         File executable = new File(smokeDirectory, "smoke");
         File compileLog = new File(smokeDirectory, "compile.log");
@@ -861,6 +863,7 @@ public final class BootstrapActivity extends Activity {
         compileBuilder.directory(smokeDirectory);
         compileBuilder.redirectErrorStream(true);
         compileBuilder.environment().put("LD_LIBRARY_PATH", runtimePath);
+        compileBuilder.environment().put("TMPDIR", temporary.getAbsolutePath());
         Process compile = compileBuilder.start();
         Thread compileOutputReader = captureProcessOutput(compile, compileLog);
         long compileDeadline = SystemClock.elapsedRealtime() + 5L * 60L * 1000L;
@@ -892,6 +895,7 @@ public final class BootstrapActivity extends Activity {
         runBuilder.directory(smokeDirectory);
         runBuilder.redirectErrorStream(true);
         runBuilder.environment().put("LD_LIBRARY_PATH", runtimePath);
+        runBuilder.environment().put("TMPDIR", temporary.getAbsolutePath());
         Process run = runBuilder.start();
         Thread runOutputReader = captureProcessOutput(run, runLog);
         long runDeadline = SystemClock.elapsedRealtime() + 30L * 1000L;
