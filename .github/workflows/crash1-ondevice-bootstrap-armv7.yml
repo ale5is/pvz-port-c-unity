@@ -132,6 +132,17 @@ jobs:
           Minimum API: 22
           EOF
 
+      - name: Verify subprocess output capture remains Android API 22 compatible
+        run: |
+          set -euo pipefail
+          BOOTSTRAP=ports/crash-android5/crash1-sdl2-android/app/src/main/java/org/libsdl/app/BootstrapActivity.java
+          if grep -Eq 'redirect(Output|Input|Error)[[:space:]]*\(' "$BOOTSTRAP"; then
+            echo 'ProcessBuilder redirectInput/redirectOutput/redirectError requires API 26; use API22-safe process pipes.' >&2
+            exit 1
+          fi
+          grep -q 'captureProcessOutput' "$BOOTSTRAP"
+          grep -q 'process.getInputStream()' "$BOOTSTRAP"
+
       - name: Assemble install-first Android 5.1 bootstrap APK
         run: |
           cd build/crash1-android

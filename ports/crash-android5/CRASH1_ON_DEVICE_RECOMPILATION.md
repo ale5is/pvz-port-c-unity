@@ -65,6 +65,10 @@ product and must not be presented as such.
   link and execute a C++ smoke binary entirely from app-private storage. The
   full game compile fails closed below 192 MiB reported available RAM or 128
   MiB private free storage, and removes stale temporary output before retrying.
+- All subprocess logs are captured by draining Process.getInputStream() into
+  private files. The Android API 26-only ProcessBuilder file-redirection calls
+  have been removed; a CI source guard prevents them from returning to this
+  minSdk 22 app.
 
 ## Remaining engineering gates
 

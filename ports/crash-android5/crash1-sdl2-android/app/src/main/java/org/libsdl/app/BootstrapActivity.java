@@ -479,16 +479,24 @@ public final class BootstrapActivity extends Activity {
         ProcessBuilder builder = new ProcessBuilder(command);
         builder.directory(gameRoot);
         builder.redirectErrorStream(true);
-        builder.redirectOutput(log);
         builder.environment().put("PS1RECOMP_DATA_DIR", new File(toolsDirectory, "data").getAbsolutePath());
         builder.environment().put("LD_LIBRARY_PATH", getApplicationInfo().nativeLibraryDir);
         Process process = builder.start();
+        Thread outputReader = captureProcessOutput(process, log);
         long deadline = SystemClock.elapsedRealtime() + (30L * 60L * 1000L);
         while (SystemClock.elapsedRealtime() < deadline) {
-            try { return process.exitValue(); }
+            try {
+                int exitCode = process.exitValue();
+                joinProcessOutput(outputReader);
+                return exitCode;
+            }
             catch (IllegalThreadStateException stillRunning) { Thread.sleep(250L); }
         }
         process.destroy();
+        try { process.waitFor(); } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        joinProcessOutput(outputReader);
         return 124;
     }
 
@@ -840,9 +848,9 @@ public final class BootstrapActivity extends Activity {
         ProcessBuilder compileBuilder = new ProcessBuilder(command);
         compileBuilder.directory(smokeDirectory);
         compileBuilder.redirectErrorStream(true);
-        compileBuilder.redirectOutput(compileLog);
         compileBuilder.environment().put("LD_LIBRARY_PATH", runtimePath);
         Process compile = compileBuilder.start();
+        Thread compileOutputReader = captureProcessOutput(compile, compileLog);
         long compileDeadline = SystemClock.elapsedRealtime() + 5L * 60L * 1000L;
         boolean compileFinished = false;
         while (SystemClock.elapsedRealtime() < compileDeadline) {
@@ -854,10 +862,12 @@ public final class BootstrapActivity extends Activity {
             try { compile.waitFor(); } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             }
+            joinProcessOutput(compileOutputReader);
             String log = readTail(compileLog);
             deleteTree(smokeDirectory);
             return "The packaged ARMv7 Clang smoke compile timed out.\n" + log;
         }
+        joinProcessOutput(compileOutputReader);
         if (compile.exitValue() != 0 || !executable.isFile() || !verifyArmElf32(executable)) {
             String log = readTail(compileLog);
             deleteTree(smokeDirectory);
@@ -867,9 +877,9 @@ public final class BootstrapActivity extends Activity {
         ProcessBuilder runBuilder = new ProcessBuilder(executable.getAbsolutePath());
         runBuilder.directory(smokeDirectory);
         runBuilder.redirectErrorStream(true);
-        runBuilder.redirectOutput(runLog);
         runBuilder.environment().put("LD_LIBRARY_PATH", runtimePath);
         Process run = runBuilder.start();
+        Thread runOutputReader = captureProcessOutput(run, runLog);
         long runDeadline = SystemClock.elapsedRealtime() + 30L * 1000L;
         boolean runFinished = false;
         while (SystemClock.elapsedRealtime() < runDeadline) {
@@ -882,6 +892,7 @@ public final class BootstrapActivity extends Activity {
                 Thread.currentThread().interrupt();
             }
         }
+        joinProcessOutput(runOutputReader);
         String output = runFinished ? readText(runLog).trim() : "timed out";
         int exit = runFinished ? run.exitValue() : 124;
         deleteTree(smokeDirectory);
@@ -978,7 +989,6 @@ public final class BootstrapActivity extends Activity {
         ProcessBuilder builder = new ProcessBuilder(command);
         builder.directory(gameRoot);
         builder.redirectErrorStream(true);
-        builder.redirectOutput(log);
         Map<String, String> environment = builder.environment();
         environment.put("HOME", home.getAbsolutePath());
         environment.put("TMPDIR", temporary.getAbsolutePath());
@@ -986,6 +996,7 @@ public final class BootstrapActivity extends Activity {
             + ":" + getApplicationInfo().nativeLibraryDir + ":/system/lib");
         environment.put("PATH", new File(toolchain, "bin").getAbsolutePath() + ":/system/bin:/system/xbin");
         Process process = builder.start();
+        Thread outputReader = captureProcessOutput(process, log);
         long deadline = SystemClock.elapsedRealtime() + (30L * 60L * 1000L);
         boolean finished = false;
         while (SystemClock.elapsedRealtime() < deadline) {
@@ -997,9 +1008,11 @@ public final class BootstrapActivity extends Activity {
             try { process.waitFor(); } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             }
+            joinProcessOutput(outputReader);
             deleteTree(output);
             return "The on-device C++ compile exceeded 30 minutes.\n" + readTail(log);
         }
+        joinProcessOutput(outputReader);
         if (process.exitValue() != 0) {
             deleteTree(output);
             return "Clang++ failed with exit code " + process.exitValue() + ".\n" + readTail(log);
@@ -1145,6 +1158,39 @@ public final class BootstrapActivity extends Activity {
         } catch (Exception error) {
             return "Could not read compiler log: " + error.getMessage();
         }
+    }
+
+    // File-based ProcessBuilder redirection requires API 26. Drain the child
+    // pipe ourselves so this bootstrap remains compatible with API 22.
+    private Thread captureProcessOutput(final Process process, final File log) {
+        Thread reader = new Thread(new Runnable() {
+            @Override public void run() {
+                try (InputStream input = process.getInputStream();
+                     FileOutputStream output = new FileOutputStream(log)) {
+                    byte[] buffer = new byte[8192];
+                    int count;
+                    long written = 0L;
+                    final long maximumLogBytes = 4L * 1024L * 1024L;
+                    while ((count = input.read(buffer)) != -1) {
+                        if (written < maximumLogBytes) {
+                            int keep = (int) Math.min((long) count, maximumLogBytes - written);
+                            output.write(buffer, 0, keep);
+                            written += keep;
+                        }
+                    }
+                    output.getFD().sync();
+                } catch (Exception ignored) { }
+            }
+        }, "Crash1-process-output");
+        reader.setDaemon(true);
+        reader.start();
+        return reader;
+    }
+
+    private void joinProcessOutput(Thread reader) {
+        if (reader == null) return;
+        try { reader.join(5000L); }
+        catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
     }
 
     private void deleteTree(File file) {
