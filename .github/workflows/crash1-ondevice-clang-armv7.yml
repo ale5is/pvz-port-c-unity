@@ -304,8 +304,12 @@ jobs:
           mkdir -p "$LEGACY_DIR"
           unzip -q "$ARCHIVE" -d "$LEGACY_DIR"
           test -x "$LEGACY_DIR/emulator/emulator"
-          QEMU_ARM="$(find "$LEGACY_DIR/emulator" -name qemu-system-armel -print -quit)"
-          test -n "$QEMU_ARM" && test -x "$QEMU_ARM"
+          CLASSIC_ARM=""
+          for candidate in "$LEGACY_DIR/emulator/emulator64-arm" "$LEGACY_DIR/emulator/emulator-arm"; do
+            if [ -x "$candidate" ]; then CLASSIC_ARM="$candidate"; break; fi
+          done
+          test -n "$CLASSIC_ARM"
+          echo "Classic ARM engine: $CLASSIC_ARM"
           file "$LEGACY_DIR/emulator/emulator" | grep -q 'x86_64'
           uname -m | grep -q 'x86_64'
           echo "DYLD_LIBRARY_PATH=$LEGACY_DIR/emulator/lib64:$LEGACY_DIR/emulator/lib64/qt/lib:$LEGACY_DIR/emulator/lib64/gles_swiftshader:$LEGACY_DIR/emulator/lib64/vulkan" >> "$GITHUB_ENV"
@@ -337,7 +341,7 @@ jobs:
           hw.camera.back=none
           hw.camera.front=none
           hw.cpu.arch=arm
-          hw.cpu.ncore=1
+          hw.cpu.ncore=2
           hw.dPad=no
           hw.gps=no
           hw.gpu.enabled=yes
@@ -359,11 +363,12 @@ jobs:
           test -s "$IMAGE_DIR/kernel-qemu"
           cp "$IMAGE_DIR/kernel-qemu" "$RUNNER_TEMP/kernel-qemu-armv7"
           file "$RUNNER_TEMP/kernel-qemu-armv7"
-          # AOSP's QEMU1 ARMv7 path is enabled by a kernel image whose name
-          # ends in -armv7; this is safer than passing -cpu to a generic kernel.
-          "$CRASH1_LEGACY_EMULATOR" -kernel "$RUNNER_TEMP/kernel-qemu-armv7" \
+          # Android 5.1's kernel is pre-3.10: force the classic QEMU1 engine.
+          # The -armv7 kernel suffix enables the ARMv7/NEON CPU feature path.
+          "$CRASH1_LEGACY_EMULATOR" -engine classic \
+            -kernel "$RUNNER_TEMP/kernel-qemu-armv7" \
             -avd crash1-api22-armv7 \
-            -no-window -no-audio -no-boot-anim -no-snapshot-load \
+            -verbose -no-window -no-audio -no-boot-anim -no-snapshot-load \
             -no-snapshot-save -gpu swiftshader_indirect \
             > "$RUNNER_TEMP/crash1-api22-emulator.log" 2>&1 &
           EMU_PID=$!
