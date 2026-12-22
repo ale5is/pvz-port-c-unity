@@ -43,3 +43,19 @@ The patch file `patches/psxrecomp-crash3-android5-shared-gles2.patch` contains t
 ## Licensing
 
 The selected game project/framework declares PolyForm Noncommercial 1.0.0. Preserve all notices and do not imply commercial redistribution permission. Retail disc and BIOS remain user-supplied.
+
+
+## SDL3 Android APK packaging design (researched; not yet built)
+
+The pinned SDL 3.4.10 Android integration uses the Java Activity/JNI shim; a native .so by itself is not an installable Android app. The packaging stage must therefore add an SDL Android project shell around the runtime:
+
+1. Start from SDL's matching android-project template so the Java org.libsdl.app.SDLActivity implementation stays version-matched to the SDL native library. Add a small product Activity subclass rather than editing SDLActivity directly.
+2. Configure the Activity to load SDL3 followed by the app library whose Android CMake output name is main (libmain.so), and pass no desktop-only startup arguments.
+3. Wire Gradle externalNativeBuild.cmake to the pinned Crash 3 project/CMake configuration, preserving ANDROID_ABI=armeabi-v7a and ANDROID_PLATFORM=android-22; package only that ABI for the target device.
+4. Set minSdk 22, request GLES 2.0 in the manifest (android:glEsVersion="0x00020000"), and keep the Activity landscape/fullscreen policy aligned with the game window. Do not declare Vulkan as a required feature.
+5. Include only redistributable runtime resources and the app's own configuration. Disc, BIOS, generated game code/assets, and user save data remain external/private inputs.
+6. Build and inspect the APK (manifest SDK/GL requirements, lib/armeabi-v7a/libmain.so, SDL native libraries, and absence of arm64-v8a, Vulkan-only dependencies, or API>22 imports). Then install/launch on a device; APK assembly alone is not a gameplay test.
+
+SDL documents API 21 as its Android minimum, so API 22 is within the stated SDL3 platform floor. Its documented Android flow requires the Java SDLActivity shim and a shared library named main; this aligns with the native target currently being built. The SDL3 AAR route is an alternative (Prefab + find_package(SDL3 CONFIG)), but should only be selected if the exact SDL 3.4.10 AAR is pinned and its Java/native versions are kept identical. References: https://wiki.libsdl.org/SDL3/README-android and https://github.com/libsdl-org/SDL/blob/main/docs/README-android.md.
+
+**Current status:** packaging is a researched next stage, not yet present in the branch. The current CI only builds/checks the native shared runtime host. The two API21-clock-fix runs (#50939887829 and #50939875177) are both still compiling that host; neither has produced a verified ELF result yet.
