@@ -791,7 +791,10 @@ jobs:
           artifact_dir="$RUNNER_TEMP/pavo-horizon-armv7-api22"
           mkdir -p "$artifact_dir"
           install -m 0644 "$source_so" "$artifact_dir/libhorizon_android.so"
-          sha256sum "$artifact_dir/libhorizon_android.so" > "$artifact_dir/SHA256SUMS.txt"
+          cxx_runtime="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so"
+          test -s "$cxx_runtime"
+          install -m 0644 "$cxx_runtime" "$artifact_dir/libc++_shared.so"
+          (cd "$artifact_dir" && sha256sum libhorizon_android.so libc++_shared.so > SHA256SUMS.txt)
           {
             echo "upstream_revision=$HORIZON_REV"
             echo "repository_revision=$GITHUB_SHA"
@@ -800,6 +803,7 @@ jobs:
             echo "ndk=27.2.12479018"
             echo "rust_toolchain=$RUST_TOOLCHAIN"
             echo "features=audio,android5-low-memory"
+            echo "native_dependencies=libc++_shared.so"
             echo "build=cargo build --lib --no-default-features"
             echo "apk_built=false"
             echo "device_tested=false"
