@@ -74,8 +74,6 @@ if main_source.count(old_present) != 1:
 if main_source.count(old_netplay) != 1:
     raise SystemExit(f"expected one netplay software-present renderer block, found {main_source.count(old_netplay)}")
 
-source = source.replace(old_target, new_target, 1)
-source = source.replace(old_link, new_link, 1)
 main_source = main_source.replace(old_present, new_present, 1)
 main_source = main_source.replace(old_netplay, new_netplay, 1)
 cmake.write_text(source, encoding="utf-8")
