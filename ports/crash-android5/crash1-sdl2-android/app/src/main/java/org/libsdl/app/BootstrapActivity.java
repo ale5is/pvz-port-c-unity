@@ -868,7 +868,9 @@ public final class BootstrapActivity extends Activity {
             return "The packaged ARMv7 Clang smoke compile timed out.\n" + log;
         }
         joinProcessOutput(compileOutputReader);
-        if (compile.exitValue() != 0 || !executable.isFile() || !verifyArmElf32(executable)) {
+        if (compile.exitValue() != 0 || !executable.isFile()
+                || !executable.setExecutable(true, true) || !executable.canExecute()
+                || !verifyArmElf32(executable)) {
             String log = readTail(compileLog);
             deleteTree(smokeDirectory);
             return "The packaged ARMv7 Clang could not compile/link a C++ smoke program from app-private storage.\n" + log;
