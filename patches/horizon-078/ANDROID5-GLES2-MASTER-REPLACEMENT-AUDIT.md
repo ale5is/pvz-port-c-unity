@@ -7196,6 +7196,15 @@ Implemented `gles2-title-panorama.py` after the vanilla sky-background patcher. 
 Added fail-closed source-contract tests and a generated-source checker; TDD was observed (the new contract failed on the pre-integration source, then passed after wiring). The patcher is applied after the sky pass and its generated Runtime/Game sources are checked by rustfmt in CI. The host C++ validation step now syntax-compiles both the sky/panorama renderer and native bridge with `-Wall -Wextra -Werror`.
 
 This completes the title-panorama Frame family only. `renderer-loading-game-handoff.py` remains deferred: the remaining Frame families, Game consumer inventory, one-owner EGL transfer, desktop WGPU preservation and Android target compile must all pass before removing the Loading guard. No APK/device test or Mali-450 visual validation is claimed here.
+
 ## 107. Sky/title pass checker separation (2026-12-22)
 
 The first integration run after the title-panorama commit stopped before the new title patcher: the existing sky checker counted `glDrawArrays` in the entire C++ source suffix, so it accidentally included the newly added title draw method in the vanilla sky draw's one-pass assertion. The checker now isolates `Gles2SkyBackground::draw` up to `initialize_title_panorama` and independently asserts exactly one draw call in `draw_title_panorama`. Both `gles2-sky-background-check.py` and `test_gles2_sky_background.py` pass locally; the title patcher is still separately checked for idempotence and the full source contract. No rendering code was changed for this correction.
+
+## 108. Full ARMv7/API-22 source-chain validation after title pass (2026-12-22)
+
+GitHub Actions run #1971 (`51022890561`), repository commit `65a359750a2f4facd053bf4dcc52468b5024389a`, completed successfully in both the host-audit and Android source-integration jobs. The Android job passed the complete configured patcher/checker chain, host Rust/C++/GLSL validations, and the explicitly gated cross-compile using Horizon `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`, Rust 1.95.0, NDK 27.2.12479018, `armv7-linux-androideabi`, and Android API 22 with `audio,android5-low-memory`.
+
+The ARMv7 library build completed and uploaded artifact `17533610415` (29,782,667-byte ZIP; SHA-256 `3d94a21633feb61e3e07ba4dfb0f72de5499a7c2ad10bc7831c84044d2382ec3`). The artifact contains `libhorizon_android.so`, the required ARMv7 NDK `libc++_shared.so`, `SHA256SUMS.txt`, and `BUILD-INFO.txt`. The workflow log confirms the two native libraries were staged and both checksummed with relative paths. The build emitted 153 compiler warnings and no errors.
+
+This validates the current native-library source and packaging boundary only. The artifact metadata explicitly says `apk_built=false` and `device_tested=false`; Android 5.1 installation, Mali-450 visual correctness, complete Frame pass parity, playable world entry, and the 60 FPS target remain unverified. The Loading-to-Game transfer patcher stays deferred and the Android world-entry guard stays active until the missing pass families and Game consumer inventory are closed.
