@@ -914,9 +914,11 @@ def main() -> None:
     native_artifact_step = source_job[native_artifact_start:native_artifact_end] if native_artifact_start >= 0 and native_artifact_end > native_artifact_start else ""
     if (armv7_push_build_gate not in native_artifact_step
             or "libhorizon_android.so" not in source_job
+            or "libc++_shared.so" not in source_job
             or "SHA256SUMS.txt" not in source_job
+            or '(cd "$artifact_dir" && sha256sum libhorizon_android.so libc++_shared.so > SHA256SUMS.txt)' not in source_job
             or "if-no-files-found: error" not in native_artifact_step):
-        fail("the ARMv7 native library artifact must be checksummed, named and uploaded only under the same explicit validation gate")
+        fail("the ARMv7 native library and its required libc++ runtime must be checksummed with portable relative paths and uploaded only under the same explicit validation gate")
     if not AUDIT.is_file():
         fail(f"missing audit document: {AUDIT.relative_to(ROOT)}")
     document = AUDIT.read_text(encoding="utf-8")

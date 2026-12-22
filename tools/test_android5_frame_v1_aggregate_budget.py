@@ -76,6 +76,8 @@ require("let mut fields = Vec::new();" not in encode_body and "FrameArena::new("
 fields_start = generated.index("fn encode_frame_fields<")
 fields_end = generated.index("fn encode_frame_legacy(", fields_start)
 encode_fields_body = generated[fields_start:fields_end]
+require("OwnedFrameField::new" not in encode_fields_body,
+        "production Frame encoding must not allocate an OwnedFrameField Vec for any field")
 require("let mut fields = [FrameFieldLayout::default(); FIELD_COUNT];" in generated
         and "fn frame_layout_for_frame(frame: &crate::gfx::Frame<'_>)" in generated,
         "the first pass must use fixed-size stack metadata for all 71 fields")
