@@ -31,9 +31,6 @@ jobs:
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-crash3-armv7-fiber.patch"
           grep -q 'defined(__ANDROID__) && defined(__arm__)' \
             build/psxrecomp-crash3/runtime/src/psx_fiber.c
-          if grep -q 'ucontext.h' build/psxrecomp-crash3/runtime/src/psx_fiber.c; then
-            echo 'ucontext must not be included by the Android ARMv7 branch' >&2
-          fi
 
       - name: Install ARMv7 QEMU toolchain
         run: |
