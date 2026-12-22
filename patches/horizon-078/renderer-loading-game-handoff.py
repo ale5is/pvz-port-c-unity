@@ -41,6 +41,13 @@ guard = """        #[cfg(target_os = "android")]
             return Err("Android GLES2 world startup is blocked: Game still lacks the complete native Frame pass graph and event-thread backend handoff".into());
         }
 """
+legacy_comment_guard = """        // Keep Loading recoverable until the complete native Frame pass graph
+        // and every Game/launcher consumer are implemented and verified.
+        #[cfg(target_os = "android")]
+        if self.gles2.is_some() {
+            return Err("Android GLES2 world startup is blocked: Game still lacks the complete native Frame pass graph and event-thread backend handoff".into());
+        }
+"""
 preflight = """        #[cfg(target_os = "android")]
         {
             if self.gles2.is_none() {
@@ -66,6 +73,16 @@ else:
         "Loading::finish must contain one pristine blanket guard or the installed native Runtime preflight; "
         f"found guard={finish.count(guard)}, preflight={finish.count(preflight)}"
     )
+
+# The earlier Game-owner patcher also installed a commented fail-closed
+# guard. Remove that legacy guard after the native Runtime preflight exists;
+# otherwise it still returns before the shared Loading -> Game startup.
+if legacy_comment_guard in finish:
+    if finish.count(legacy_comment_guard) != 1:
+        raise SystemExit("Loading::finish contains duplicate legacy commented handoff guards")
+    finish = finish.replace(legacy_comment_guard, "", 1)
+if "Android GLES2 world startup is blocked" in finish:
+    raise SystemExit("Loading::finish still contains a legacy blanket Android world-entry guard")
 
 wgpu_renderer_old = "        let renderer = build_wgpu_renderer!();"
 wgpu_renderer_new = "        #[cfg(not(target_os = \"android\"))]\n        let renderer = Some(build_wgpu_renderer!());"

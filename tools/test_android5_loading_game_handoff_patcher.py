@@ -24,6 +24,12 @@ struct Loading {
 }
 impl Loading {
     fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {
+        // Keep Loading recoverable until the complete native Frame pass graph
+        // and every Game/launcher consumer are implemented and verified.
+        #[cfg(target_os = "android")]
+        if self.gles2.is_some() {
+            return Err("Android GLES2 world startup is blocked: Game still lacks the complete native Frame pass graph and event-thread backend handoff".into());
+        }
         #[cfg(target_os = "android")]
         {
             let _ = loaded;
@@ -86,6 +92,8 @@ def main() -> None:
         run(sys.executable, str(PATCHER), str(root))
         run(sys.executable, str(CHECKER), str(root))
         migrated = game_path.read_text(encoding="utf-8")
+        if "Android GLES2 world startup is blocked" in migrated:
+            raise SystemExit("Legacy commented or unconditional Android Loading guard survived migration")
         run(sys.executable, str(PATCHER), str(root))
         if game_path.read_text(encoding="utf-8") != migrated:
             raise SystemExit("Loading -> Game handoff patcher is not byte-idempotent")
