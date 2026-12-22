@@ -78,6 +78,16 @@ def main() -> None:
             and "pub(super) fn new(host: Game<'a>, _res: &'a Arc<Resources>)" in android_split,
             "Android Split adapter must preserve the session wrapper and host Game access",
         )
+        clear_guest = android_split.find("host.options.split_guest = false;")
+        construct_host = android_split.find("Self { host }")
+        require(
+            clear_guest >= 0 and construct_host > clear_guest,
+            "Android single-window fallback must clear split-guest semantics before returning the host Game",
+        )
+        require(
+            all(marker not in android_split for marker in ("wgpu::", "Compositor", "Window::new", "create_window")),
+            "Android single-window adapter must not construct a WGPU compositor or extra window",
+        )
         for method in ("suspended", "resumed", "window_event", "device_event", "about_to_wait", "exiting"):
             require(f"self.host.{method}(" in android_split, f"Android Split must delegate {method} to Game")
         require(

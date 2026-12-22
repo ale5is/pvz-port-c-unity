@@ -22,6 +22,10 @@ impl<'a> Split<'a> {
                 "split-screen windows are unavailable on Android GLES2; continuing in the host window"
             );
         }
+        // A split guest intentionally suppresses host-only quit/save behavior.
+        // Once Android falls back to its sole host window, retaining that flag
+        // would leave the only player unable to quit or save normally.
+        host.options.split_guest = false;
         Self { host }
     }
 }

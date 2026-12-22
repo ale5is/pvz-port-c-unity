@@ -24,21 +24,25 @@ The current Android renderer replacement path has two distinct execution domains
 
 This is deliberate lifecycle behavior. A port must not move EGL window-surface creation, destruction, or presentation onto a worker merely because GPU resources are prepared there.
 
-## Remaining game-side wgpu ownership leaks
+## Game renderer lifecycle abstraction
 
-After the current `renderer-hud-boundary.py` patch is applied, the primary Game renderer-replacement path still has three direct WGPU lifecycle references:
+The active patch chain no longer leaves the three historical Game lifecycle calls as concrete WGPU accesses:
 
-- `previous.device.poll(wgpu::PollType::wait_indefinitely())`: waits for the previous renderer before background preparation.
-- `previous.background_context()`: obtains the resource-sharing context for the worker.
-- `r.device.poll(wgpu::PollType::wait_indefinitely())`: waits for the prepared renderer before publishing it.
+- `previous.device.poll(...)` and `r.device.poll(...)` are routed through `RenderBackend::wait_idle`.
+- `previous.background_context()` is replaced by `RenderBackend::replacement_context`, returning an owned, backend-tagged opaque `BackendContext`. The WGPU constructor performs a checked downcast to `ReplacementContext`; a context from another backend is rejected rather than reinterpreted.
+- Surface suspend/recreate/resize/release calls are routed through `RenderBackend` lifecycle methods. The live surface remains on the event/window thread; the opaque replacement context is the worker-preparation boundary.
 
-These are intentionally inventoried by `tools/check_android5_renderer_ownership.py`. They are not made into superficial accessors. Their replacement requires an explicit lifecycle API and a decision about whether resource preparation can share a device/context.
+These changes remove the old direct callsites; they do not make the WGPU renderer itself usable as a GLES2 renderer. The desktop WGPU renderer still owns its device, queue, surfaces, resources and compositor. Android's GLES2 backend has its own EGL Runtime and native GL resources.
 
-## Desktop splitscreen remains WGPU-only
+## Desktop splitscreen remains WGPU-only; Android uses a single-window wrapper
 
-The separate desktop splitscreen runtime is not included in the three primary-path references above. It still consumes WGPU-specific `Renderer` and `Compositor` state in `game/split.rs` (renderer take/release/recreate, compositor construction, offscreen frames, pacing and in-flight waits), `game/split/windows.rs` (compositor creation), and `game/split/players.rs` (renderer construction). `Compositor` owns WGPU surfaces/devices/queues/textures and must not be exposed as a fake GLES2 capability.
+`renderer-game-android-split.py` now selects `game/split.rs` only for non-Android targets and selects `game/split_android.rs` for Android. The desktop `Split`, `Compositor`, `windows.rs` and `players.rs` implementation remains unchanged and is not exposed as a fake GLES2 capability.
 
-Do not gate the entire `split` module with one `#[cfg]`: `split::Hud` is also used by the shared Game HUD, and `session::Session`, `App::Ready`, callbacks/reports and `Loading::finish` currently carry `Split` types on paths used by Android. The safe direction is a deliberate desktop-only splitscreen runtime extraction while preserving the shared HUD and adapting the Android session/event-loop path. Until that is completed, keep `Game.renderer` concrete and keep splitscreen out of `GameRendererBackend`.
+The Android adapter deliberately retains the `Split<'a>` type expected by `session::Session`, `App::Ready`, `Loading::finish`, event callbacks and error reporting, but its only field is the host `Game<'a>`. It delegates `suspended`, `resumed`, `window_event`, `device_event`, `about_to_wait` and `exiting` to that Game. It re-exports the shared `split::Hud` data type and keeps the Game HUD draw implementation available; desktop-only `Split` HUD controls are cfg-gated.
+
+Android has no split compositor or extra-window creation. If a split-guest option or `HORIZON_SPLIT` is requested, the adapter warns and continues in the sole host window. It must also clear `host.options.split_guest` before returning: that flag suppresses host-only quit/save behavior, which would otherwise leave the only Android player unable to quit or save normally. The regression test now checks that the flag is cleared before the wrapper is returned, that the adapter contains no WGPU compositor/extra-window construction, and that patcher replay is idempotent.
+
+`Game.renderer` remains a concrete desktop `Option<Renderer>` alongside the separate native GLES2 Game backend slot. The previous broad boxed-owner attempt is not reintroduced: remaining direct WGPU service consumers must be migrated or explicitly desktop-gated before changing ownership.
 
 ## WGPU-only renderer debug controls
 
