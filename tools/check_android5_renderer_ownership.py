@@ -49,6 +49,8 @@ if "game.renderer = None;" not in finish or desktop_handoff < 0 or "game.rendere
     raise SystemExit("Android must own GLES2 only; desktop must retain the concrete optional WGPU Renderer")
 if '#[cfg(not(target_os = "android"))]\n            {\n                game.renderer = renderer;\n            }' not in finish:
     raise SystemExit("Desktop WGPU owner assignment must remain cfg-isolated")
+if '#[cfg(not(target_os = "android"))]\n        {' in finish:
+    raise SystemExit("Shared Loading -> Game startup must not remain inside the desktop-only WGPU block")
 
 if source.count("GameRendererBackend::clear_sections(r, self.world.layout())") != 3:
     raise SystemExit("All three world/dimension transitions must clear sections through GameRendererBackend")

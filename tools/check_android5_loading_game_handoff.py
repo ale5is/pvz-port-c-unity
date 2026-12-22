@@ -28,7 +28,11 @@ if finish.count("game.renderer = None;") != 1:
     raise SystemExit("Android Game must not inherit the WGPU renderer")
 if finish.count("game.renderer = renderer;") != 1:
     raise SystemExit("Desktop Game must retain its WGPU renderer")
-if '#[cfg(not(target_os = "android"))]\n        let renderer = Some(build_wgpu_renderer!());' not in finish:
+desktop_finish_body = '#[cfg(not(target_os = "android"))]\n        {'
+if desktop_finish_body in finish:
+    raise SystemExit("The shared Loading -> Game startup flow must not be hidden behind a desktop-only cfg block")
+if ('#[cfg(not(target_os = "android"))]\n        let renderer = Some(build_wgpu_renderer!());' not in finish
+        or '#[cfg(not(target_os = "android"))]\n            {\n                game.renderer = renderer;\n            }' not in finish):
     raise SystemExit("WGPU Loading renderer construction must be desktop-only")
 if "self.gles2.as_mut().ok_or(\"missing Loading GLES2 Runtime\")?" not in finish:
     raise SystemExit("Loading must preflight the existing EGL Runtime before moving it")

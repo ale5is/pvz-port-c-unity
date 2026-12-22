@@ -137,6 +137,8 @@ if not (0 <= preflight < consume < start_game < runtime_take < native_handoff):
     raise SystemExit("Loading::finish must preflight the existing Runtime and transfer it once only after start_game returns")
 if desktop_renderer < 0 or desktop_handoff < desktop_renderer or "game.renderer = None;" not in finish:
     raise SystemExit("Loading::finish must isolate the Android GLES2 owner from the desktop WGPU renderer")
+if '#[cfg(not(target_os = "android"))]\n        {' in finish:
+    raise SystemExit("Loading::finish must compile the shared Game startup path on Android, not only on desktop")
 if "impl horizon_render_api::NativeTerrainStreamBackend<horizon_client::mesher::SectionMesh>" not in backend:
     raise SystemExit("GLES2 wrapper does not forward native terrain operations")
 if "impl horizon_render_api::NativeLodStreamBackend<horizon_client::mesher::SectionMesh>" not in backend:

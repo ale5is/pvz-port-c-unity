@@ -754,7 +754,7 @@
         "renderer-game-desktop-wgpu-fallback.py",
         "renderer-frustum-followup.py"
       ],
-      "reason": "Transfers the already-owned event-thread EGL Runtime exactly once after start_game returns a Game, after the native Frame pass graph and Game consumer inventory have been implemented. The same CI chain then verifies the generated source and ARMv7/API-22 compilation. Initializes world assets in place before Loading state is consumed and leaves WGPU construction/ownership desktop-only."
+      "reason": "Removes the old desktop-only wrapper from the shared Loading -> Game startup path, initializes world assets in place on the existing event-thread EGL Runtime, then transfers that Runtime exactly once after start_game returns a Game. Only WGPU construction/ownership remains cfg(not(target_os = android)); the same CI chain verifies generated source and ARMv7/API-22 compilation."
     },
     {
       "file": "renderer-game-resolution-scale.py",

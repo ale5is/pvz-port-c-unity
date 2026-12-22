@@ -35,9 +35,7 @@ if finish_start < 0 or finish_end < 0:
     raise SystemExit("Could not isolate Loading::finish")
 finish = source[finish_start:finish_end]
 
-guard = """        // Keep Loading recoverable until the complete native Frame pass graph
-        // and every Game/launcher consumer are implemented and verified.
-        #[cfg(target_os = "android")]
+guard = """        #[cfg(target_os = "android")]
         {
             let _ = loaded;
             return Err("Android GLES2 world startup is blocked: Game still lacks the complete native Frame pass graph and event-thread backend handoff".into());
@@ -103,6 +101,26 @@ else:
         f"found pristine={finish.count(owner_old)}, installed={finish.count(owner_new)}"
     )
 
+# renderer-loading-android-gles2-only.py deliberately wraps the old WGPU
+# world-startup body in a desktop-only block. Once the native path is ready,
+# the shared Loading -> Game lifecycle must compile on Android too; only the
+# WGPU factory invocation and WGPU owner assignment remain cfg-gated above.
+desktop_finish_body = """        #[cfg(not(target_os = "android"))]
+        {
+"""
+if desktop_finish_body in finish:
+    if finish.count(desktop_finish_body) != 1:
+        raise SystemExit("Loading::finish has duplicate desktop-only startup wrappers")
+    close_marker = "\n        }"
+    close_at = finish.rfind(close_marker)
+    if close_at < 0 or finish[close_at:].strip() != "}":
+        raise SystemExit("Could not isolate the outer desktop-only Loading::finish wrapper")
+    finish = finish.replace(desktop_finish_body, "", 1)
+    close_at = finish.rfind(close_marker)
+    if close_at < 0 or finish[close_at:].strip() != "}":
+        raise SystemExit("Desktop-only Loading::finish wrapper close moved unexpectedly")
+    finish = finish[:close_at] + finish[close_at + len(close_marker):]
+
 if finish.count("Gles2GameBackend::initialize_runtime_world_assets(") != 1:
     raise SystemExit("Loading must initialize world assets on its existing Runtime exactly once before state consumption")
 if finish.count("self.gles2.take()") != 1:
@@ -115,6 +133,8 @@ if finish.count("game.native_backend = Some(Box::new(Gles2GameBackend::new(runti
     raise SystemExit("Game must receive the unique event-thread GLES2 backend")
 if finish.count("game.renderer = None;") != 1 or finish.count("game.renderer = renderer;") != 1:
     raise SystemExit("Android must use native GLES2 while desktop retains its WGPU renderer")
+if desktop_finish_body in finish:
+    raise SystemExit("The shared Loading -> Game startup path must not remain desktop-only")
 
 updated = source[:finish_start] + finish + source[finish_end:]
 if updated != source:

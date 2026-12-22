@@ -24,13 +24,13 @@ struct Loading {
 }
 impl Loading {
     fn finish(&mut self, loaded: Loaded) -> Result<Option<session::Session>> {
-        // Keep Loading recoverable until the complete native Frame pass graph
-        // and every Game/launcher consumer are implemented and verified.
         #[cfg(target_os = "android")]
         {
             let _ = loaded;
             return Err("Android GLES2 world startup is blocked: Game still lacks the complete native Frame pass graph and event-thread backend handoff".into());
         }
+        #[cfg(not(target_os = "android"))]
+        {
         let handoff_at = Instant::now();
         let options = self.options.take().unwrap();
         let gui = self.gui.take().unwrap();
@@ -48,6 +48,7 @@ impl Loading {
             Ok(Some(game))
         })?;
         Ok(Some(session))
+        }
     }
 }
 

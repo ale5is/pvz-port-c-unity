@@ -58,7 +58,9 @@ if not (0 <= preflight < consume < start_game < take_runtime < install_backend <
 desktop_renderer = '#[cfg(not(target_os = "android"))]\n        let renderer = Some(build_wgpu_renderer!());'
 desktop_owner = '#[cfg(not(target_os = "android"))]\n            {\n                game.renderer = renderer;\n            }'
 android_owner = '#[cfg(target_os = "android")]\n            {\n                let runtime = self.gles2.take()'
-if finish.count(desktop_renderer) != 1 or desktop_owner not in finish or android_owner not in finish:
+desktop_finish_body = '#[cfg(not(target_os = "android"))]\n        {'
+if (finish.count(desktop_renderer) != 1 or desktop_owner not in finish or android_owner not in finish
+        or desktop_finish_body in finish):
     fail("desktop WGPU construction/ownership and Android GLES2 ownership must be cfg-isolated")
 if "pub(crate) fn initialize_runtime_world_assets(" not in backend:
     fail("GLES2 backend does not expose the in-place Loading Runtime preflight")

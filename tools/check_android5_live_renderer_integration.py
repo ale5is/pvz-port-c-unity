@@ -3091,13 +3091,13 @@ else:
         blockers.append("Game must receive the unique event-thread GLES2 backend after Loading transfers Runtime ownership")
     if native_handoff >= 0 and "game.renderer = None;" not in finish_code:
         blockers.append("Android Game must not inherit a WGPU renderer alongside its native GLES2 backend")
-    desktop_finish_body = '#[cfg(not(target_os = "android"))]\n        {'
     desktop_renderer = '#[cfg(not(target_os = "android"))]\n        let renderer = Some(build_wgpu_renderer!());'
     desktop_owner = '#[cfg(not(target_os = "android"))]\n            {\n                game.renderer = renderer;\n            }'
-    if (finish_code.count(desktop_finish_body) != 1
+    desktop_finish_body = '#[cfg(not(target_os = "android"))]\n        {'
+    if (desktop_finish_body in finish_code
             or desktop_renderer not in finish_code
             or desktop_owner not in finish_code):
-        blockers.append("Loading WGPU renderer construction must be desktop-only")
+        blockers.append("Loading must share the Game startup path across platforms and cfg-gate only the WGPU owner operations")
 
 terrain_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp")
 terrain_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")

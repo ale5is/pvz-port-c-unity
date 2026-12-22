@@ -51,6 +51,8 @@ if "game.renderer = Some(renderer);" in finish or "game.renderer = renderer;" no
     raise SystemExit("FAIL: Loading must install GLES2 only on Android and retain the optional WGPU renderer only on desktop")
 if '#[cfg(not(target_os = "android"))]\n            {\n                game.renderer = renderer;\n            }' not in finish:
     raise SystemExit("FAIL: desktop WGPU renderer ownership is not isolated from Android Game")
+if '#[cfg(not(target_os = "android"))]\n        {' in finish:
+    raise SystemExit("FAIL: shared Loading -> Game startup must compile on Android")
 if "game.native_backend = Some(Box::new(Gles2GameBackend::new(runtime, window.clone())))" not in finish:
     raise SystemExit("FAIL: Android Game does not receive the Loading-owned GLES2 Runtime")
 loading_owner = re.search(r"(?ms)(^struct Loading \{\n)(.*?)(^\})", game)

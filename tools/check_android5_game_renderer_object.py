@@ -522,6 +522,9 @@ if not (0 <= preflight < consume < start_game < runtime_take < native_handoff):
 elif wgpu_fallback < 0 or desktop_handoff < wgpu_fallback or android_handoff < 0:
     failed.append("Loading::finish must preserve desktop WGPU and isolate Android GLES2 ownership")
     print("FAIL: Loading::finish does not cfg-isolate the desktop WGPU and Android GLES2 owners")
+elif '#[cfg(not(target_os = "android"))]\n        {' in finish:
+    failed.append("Loading::finish shared startup remains hidden behind a desktop-only cfg block")
+    print("FAIL: Loading::finish shared startup remains hidden behind a desktop-only cfg block")
 else:
     print("PASS: Loading::finish initializes and transfers one EGL Runtime after start_game; desktop WGPU remains intact")
 

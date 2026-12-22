@@ -39,17 +39,18 @@ checks = {
         and "renderer.resume(generation, &window)" in patcher
         and patcher.find("renderer.resume(generation, &window)") < patcher.find("super::gles2_egl::Runtime::new(&window)"),
     "Loading preflights the existing Runtime before consuming state":
-        "Gles2GameBackend::initialize_runtime_world_assets(" in game
-        and game.find("Gles2GameBackend::initialize_runtime_world_assets(") < game.find("self.options.take()"),
+        "Gles2GameBackend::initialize_runtime_world_assets(" in finish
+        and finish.find("Gles2GameBackend::initialize_runtime_world_assets(") < finish.find("self.options.take()"),
     "Loading retains EGL ownership until start_game returns a Game":
         finish.find("start_game(") < finish.find("self.gles2.take()")
         and finish.count("self.gles2.take()") == 1,
     "Game receives the unique event-thread GLES2 backend":
-        game.count("game.native_backend = Some(Box::new(Gles2GameBackend::new(runtime, window.clone())))") == 1
-        and "game.renderer = None;" in game,
+        finish.count("game.native_backend = Some(Box::new(Gles2GameBackend::new(runtime, window.clone())))") == 1
+        and "game.renderer = None;" in finish,
     "Desktop WGPU construction and ownership remain isolated":
-        '#[cfg(not(target_os = "android"))]\n        let renderer = Some(build_wgpu_renderer!());' in game
-        and '#[cfg(not(target_os = "android"))]\n            {\n                game.renderer = renderer;\n            }' in game,
+        '#[cfg(not(target_os = "android"))]\n        let renderer = Some(build_wgpu_renderer!());' in finish
+        and '#[cfg(not(target_os = "android"))]\n            {\n                game.renderer = renderer;\n            }' in finish
+        and '#[cfg(not(target_os = "android"))]\n        {' not in finish,
 }
 
 failed = []

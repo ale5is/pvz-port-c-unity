@@ -88,6 +88,8 @@ if "game.renderer = None;" not in finish:
     blockers.append("Android Game must not receive a WGPU renderer alongside its GLES2 Runtime")
 if '#[cfg(not(target_os = "android"))]\n        let renderer = Some(build_wgpu_renderer!());' not in finish:
     blockers.append("Desktop WGPU renderer construction must remain cfg-isolated")
+if '#[cfg(not(target_os = "android"))]\n        {' in finish:
+    blockers.append("The shared Loading -> Game lifecycle must not remain inside the desktop-only WGPU block")
 if "GameRendererBackend + Send" in game:
     blockers.append("Game renderer object incorrectly requires Send and cannot own the EGL thread-affine Runtime")
 if "game::loading_renderer(" not in launcher_open or "renderer.set_loading_ui(" not in launcher_open:
