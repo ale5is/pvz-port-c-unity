@@ -12,6 +12,15 @@ game_path = Path(sys.argv[1]).resolve() / "crates/horizon-client/src/game.rs"
 if not game_path.is_file():
     raise SystemExit("Missing Game source: " + str(game_path))
 source = game_path.read_text(encoding="utf-8")
+game_modules = game_path.parent / "game"
+module_paths = {
+    "tweaks": game_modules / "tweaks.rs",
+    "mount_menu": game_modules / "mount_menu.rs",
+    "pad_menu": game_modules / "pad_menu.rs",
+    "recipe_book": game_modules / "recipe_book.rs",
+}
+if any(not path.is_file() for path in module_paths.values()):
+    raise SystemExit("Missing Game inventory/menu module source")
 if "fn game_backend_from<'a>(" not in source:
     raise SystemExit("Install renderer-game-native-slot.py before active inventory UI dispatch")
 
@@ -38,6 +47,66 @@ def migrate(start_marker: str, end_marker: str, label: str) -> None:
 migrate("    fn inventory_drag_move(&mut self) {", "    fn inventory_target(&self)", "inventory drag")
 migrate("    fn inventory_target(&self)", "    fn screen_button(", "inventory target")
 
+def migrate_module(
+    path: Path, start_marker: str, end_marker: str, old: str, new: str, label: str,
+) -> str:
+    module = path.read_text(encoding="utf-8")
+    start = module.find(start_marker)
+    end = module.find(end_marker, start + 1)
+    if start < 0 or end < 0:
+        raise SystemExit("Could not isolate Game " + label)
+    method = module[start:end]
+    old_count = method.count(old)
+    new_count = method.count(new)
+    if old_count == 1 and new_count == 0:
+        method = method.replace(old, new, 1)
+    elif old_count != 0 or new_count != 1:
+        raise SystemExit(
+            f"Game {label}: expected one concrete or active backend viewport read, "
+            f"found concrete={old_count}, active={new_count}"
+        )
+    else:
+        return module
+    return module[:start] + method + module[end:]
+
+migrated_modules = {
+    "tweaks": migrate_module(
+        module_paths["tweaks"],
+        "    pub(super) fn sort_press(&mut self) -> bool {",
+        "    pub(super) fn sort_key_press(",
+        "let Some(r) = self.renderer.as_ref() else {",
+        "let Some(r) = self.game_backend() else {",
+        "inventory sort-button hit testing",
+    ),
+    "mount_menu": migrate_module(
+        module_paths["mount_menu"],
+        "    pub(super) fn mount_click(&mut self, right: bool) -> bool {",
+        "    /// The inventory slot ids in menu order.",
+        "let Some(r) = self.renderer.as_ref() else {",
+        "let Some(r) = self.game_backend() else {",
+        "mount-menu slot hit testing",
+    ),
+    "pad_menu": migrate_module(
+        module_paths["pad_menu"],
+        "    pub(super) fn gui_scale(&self) -> Option<HudBatch> {",
+        "\n    }",
+        """        self.renderer
+            .as_ref()
+            .map(|r| HudBatch::new(super::GameRendererBackend::screen_size(r)))""",
+        """        self.game_backend()
+            .map(|r| HudBatch::new(super::GameRendererBackend::screen_size(r)))""",
+        "controller menu framebuffer sizing",
+    ),
+    "recipe_book": migrate_module(
+        module_paths["recipe_book"],
+        "    fn batch_for_size(&self) -> Option<HudBatch> {",
+        "\n    }",
+        "let r = self.renderer.as_ref()?;",
+        "let r = self.game_backend()?;",
+        "recipe-book framebuffer sizing",
+    ),
+}
+
 capture_start = source.find("    fn capture(&mut self, capture: bool) {")
 capture_end = source.find("    fn apply_cursor_icon(", capture_start)
 if capture_start < 0 or capture_end < 0:
@@ -61,6 +130,19 @@ capture_end = source.find("    fn apply_cursor_icon(", capture_start)
 if "self.renderer.as_ref().map_or_else(" in source[capture_start:capture_end]:
     raise SystemExit("Cursor capture still reads the concrete WGPU framebuffer size")
 
+method_markers = {
+    "tweaks": "    pub(super) fn sort_press(&mut self) -> bool {",
+    "mount_menu": "    pub(super) fn mount_click(&mut self, right: bool) -> bool {",
+    "pad_menu": "    pub(super) fn gui_scale(&self) -> Option<HudBatch> {",
+    "recipe_book": "    fn batch_for_size(&self) -> Option<HudBatch> {",
+}
+for name, path in module_paths.items():
+    module = migrated_modules[name]
+    start = module.find(method_markers[name])
+    end = module.find("\n    }", start + 1)
+    if start < 0 or end < 0 or "self.renderer" in module[start:end]:
+        raise SystemExit("Game " + name + " viewport method still reads the concrete WGPU owner")
+
 original = game_path.read_text(encoding="utf-8")
 if source != original:
     with tempfile.NamedTemporaryFile(
@@ -71,4 +153,16 @@ if source != original:
         temporary_path = Path(temporary.name)
     os.replace(temporary_path, game_path)
 
-print("Inventory drag and target hit-testing now use active backend framebuffer dimensions.")
+for name, path in module_paths.items():
+    original_module = path.read_text(encoding="utf-8")
+    if migrated_modules[name] == original_module:
+        continue
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", newline="", dir=path.parent,
+        prefix=path.name + ".", suffix=".tmp", delete=False,
+    ) as temporary:
+        temporary.write(migrated_modules[name])
+        temporary_path = Path(temporary.name)
+    os.replace(temporary_path, path)
+
+print("Inventory drag, sort/mount hit testing, controller menu and recipe-book sizing now use the active backend.")
