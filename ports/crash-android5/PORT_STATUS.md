@@ -59,7 +59,7 @@ The first full APK workflow reached the native toolchain build after the API22/A
 
 The patch `ports/crash-android5/patches/tinycc-armv7-atomic-size.patch` changes the function and alias declarations to `__SIZE_TYPE__`. The Android project patch stages it as `tuning/patches/0203-armv7-atomic-size.patch`, and pinned `fetch-framework.sh` applies it idempotently before building TinyCC. Corrected full workflow `50929798881` has passed patch staging, upstream fetch/patch application, ARMv7 renderer/fiber patch application, QEMU fiber smoke and OpenBIOS generation. The complete Android toolchain build is running; APK assembly and verification have not yet run.
 
-The corrected toolchain build passed, but the first Gradle APK attempt stopped at `:app:configureCMakeDebug[armeabi-v7a]`: the pinned Android app requests CMake `4.4.3`, while CI had installed only `3.22.1` for the standalone toolchain script. The workflow now installs both versions so Gradle uses its declared CMake while the build-tools script retains its pinned CMake. The APK attempt in run `50929798881` therefore did **not** produce an APK; the new workflow run will re-check the complete pipeline.
+The corrected toolchain build passed, but the first Gradle APK attempt stopped at `:app:configureCMakeDebug[armeabi-v7a]`: the pinned Android app requested CMake `4.4.3`, which is not published in the runner's Android SDK package index. The app's CMake project has a `3.20` minimum, so the API22/ARMv7 port patch now pins Gradle to the available `3.22.1` SDK CMake already used by the native build-tools script. The failed run `50929798881` did **not** produce an APK; the new workflow re-checks the full pipeline with this consistent version.
 
 ## Full APK pipeline status
 
