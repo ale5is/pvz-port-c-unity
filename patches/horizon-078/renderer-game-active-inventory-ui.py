@@ -163,6 +163,7 @@ method_markers = {
     "mount_menu": "    pub(super) fn mount_click(&mut self, right: bool) -> bool {",
     "pad_menu": "    pub(super) fn gui_scale(&self) -> Option<HudBatch> {",
     "recipe_book": "    fn batch_for_size(&self) -> Option<HudBatch> {",
+    "debug_options": "    fn cycle_debug_gui_scale(&mut self, back: bool) {",
     "native_panel": "    fn browser_batch(&self) -> Option<HudBatch> {",
 }
 for name, path in module_paths.items():
