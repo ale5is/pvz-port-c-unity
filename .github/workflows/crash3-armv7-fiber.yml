@@ -31,7 +31,7 @@ jobs:
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-crash3-armv7-fiber.patch"
           git -C build/psxrecomp-crash3 apply \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-crash3-armv7-fiber.patch"
-          echo 'Checking the Android ARMv7 backend in the pinned framework.'
+          echo 'Checking the Android ARMv7 backend and shared GLES2 runtime in the pinned framework.'
           grep -q 'defined(__ANDROID__) && defined(__arm__)' \
             build/psxrecomp-crash3/runtime/src/psx_fiber.c
           git -C build/psxrecomp-crash3 apply --check \
