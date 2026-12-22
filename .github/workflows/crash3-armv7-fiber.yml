@@ -10,6 +10,8 @@ on:
       - "ports/crash-android5/tests/test_psx_fiber_armv7.c"
       - "ports/crash-android5/patches/crash3-android5-gles2-game-config.patch"
       - "ports/crash-android5/patches/psxrecomp-crash3-android5-shared-gles2.patch"
+      - "ports/crash-android5/scripts/apply_psxrecomp_android5.py"
+      - "ports/crash-android5/scripts/apply_crash3_android5_config.py"
   workflow_dispatch:
 
 jobs:
@@ -34,9 +36,10 @@ jobs:
           echo 'Checking the Android ARMv7 backend and shared GLES2 runtime in the pinned framework.'
           grep -q 'defined(__ANDROID__) && defined(__arm__)' \
             build/psxrecomp-crash3/runtime/src/psx_fiber.c
-          git -C build/psxrecomp-crash3 apply --check --ignore-whitespace \
+          python3 "$GITHUB_WORKSPACE/ports/crash-android5/scripts/apply_psxrecomp_android5.py" build/psxrecomp-crash3
+          git -C build/psxrecomp-crash3 apply --check \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-crash3-android5-shared-gles2.patch"
-          git -C build/psxrecomp-crash3 apply --ignore-whitespace \
+          git -C build/psxrecomp-crash3 apply \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-crash3-android5-shared-gles2.patch"
           grep -q 'set_target_properties(${target} PROPERTIES OUTPUT_NAME main)' \
             build/psxrecomp-crash3/runtime/runtime.cmake
@@ -85,10 +88,7 @@ jobs:
 
       - name: Apply and verify Android 5.1 game configuration
         run: |
-          git -C build/crash3-game apply --check \
-            "$GITHUB_WORKSPACE/ports/crash-android5/patches/crash3-android5-gles2-game-config.patch"
-          git -C build/crash3-game apply \
-            "$GITHUB_WORKSPACE/ports/crash-android5/patches/crash3-android5-gles2-game-config.patch"
+          python3 "$GITHUB_WORKSPACE/ports/crash-android5/scripts/apply_crash3_android5_config.py" build/crash3-game
           grep -q 'set(PSX_ENABLE_VULKAN OFF CACHE BOOL "No Vulkan on GLES2 target" FORCE)' build/crash3-game/CMakeLists.txt
           grep -q 'set(PSX_RECOMP_UI OFF CACHE BOOL "Android uses native activity UI" FORCE)' build/crash3-game/CMakeLists.txt
           grep -q 'renderer = "software"' build/crash3-game/game.toml
