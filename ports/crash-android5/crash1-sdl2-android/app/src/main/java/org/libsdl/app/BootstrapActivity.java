@@ -41,7 +41,7 @@ public final class BootstrapActivity extends Activity {
     private static final String CUE_NAME = "Crash Bandicoot (USA).cue";
     private static final String BOOT_EXE_NAME = BIN_NAME + ".boot.exe";
     private static final String TOOL_VERSION = "ps1recomp-49c4a516-armv7-api22-v1";
-    private static final String CLANG_VERSION = "llvmorg-20.1.8-armv7-api22-v2";
+    private static final String CLANG_VERSION = "llvmorg-20.1.8-armv7-api22-elf-only-v3";
     private static final String MODULE_BUILD_VERSION = "pavo-module-v2-cxx20-o0-fmt-header-only-bsymbolic-functions-v2";
     private static final Pattern CUE_FILE = Pattern.compile(
         "(?im)^\\s*FILE\\s+(?:\\\"([^\\\"]+)\\\"|([^\\s]+))\\s+(?:BINARY|MOTOROLA|WAVE)\\b"

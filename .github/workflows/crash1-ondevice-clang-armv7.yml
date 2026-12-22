@@ -21,7 +21,7 @@ jobs:
           path: |
             out/crash1-clang-armv7-api22.zip
             out/crash1-clang-armv7-api22.zip.sha256
-          key: crash1-clang-armv7-api22-llvm20.1.8-v2
+          key: crash1-clang-armv7-api22-llvm20.1.8-elf-only-v3
 
       - name: Checkout pinned LLVM/Clang/LLD source
         if: steps.clang-cache.outputs.cache-hit != 'true'
@@ -39,6 +39,13 @@ jobs:
             cmake
             third-party
           sparse-checkout-cone-mode: true
+
+      - name: Restrict LLD to the ELF backend required by Android
+        if: steps.clang-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 ports/crash-android5/scripts/patch_lld_android_elf_only.py build/llvm-project
+          grep -q 'LLD_ANDROID_ELF_ONLY' build/llvm-project/lld/CMakeLists.txt
+          grep -q 'if(NOT LLD_ANDROID_ELF_ONLY)' build/llvm-project/lld/CMakeLists.txt
 
       - uses: android-actions/setup-android@v4
 
@@ -75,6 +82,8 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/out/clang-armv7-api22" \
             -DLLVM_ENABLE_PROJECTS='clang;lld' \
+            -DLLD_ANDROID_ELF_ONLY=ON \
+            -DLLVM_TOOL_LLVM_DRIVER_BUILD=OFF \
             -DLLVM_TARGETS_TO_BUILD=ARM \
             -DLLVM_HOST_TRIPLE=armv7a-linux-androideabi22 \
             -DLLVM_DEFAULT_TARGET_TRIPLE=armv7a-linux-androideabi22 \
@@ -109,10 +118,23 @@ jobs:
             -DLLVM_BUILD_TOOLS=ON \
             -DLLVM_BUILD_UTILS=OFF
 
+      - name: Verify LLD build graph excludes non-ELF backends
+        if: steps.clang-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          ninja -C build/clang-android-armv7 -t targets all > out/clang-android-armv7-targets.txt
+          grep -q 'lldELF' out/clang-android-armv7-targets.txt
+          if grep -Eq 'lld(MachO|COFF|MinGW|Wasm)' out/clang-android-armv7-targets.txt; then
+            echo 'Non-ELF LLD backend unexpectedly entered the Android build graph.' >&2
+            exit 1
+          fi
+
       - name: Build self-hosted Android Clang and LLD
         if: steps.clang-cache.outputs.cache-hit != 'true'
         run: |
           cmake --build build/clang-android-armv7 --parallel 2 --target clang lld
+          test -x build/clang-android-armv7/bin/ld.lld
 
       - name: Assemble minimal Android ARMv7 C++ toolchain and API 22 sysroot
         if: steps.clang-cache.outputs.cache-hit != 'true'
@@ -181,7 +203,7 @@ jobs:
           Android ABI: armeabi-v7a
           Minimum Android API: 22
           Default target: armv7a-linux-androideabi22
-          Linker: LLD
+          Linker: LLD (ELF-only Android build)
           C++ runtime: libc++
           Relocatable entry points: bin/clang-api22 and bin/clang++-api22
           Resource directory: lib/clang/20
@@ -282,7 +304,7 @@ jobs:
           path: |
             out/crash1-clang-armv7-api22.zip
             out/crash1-clang-armv7-api22.zip.sha256
-          key: crash1-clang-armv7-api22-llvm20.1.8-v2
+          key: crash1-clang-armv7-api22-llvm20.1.8-elf-only-v3
       - name: Upload self-hosted Android ARMv7 C++ compiler toolchain
         uses: actions/upload-artifact@v4
         with:

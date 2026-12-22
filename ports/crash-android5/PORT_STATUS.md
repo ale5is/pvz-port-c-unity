@@ -62,15 +62,16 @@ The Crash 3 framework is PolyForm Noncommercial 1.0.0. The project is not an MIT
 Pinned upstream: [PS1Recomp/ps1-recomp](https://github.com/PS1Recomp/ps1-recomp), commit `49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1`, GPLv3. The private USA BIN was previously audited as SCUS-94900; its generated translation unit is approximately 4.0 MB / 788 functions. No disc, extracted executable, generated C++, config, BIOS, or private build output is committed or uploaded to public GitHub.
 
 **Validated in CI:**
-- Runtime/module audit [#51036074969](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51036074969) passed: Android 5.1/API22 ARMv7 GLES2 runtime build, ARMv7 analyzer/recompiler ELF and dependency checks, versioned module ABI, real wrapper linked against a synthetic ABI fixture, and a `fmt::print` header-only module link fixture.
+- Runtime/module audit [#51041426365](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51041426365) passed: Android 5.1/API22 ARMv7 GLES2 runtime build, ARMv7 analyzer/recompiler ELF and dependency checks, versioned module ABI, real wrapper linked against a synthetic ABI fixture, and a `fmt::print` header-only module link fixture.
 - The same run passed the generated config path rewrite test. `Crash1Activity` passes `--config` with the absolute app-private `game.toml` path; the Android runtime changes CWD to that file's parent so relative disc and module paths resolve there.
 - The public bootstrap source imports one BIN, its matching CUE and all referenced tracks through SAF; the analyzer extracts the boot EXE from the BIN, validates SCUS-94900, `ps1Recomp` emits the generated C++, and the app compiles a separate `libcrash1game.so` with the packaged ARMv7 compiler. The APK is designed to exclude BIN/CUE, boot EXE and generated game C++.
 
 **Builds in progress:**
-- Bootstrap run [#51039913790](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51039913790) is building the latest install-first APK from commit `4812a53b8f6d950f4748c68c8459ab3bbe7447b7`; it includes the self-hosted Clang/LLD/API22 sysroot and emulator C++ compile/link/run gate.
-- Runtime/module audit [#51039913741](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51039913741) is validating the same commit.
-- The previous runtime/module audit [#51038588466](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51038588466) passed with `-Bsymbolic-functions`, preserving cross-DSO exception RTTI.
-- No verified APK from the latest run is available yet. Earlier PC-built/runtime-only APKs are not the install-first on-device compiler product.
+- The first full Clang/LLD attempt was not just slow: run [#51027594917](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51027594917) reached 2,815/2,874 Ninja tasks in about 71 minutes, then failed in `lld/MachO/Arch/ARM64.cpp` because Ubuntu lacks Apple's `mach-o/compact_unwind_encoding.h`.
+- The current correction adds `patch_lld_android_elf_only.py`, which restricts LLD to its ELF backend and `ld.lld` driver, avoiding Mach-O, COFF, MinGW and WebAssembly backends. The cache and app compiler marker are bumped to `elf-only-v3`; CI also checks that non-ELF LLD targets are absent from Ninja's graph.
+- Bootstrap run [#51042635929](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51042635929) was still configuring the previous broad LLD build. New run IDs for the ELF-only correction will be recorded after the next push; no verified install-first APK exists yet.
+- Runtime/module audit [#51041426365](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51041426365) passed with `-Bsymbolic-functions`, preserving cross-DSO exception RTTI.
+- Earlier PC-built/runtime-only APKs are not the install-first on-device compiler product.
 
 **Not yet verified:** execution of analyzer/recompiler and Clang from app-private storage on the actual phone; compiler peak RSS/time/free-space on the 1-GiB device; generated module load through the versioned ABI; game boot, gameplay, audio, controls, save/load, frame pacing, thermals or Mali-450 rendering. CI success is not a physical-device result.
 

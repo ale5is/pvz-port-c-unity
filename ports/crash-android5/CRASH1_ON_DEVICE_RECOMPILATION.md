@@ -6,11 +6,24 @@ product and must not be presented as such.
 
 ## Latest validation snapshot (2026-12-22)
 
-- Runtime/module audit [#51038588466](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51038588466) passed after replacing global -Bsymbolic with -Bsymbolic-functions. The audit compiles the ARMv7/API22 GLES2 runtime, validates analyzer/recompiler ELF dependencies, links the real module wrapper against a synthetic ABI fixture, checks header-only fmt linkage, and verifies config-path rewriting.
+- Runtime/module audit [#51041426365](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51041426365) passed after replacing global -Bsymbolic with -Bsymbolic-functions. The audit compiles the ARMv7/API22 GLES2 runtime, validates analyzer/recompiler ELF dependencies, links the real module wrapper against a synthetic ABI fixture, checks header-only fmt linkage, and verifies config-path rewriting.
 - The cross-DSO RTTI correction is included in commit 655ba8612699c96c58e750b5a9d002cdd2ded0fd. A separate read-only ABI audit confirmed ps1::CpuException uses header-defined RTTI and that binding all symbols locally could break typed catches across libmain.so and libcrash1game.so.
-- Latest bootstrap run [#51039913790](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51039913790) is building the install-first APK from commit 4812a53b8f6d950f4748c68c8459ab3bbe7447b7. Its dependency jobs build ARMv7 analyzer/recompiler tools and the self-hosted Clang/LLD/sysroot; the compiler job includes an Android 5.1 ARMv7 emulator C++ compile/link/run smoke test.
-- Latest runtime audit [#51039913741](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51039913741) is also running against that commit.
+- The broad LLD compiler job [#51042635929](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51042635929) is still configuring the previous all-backends build and is not the validation run for the ELF-only fix.
+- The next bootstrap run will build from the new ELF-only LLD source patch, use a fresh elf-only-v3 cache key, verify the reduced Ninja target graph, and run the Android 5.1 ARMv7 C++ smoke test.
 - No verified APK from the latest build is available yet. No physical-device installation, full on-device game compile, module load, or game boot has been verified.
+
+## LLVM/LLD cross-build correction (2026-12-22)
+
+The first full Android Clang/LLD build was not merely slow: an observed CI run
+expanded the LLD target graph to 2,874 tasks, reached 2,815 tasks in about 71
+minutes, then failed in the Mach-O backend because Ubuntu lacked Apple's
+mach-o/compact_unwind_encoding.h. Android only needs the ELF linker backend.
+The new pinned-source patch script guards COFF/Mach-O/MinGW/wasm backends,
+links the LLD driver only with lldCommon + lldELF, and restricts its driver
+dispatch and symlink to ELF/ld.lld. The compiler cache key and app compiler
+marker were bumped to elf-only-v3. The reduced graph and Android emulator
+compiler smoke test still need to pass CI; do not treat the change as validated
+until the new run completes.
 
 ## Required user flow
 
