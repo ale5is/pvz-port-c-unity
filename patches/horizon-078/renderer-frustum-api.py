@@ -168,6 +168,43 @@ if old_construct in g:
 elif "Frustum::new(" not in g:
     raise SystemExit("Could not migrate camera_frustum constructor")
 
+# Game stores a concrete WGPU Renderer on desktop, but a native
+# GameRendererBackend on Android. The inherent WGPU method would otherwise
+# shadow the backend-neutral trait method and keep accepting glam::Mat4.
+old_wgpu_camera_frustum = """    pub fn camera_frustum(
+        &self,
+        fov_degrees: f32,
+        yaw: f32,
+        pitch: f32,
+        bob: Mat4,
+        depth_far: f32,
+    ) -> Frustum {
+        let views = ViewSet::single(self.screen_view(fov_degrees, yaw, pitch, depth_far));
+        Frustum::new(
+            frustum(views.cull().view_proj(bob)).map(|plane| plane.to_array()),
+        )
+    }
+"""
+new_wgpu_camera_frustum = """    pub fn camera_frustum(
+        &self,
+        fov_degrees: f32,
+        yaw: f32,
+        pitch: f32,
+        bob: [[f32; 4]; 4],
+        depth_far: f32,
+    ) -> Frustum {
+        let views = ViewSet::single(self.screen_view(fov_degrees, yaw, pitch, depth_far));
+        Frustum::new(
+            frustum(views.cull().view_proj(glam::Mat4::from_cols_array_2d(&bob)))
+                .map(|plane| plane.to_array()),
+        )
+    }
+"""
+if old_wgpu_camera_frustum in g:
+    g = g.replace(old_wgpu_camera_frustum, new_wgpu_camera_frustum, 1)
+elif new_wgpu_camera_frustum not in g:
+    raise SystemExit("Could not migrate the inherent WGPU camera_frustum matrix boundary")
+
 # GameRendererBackend is the live Game abstraction. Keep frustum generation
 # there so both WGPU and GLES2 use the same CPU culling contract; do not add a
 # WGPU-only method to RenderBackend (the native backend does not own that type).

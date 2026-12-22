@@ -35,6 +35,8 @@ required = (
     ("types", "pub fn contains(&self, min: [f32; 3], max: [f32; 3]) -> bool", "neutral AABB containment"),
     ("types", "frustum_intersection_and_containment_preserve_clip_plane_signs", "plane-sign regression test"),
     ("gfx", "pub use horizon_render_types::Frustum;", "renderer compatibility re-export"),
+    ("gfx", "bob: [[f32; 4]; 4]", "WGPU concrete renderer fixed-size matrix boundary"),
+    ("gfx", "glam::Mat4::from_cols_array_2d(&bob)", "WGPU matrix conversion stays inside renderer"),
     ("game_manifest", 'horizon-render-types = { path = "../horizon-render-types" }', "Game direct neutral-type dependency"),
     ("android_manifest", 'horizon-render-types = { path = "../horizon-render-types" }', "Android direct neutral-type dependency"),
     ("game", "bob: [[f32; 4]; 4]", "Game backend fixed-size matrix boundary"),
