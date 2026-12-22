@@ -12,6 +12,7 @@ on:
       - "ports/crash-android5/patches/psxrecomp-crash3-android5-shared-gles2.patch"
       - "ports/crash-android5/scripts/apply_psxrecomp_android5.py"
       - "ports/crash-android5/scripts/apply_crash3_android5_config.py"
+      - "ports/crash-android5/tests/test_apply_psxrecomp_android5.py"
   workflow_dispatch:
 
 jobs:
@@ -36,13 +37,10 @@ jobs:
           echo 'Checking the Android ARMv7 backend and shared GLES2 runtime in the pinned framework.'
           grep -q 'defined(__ANDROID__) && defined(__arm__)' \
             build/psxrecomp-crash3/runtime/src/psx_fiber.c
-          python3 "$GITHUB_WORKSPACE/ports/crash-android5/scripts/apply_psxrecomp_android5.py" build/psxrecomp-crash3
           git -C build/psxrecomp-crash3 apply --check \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-crash3-android5-shared-gles2.patch"
           git -C build/psxrecomp-crash3 apply \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-crash3-android5-shared-gles2.patch"
-          grep -q 'set_target_properties(${target} PROPERTIES OUTPUT_NAME main)' \
-            build/psxrecomp-crash3/runtime/runtime.cmake
           grep -q 'psx_android_gl_get_tex_image' \
             build/psxrecomp-crash3/runtime/src/gpu_gl_renderer.c
           grep -q 'SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2")' \
@@ -92,6 +90,9 @@ jobs:
           ref: e6984dd0e73bdf21f36095b525c91739d2ce90f2
           path: build/crash3-game
 
+      - name: Test Android framework integration patcher
+        run: python3 ports/crash-android5/tests/test_apply_psxrecomp_android5.py
+
       - name: Apply and verify Android 5.1 game configuration
         run: |
           python3 "$GITHUB_WORKSPACE/ports/crash-android5/scripts/apply_crash3_android5_config.py" build/crash3-game
@@ -102,6 +103,10 @@ jobs:
 
       - name: Configure Crash 3 Android 5.1 runtime (API 22 / ARMv7)
         run: |
+          python3 "$GITHUB_WORKSPACE/ports/crash-android5/scripts/apply_psxrecomp_android5.py" \
+            build/psxrecomp-crash3 build/crash3-game
+          grep -q 'set_target_properties(psx-runtime PROPERTIES OUTPUT_NAME main)' \
+            build/crash3-game/CMakeLists.txt
           cmake -S build/crash3-game -B build/crash3-android \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=armeabi-v7a \
@@ -120,6 +125,7 @@ jobs:
           cmake --build build/crash3-android --target psx-runtime --parallel 2
           LIBMAIN="$(find build/crash3-android -type f -name libmain.so -print -quit)"
           test -n "$LIBMAIN"
+          echo "Verified Android runtime output: $LIBMAIN"
           "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
             -h "$LIBMAIN" | tee build/crash3-libmain-elf.txt
           grep -q 'Class:.*ELF32' build/crash3-libmain-elf.txt

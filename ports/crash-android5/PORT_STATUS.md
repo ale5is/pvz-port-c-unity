@@ -45,9 +45,11 @@ Game project: [alexbeavs-ps1-ports/crash-bandicoot-3-warped-recomp](https://gith
 - Added `psxrecomp-crash3-armv7-fiber.patch`: a dedicated ARMv7 AAPCS/VFP context switch that saves r4-r11, SP/LR, d8-d15 and FPSCR.
 - Added `.github/workflows/crash3-armv7-fiber.yml`: applies the patch, runs the existing context-switch/VFP/FPSCR smoke under QEMU, and compiles the backend with NDK API22 Clang.
 
-QEMU fiber smoke, NDK API22 fiber object compilation, and Android CMake configure passed. The shared-runtime build previously reached 98% and exposed an Android 5.1 bionic incompatibility: C11 `timespec_get()` is unavailable. The Android-only integration script now substitutes `clock_gettime(CLOCK_MONOTONIC)`, available from API 21, while preserving the Windows QueryPerformanceCounter path and desktop behavior.
+QEMU fiber smoke, NDK API22 fiber object compilation, and Android CMake configure passed. The shared-runtime build reached 100% and linked the library, but CI failed at its post-build lookup: the framework's `psxrecomp_add_runtime_target()` assigns `OUTPUT_NAME` from the game's `EXE_NAME` after the earlier Android target setup. The emitted file was therefore `libCrash_Bandicoot_3__Warped_Recompiled.so`, not the required SDL Android name `libmain.so`.
 
-The full runtime rebuilds [#50939887829](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939887829) and [#50939875177](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939875177) both passed the QEMU, NDK API22 fiber, game configuration, and Android CMake configure steps, but were still in `Build Android shared runtime host` at the last poll (2026-12-22 00:59 UTC). Neither has yet supplied a successful ELF32/ARM/DYN result. Do not claim the library build passed until that final check completes.
+The API21 clock correction is also applied: the Android-only integration script substitutes `clock_gettime(CLOCK_MONOTONIC)`, available from API 21, while preserving the Windows QueryPerformanceCounter path and desktop behavior. The failure was not a compiler/linker error; it was a real packaging-contract failure after linking. A focused regression test now checks that `OUTPUT_NAME=main` is set **after** `psxrecomp_add_game_runtime()` returns, so the framework helper cannot overwrite it. The workflow applies the correction to the pinned game CMake file and requires the resulting `libmain.so` to be ELF32/ARM/DYN.
+
+Failed runs that exposed this issue: [#50939887829](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939887829) and [#50939875177](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939875177). The corrected workflow has not yet run; do not claim a verified Crash 3 shared library until it passes.
 
 The Crash 3 framework is PolyForm Noncommercial 1.0.0. The project is not an MIT-only runtime; preserve and review both project and framework notices.
 
@@ -57,8 +59,8 @@ Preferred candidate: [PS1Recomp/ps1-recomp](https://github.com/PS1Recomp/ps1-rec
 
 ## Next engineering gates
 
-1. Finish the Crash 3 ARMv7 fiber QEMU + NDK workflow and correct any ABI/assembly issues it exposes.
-2. Complete the Android shared-runtime ELF check, then package it with the SDL3 Android Java Activity/JNI shell, minSdk 22, GLES2 manifest feature, and ARMv7-only ABI. Packaging requirements are documented in `CRASH3_ANDROID_RUNTIME_AUDIT.md`.
+1. Re-run the Crash 3 ARMv7 workflow with the post-helper `libmain.so` output-name correction; require the shared-runtime ELF32/ARM/DYN checks to pass.
+2. Package the verified runtime with the SDL3 Android Java Activity/JNI shell, minSdk 22, GLES2 manifest feature, and ARMv7-only ABI. Packaging requirements are documented in `CRASH3_ANDROID_RUNTIME_AUDIT.md`.
 3. Build a stub-backed Crash 3 runtime for API22/ARMv7 before introducing game-specific generated code.
 4. Adapt disc/BIOS import and generation for `SCUS-94244` + the user's SCPH-1001 BIOS; never bundle either input.
 5. Avoid on-device recompilation until measured on 1 GiB hardware. Prefer host-side generation/cross-compilation with private local inputs.

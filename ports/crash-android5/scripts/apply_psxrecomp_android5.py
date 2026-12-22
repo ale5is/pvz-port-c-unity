@@ -3,10 +3,13 @@
 from pathlib import Path
 import sys
 
-if len(sys.argv) != 2:
-    raise SystemExit("usage: apply_psxrecomp_android5.py PATH_TO_PSXRECOMP")
+if len(sys.argv) != 3:
+    raise SystemExit(
+        "usage: apply_psxrecomp_android5.py PATH_TO_PSXRECOMP PATH_TO_CRASH3_GAME"
+    )
 
 root = Path(sys.argv[1])
+game_root = Path(sys.argv[2])
 cmake = root / "runtime" / "runtime.cmake"
 source = cmake.read_text(encoding="utf-8")
 
@@ -23,7 +26,6 @@ new_target = """    if(ANDROID)
             ${generated_sources}
             ${PSXRT_EXTRAS_SOURCES}
         )
-        set_target_properties(${target} PROPERTIES OUTPUT_NAME main)
     else()
         add_executable(${target}
             ${PSXRECOMP_RUNTIME_SOURCES}
@@ -94,7 +96,37 @@ if main_source.count(old_netplay) != 1:
 
 main_source = main_source.replace(old_present, new_present, 1)
 main_source = main_source.replace(old_netplay, new_netplay, 1)
+
+# psxrecomp_add_runtime_target() assigns OUTPUT_NAME from EXE_NAME near the
+# end of the framework helper, after the target block above. Setting OUTPUT_NAME
+# beside add_library() is therefore overwritten by the game's EXE_NAME. SDL's
+# Android activity loads libmain.so, so apply the product override after the
+# game helper has returned; this is Android-only and leaves desktop names intact.
+game_cmake = game_root / "CMakeLists.txt"
+game_source = game_cmake.read_text(encoding="utf-8")
+game_anchor = ")\n\n# Stage runtime configs next to the exe for direct build/ launches."
+android_output_override = """if(ANDROID)
+    set_target_properties(psx-runtime PROPERTIES OUTPUT_NAME main)
+endif()"""
+if game_source.count(android_output_override) == 0:
+    if game_source.count(game_anchor) != 1:
+        raise SystemExit(
+            "expected one post-runtime-helper config staging anchor in game CMakeLists.txt"
+        )
+    game_source = game_source.replace(
+        game_anchor,
+        ")\n\n" + android_output_override + "\n\n# Stage runtime configs next to the exe for direct build/ launches.",
+        1,
+    )
+elif game_source.count(android_output_override) != 1:
+    raise SystemExit("expected at most one Android libmain.so output-name override")
+
 cmake.write_text(source, encoding="utf-8")
 main_cpp.write_text(main_source, encoding="utf-8")
 dma_cpp.write_text(dma_source, encoding="utf-8")
-print("Applied Android shared libmain.so target, NDK system links, explicit SDL GLES2 presentation, and API-21-compatible monotonic DMA timing.")
+game_cmake.write_text(game_source, encoding="utf-8")
+print(
+    "Applied Android shared runtime, NDK system links, explicit SDL GLES2 "
+    "presentation, API-21-compatible monotonic DMA timing, and post-helper "
+    "libmain.so output naming."
+)

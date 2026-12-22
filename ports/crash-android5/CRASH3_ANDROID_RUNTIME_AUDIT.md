@@ -16,7 +16,7 @@ Updated 2026-12-22. All integration changes are isolated to `port/crash-trilogy-
 - NDK `armv7a-linux-androideabi22-clang` compile: PASS; object is ELF32 ARM.
 - Android game configuration script: PASS.
 - Android CMake configure with API22 / armeabi-v7a: PASS.
-- Full `libmain.so` build: running in GitHub Actions; do not call it successful until the job reports success and the ELF checks pass.
+- Full runtime source compiled and linked, but the first post-build artifact lookup failed because the framework helper overwrote the early `OUTPUT_NAME=main` setting with the game's `EXE_NAME`. The correction now sets `OUTPUT_NAME=main` after `psxrecomp_add_game_runtime()` returns; a focused regression test pins that ordering.
 
 Relevant CI run: https://github.com/ale5is/pvz-port-c-unity/actions/runs/50937251226
 
@@ -58,4 +58,4 @@ The pinned SDL 3.4.10 Android integration uses the Java Activity/JNI shim; a nat
 
 SDL documents API 21 as its Android minimum, so API 22 is within the stated SDL3 platform floor. Its documented Android flow requires the Java SDLActivity shim and a shared library named main; this aligns with the native target currently being built. The SDL3 AAR route is an alternative (Prefab + find_package(SDL3 CONFIG)), but should only be selected if the exact SDL 3.4.10 AAR is pinned and its Java/native versions are kept identical. References: https://wiki.libsdl.org/SDL3/README-android and https://github.com/libsdl-org/SDL/blob/main/docs/README-android.md.
 
-**Current status:** packaging is a researched next stage, not yet present in the branch. The current CI only builds/checks the native shared runtime host. The two API21-clock-fix runs (#50939887829 and #50939875177) are both still compiling that host; neither has produced a verified ELF result yet.
+**Current status:** packaging is a researched next stage, not yet present in the branch. The current CI only builds/checks the native shared runtime host. Runs [#50939887829](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939887829) and [#50939875177](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939875177) compiled and linked the runtime but failed the output-name lookup. The corrected patcher now applies the Android output-name override after the game helper and has a local regression test; a new CI run is required to verify ELF32/ARM/DYN.
