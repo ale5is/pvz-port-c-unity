@@ -355,10 +355,16 @@ jobs:
           tag.id=google_apis
           vm.heapSize=256
           EOF
-          "$CRASH1_LEGACY_EMULATOR" -avd crash1-api22-armv7 \
+          IMAGE_DIR="$ANDROID_HOME/system-images/android-22/google_apis/armeabi-v7a"
+          test -s "$IMAGE_DIR/kernel-qemu"
+          cp "$IMAGE_DIR/kernel-qemu" "$RUNNER_TEMP/kernel-qemu-armv7"
+          file "$RUNNER_TEMP/kernel-qemu-armv7"
+          # AOSP's QEMU1 ARMv7 path is enabled by a kernel image whose name
+          # ends in -armv7; this is safer than passing -cpu to a generic kernel.
+          "$CRASH1_LEGACY_EMULATOR" -kernel "$RUNNER_TEMP/kernel-qemu-armv7" \
+            -avd crash1-api22-armv7 \
             -no-window -no-audio -no-boot-anim -no-snapshot-load \
             -no-snapshot-save -gpu swiftshader_indirect \
-            -qemu -cpu cortex-a8 \
             > "$RUNNER_TEMP/crash1-api22-emulator.log" 2>&1 &
           EMU_PID=$!
           echo "$EMU_PID" > "$RUNNER_TEMP/crash1-api22-emulator.pid"
