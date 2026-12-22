@@ -286,8 +286,13 @@ jobs:
 
       - name: Install API 22 ARMv7 image and NDK tools
         run: |
-          sdkmanager 'platforms;android-34' 'ndk;28.2.13676358' 'platform-tools' \
+          sdkmanager 'platforms;android-34' 'build-tools;34.0.0' 'ndk;28.2.13676358' 'platform-tools' \
             'system-images;android-22;google_apis;armeabi-v7a'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
       - name: Install legacy Intel macOS Android Emulator 30.0.26
         run: |
@@ -387,47 +392,81 @@ jobs:
       - name: Run the packaged ARMv7 compiler and C++ link test on Android 5.1
         run: |
           set -euo pipefail
-          # The NDK sysroot contains distinct headers whose names differ only
-          # by case (for example ip6t_HL.h and ip6t_hl.h). The macOS runner
-          # filesystem is case-insensitive, so never extract this archive on
-          # the host. Android 5.1 also has no unzip binary. Convert ZIP entries
-          # to a TAR stream without materializing their paths on macOS, then
-          # extract the TAR on Android's case-sensitive filesystem.
+          # Do not extract the compiler archive on macOS: the NDK sysroot
+          # contains distinct headers differing only by case. Android 5.1
+          # has neither unzip nor tar, so run a small DEX helper that uses the
+          # same java.util.zip.ZipFile API as the app's BootstrapActivity.
           REMOTE=/data/local/tmp/crash1-clang-armv7-api22
           adb -s emulator-5554 shell "rm -rf '$REMOTE' && mkdir -p '$REMOTE'"
-          python3 - out/compiler/crash1-clang-armv7-api22.zip "$RUNNER_TEMP/crash1-clang-armv7-api22.tar" <<'PY'
-          import pathlib
-          import sys
-          import tarfile
-          import time
-          import zipfile
+          cat > "$RUNNER_TEMP/ZipSmoke.java" <<'JAVA'
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.util.Enumeration;
+          import java.util.zip.ZipEntry;
+          import java.util.zip.ZipFile;
 
-          source = pathlib.Path(sys.argv[1])
-          destination = pathlib.Path(sys.argv[2])
-          with zipfile.ZipFile(source) as archive, tarfile.open(destination, "w", format=tarfile.USTAR_FORMAT) as output:
-              for entry in archive.infolist():
-                  name = entry.filename.rstrip("/")
-                  parts = pathlib.PurePosixPath(name).parts
-                  if not name or name.startswith("/") or ".." in parts:
-                      raise SystemExit(f"Unsafe compiler archive path: {entry.filename!r}")
-                  if len(name.encode("utf-8")) > 100:
-                      raise SystemExit(f"Compiler archive path exceeds the Android 5.1 ustar limit: {name!r}")
-                  mode = (entry.external_attr >> 16) & 0o777
-                  info = tarfile.TarInfo(name + ("/" if entry.is_dir() else ""))
-                  info.mode = mode or (0o755 if entry.is_dir() else 0o644)
-                  info.mtime = int(time.mktime((*entry.date_time, 0, 0, -1)))
-                  if entry.is_dir():
-                      info.type = tarfile.DIRTYPE
-                      output.addfile(info)
-                  else:
-                      info.size = entry.file_size
-                      with archive.open(entry, "r") as stream:
-                          output.addfile(info, stream)
-          PY
-          adb -s emulator-5554 push "$RUNNER_TEMP/crash1-clang-armv7-api22.tar" "$REMOTE/toolchain.tar"
-          adb -s emulator-5554 shell "set -e; command -v tar; mkdir -p '$REMOTE/toolchain'; cd '$REMOTE/toolchain'; echo 'USTAR first entries:'; tar -tf '../toolchain.tar' | head -n 12 || true; echo 'Extracting USTAR with verbose diagnostics'; if ! tar -xvf '../toolchain.tar' > '../toolchain-extract.log' 2>&1; then tail -n 80 '../toolchain-extract.log'; exit 1; fi; echo 'Extracted paths:'; head -n 24 '../toolchain-extract.log'; echo 'bin directory:'; ls -la bin; echo 'sysroot compiler headers:'; ls -la sysroot/usr/include/c++/v1/vector; test -s bin/clang; test -s sysroot/usr/include/c++/v1/vector; rm '../toolchain.tar'"
-          adb -s emulator-5554 shell "ls -l '$REMOTE/toolchain/bin/clang' '$REMOTE/toolchain/bin/clang++' '$REMOTE/toolchain/bin/ld.lld' '$REMOTE/toolchain/bin/clang-api22' '$REMOTE/toolchain/bin/clang++-api22'"
-          adb -s emulator-5554 shell "chmod 0755 '$REMOTE/toolchain/bin/clang' '$REMOTE/toolchain/bin/clang++' '$REMOTE/toolchain/bin/ld.lld' '$REMOTE/toolchain/bin/clang-api22' '$REMOTE/toolchain/bin/clang++-api22'"
+          public final class ZipSmoke {
+            public static void main(String[] args) throws Exception {
+              if (args.length != 2) throw new IllegalArgumentException("zip and destination required");
+              File root = new File(args[1]).getCanonicalFile();
+              if (!root.mkdirs() && !root.isDirectory()) throw new IllegalStateException("cannot create destination");
+              String rootPrefix = root.getPath() + File.separator;
+              int extracted = 0;
+              ZipFile zip = new ZipFile(args[0]);
+              try {
+                Enumeration<? extends ZipEntry> entries = zip.entries();
+                byte[] buffer = new byte[65536];
+                while (entries.hasMoreElements()) {
+                  ZipEntry entry = entries.nextElement();
+                  String name = entry.getName();
+                  if (name.length() == 0 || name.startsWith("/") || name.indexOf('\\') >= 0)
+                    throw new SecurityException("unsafe ZIP entry: " + name);
+                  String[] parts = name.split("/");
+                  for (String part : parts) if (part.equals("..") || part.equals("."))
+                    throw new SecurityException("unsafe ZIP path component: " + name);
+                  File target = new File(root, name).getCanonicalFile();
+                  if (!target.getPath().startsWith(rootPrefix)) throw new SecurityException("ZIP path escaped destination");
+                  if (entry.isDirectory()) {
+                    if (!target.mkdirs() && !target.isDirectory()) throw new IllegalStateException("mkdir failed: " + name);
+                  } else {
+                    File parent = target.getParentFile();
+                    if (!parent.mkdirs() && !parent.isDirectory()) throw new IllegalStateException("mkdir failed: " + name);
+                    InputStream input = zip.getInputStream(entry);
+                    try {
+                      FileOutputStream output = new FileOutputStream(target);
+                      try {
+                        int count;
+                        while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                        output.getFD().sync();
+                      } finally { output.close(); }
+                    } finally { input.close(); }
+                    if (name.equals("bin/clang") || name.equals("bin/clang++") ||
+                        name.equals("bin/ld.lld") || name.equals("bin/clang-api22") ||
+                        name.equals("bin/clang++-api22")) {
+                      if (!target.setExecutable(true, true) && !target.canExecute())
+                        throw new IllegalStateException("chmod failed: " + name);
+                    }
+                  }
+                  extracted++;
+                }
+              } finally { zip.close(); }
+              File clang = new File(root, "bin/clang");
+              File vector = new File(root, "sysroot/usr/include/c++/v1/vector");
+              if (!clang.isFile() || !clang.canExecute() || vector.length() == 0)
+                throw new IllegalStateException("required compiler or C++ header missing after extraction");
+              System.out.println("ZIP_EXTRACT_OK entries=" + extracted + " clang=" + clang.length());
+            }
+          }
+          JAVA
+          mkdir -p "$RUNNER_TEMP/zip-smoke-classes" "$RUNNER_TEMP/zip-smoke-dex"
+          javac -source 7 -target 7 -d "$RUNNER_TEMP/zip-smoke-classes" "$RUNNER_TEMP/ZipSmoke.java"
+          "$ANDROID_HOME/build-tools/34.0.0/d8" --min-api 22 --output "$RUNNER_TEMP/zip-smoke-dex" "$RUNNER_TEMP/zip-smoke-classes/ZipSmoke.class"
+          adb -s emulator-5554 push out/compiler/crash1-clang-armv7-api22.zip "$REMOTE/toolchain.zip"
+          adb -s emulator-5554 push "$RUNNER_TEMP/zip-smoke-dex/classes.dex" "$REMOTE/zip-smoke.dex"
+          ZIP_OUTPUT="$(adb -s emulator-5554 shell "CLASSPATH='$REMOTE/zip-smoke.dex' app_process /system/bin ZipSmoke '$REMOTE/toolchain.zip' '$REMOTE/toolchain'")"
+          echo "$ZIP_OUTPUT"
+          echo "$ZIP_OUTPUT" | grep -q 'ZIP_EXTRACT_OK'
           RESOURCE_DIR="$(adb -s emulator-5554 shell "$REMOTE/toolchain/bin/clang++-api22" -print-resource-dir | tr -d '\r')"
           test "$RESOURCE_DIR" = "$REMOTE/toolchain/lib/clang/20"
           cat > "$RUNNER_TEMP/crash1-api22-smoke.cpp" <<'EOF'
