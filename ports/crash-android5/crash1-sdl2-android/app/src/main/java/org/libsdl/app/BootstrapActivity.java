@@ -667,15 +667,19 @@ public final class BootstrapActivity extends Activity {
         File moduleWrapper = new File(compilerDirectory, "recomp_game_module.cpp");
         File toolchainInfo = new File(toolchain, "BUILD-INFO.txt");
         File compilerSmokeMarker = new File(compilerDirectory, "COMPILER-SMOKE-OK.txt");
+        File archiveMarker = new File(compilerDirectory, "COMPILER-ARCHIVE-SHA256.txt");
+        String packagedCompilerSha = readAssetFirstToken("compiler/clang-armv7-api22.zip.sha256");
+        String expectedSmokeMarker = CLANG_VERSION + "\n" + runtimeLinkFingerprint();
         if (compiler.isFile() && compiler.canExecute() && linker.isFile() && linker.canExecute()
                 && new File(toolchain, "bin/clang").canExecute() && resource.isFile()
                 && sysroot.isFile() && headers.isFile() && headerMarker.isFile()
-                && toolchainInfo.isFile()
+                && toolchainInfo.isFile() && archiveMarker.isFile()
+                && readText(archiveMarker).trim().equalsIgnoreCase(packagedCompilerSha)
                 && moduleWrapper.isFile() && moduleWrapper.length() > 0
                 && readText(toolchainInfo).contains("llvmorg-20.1.8")
                 && readText(headerMarker).equals(CLANG_VERSION + "\n")) {
             if (compilerSmokeMarker.isFile()
-                    && readText(compilerSmokeMarker).equals(CLANG_VERSION + "\n")) return null;
+                    && readText(compilerSmokeMarker).equals(expectedSmokeMarker)) return null;
             return runCompilerSmokeTest();
         }
 
@@ -806,6 +810,7 @@ public final class BootstrapActivity extends Activity {
         }
         deleteTree(includeBackup);
         copyAsset("compiler/recomp_game_module.cpp", moduleWrapper);
+        writeTextAtomically(archiveMarker, packagedCompilerSha + "\n");
         deleteTree(zip);
         deleteTree(zipSha);
         return runCompilerSmokeTest();
@@ -901,7 +906,8 @@ public final class BootstrapActivity extends Activity {
         if (exit != 0 || !output.equals("PAVO-API22-3")) {
             return "The app-private ARMv7 C++ smoke executable failed to run (exit " + exit + "): " + output;
         }
-        writeTextAtomically(new File(compilerDirectory, "COMPILER-SMOKE-OK.txt"), CLANG_VERSION + "\n");
+        writeTextAtomically(new File(compilerDirectory, "COMPILER-SMOKE-OK.txt"),
+            CLANG_VERSION + "\n" + runtimeLinkFingerprint());
         return null;
     }
 
@@ -1110,6 +1116,17 @@ public final class BootstrapActivity extends Activity {
         StringBuilder hex = new StringBuilder();
         for (byte value : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", value & 0xff));
         return hex.toString();
+    }
+
+    private String readAssetFirstToken(String assetPath) throws Exception {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                getAssets().open(assetPath), StandardCharsets.UTF_8))) {
+            String line = reader.readLine();
+            if (line == null || line.trim().isEmpty())
+                throw new IllegalStateException("The packaged compiler checksum is empty.");
+            String[] fields = line.trim().split("\\s+");
+            return fields[0];
+        }
     }
 
     private String readFirstToken(File file) throws Exception {
