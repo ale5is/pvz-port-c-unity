@@ -66,7 +66,13 @@ Pinned upstream: [PS1Recomp/ps1-recomp](https://github.com/PS1Recomp/ps1-recomp)
 - The same run passed the generated config path rewrite test. `Crash1Activity` passes `--config` with the absolute app-private `game.toml` path; the Android runtime changes CWD to that file's parent so relative disc and module paths resolve there.
 - The public bootstrap source imports one BIN, its matching CUE and all referenced tracks through SAF; the analyzer extracts the boot EXE from the BIN, validates SCUS-94900, `ps1Recomp` emits the generated C++, and the app compiles a separate `libcrash1game.so` with the packaged ARMv7 compiler. The APK is designed to exclude BIN/CUE, boot EXE and generated game C++.
 
-**Builds in progress:**
+**Latest bootstrap CI state (2026-12-22):**
+- Bootstrap run [#51044904674](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51044904674) failed. The ARMv7 analyzer/recompiler artifact job passed and the ELF-only Clang/LLD compilation itself reached completion, but the compiler packaging step failed before upload. Consequently the APK packaging job was skipped and this run produced no install-first APK.
+- The failure log identifies the failing step as “Assemble minimal Android ARMv7 C++ toolchain and API 22 sysroot”; its shell exited 1 without exposing the failing subcommand in the downloaded job log. A follow-up commit [5c71a5a](https://github.com/ale5is/pvz-port-c-unity/commit/5c71a5a89058eba563afecc559a6b69f0ec9b5a7) replaces the hard-coded NDK Clang resource-version path with discovery of the ARMv7 compiler-rt archive. That correction has not yet been validated by a new Actions run.
+- The runtime/module audit [#51044904733](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51044904733) passed on the preceding source commit. This does not validate the compiler package or APK.
+- The compiler artifact was not uploaded; no verified install-first APK exists from the latest run. Do not install or describe the older runtime-only APK as the requested on-device compiler product.
+
+**Earlier build attempts:**
 - The first full Clang/LLD attempt was not just slow: run [#51027594917](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51027594917) reached 2,815/2,874 Ninja tasks in about 71 minutes, then failed in `lld/MachO/Arch/ARM64.cpp` because Ubuntu lacks Apple's `mach-o/compact_unwind_encoding.h`.
 - The current correction adds `patch_lld_android_elf_only.py`, which restricts LLD to its ELF backend and `ld.lld` driver, avoiding Mach-O, COFF, MinGW and WebAssembly backends. The cache and app compiler marker are bumped to `elf-only-v3`; CI also checks that non-ELF LLD targets are absent from Ninja's graph.
 - Bootstrap run [#51042635929](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51042635929) was still configuring the previous broad LLD build. New run IDs for the ELF-only correction will be recorded after the next push; no verified install-first APK exists yet.
