@@ -31,7 +31,7 @@ def main() -> int:
     start = runtime_text.find(marker)
     if start < 0:
         raise SystemExit("patched PS1Recomp CMakeLists.txt lacks runtime source selection block")
-    end_marker = "\nif(ANDROID)\n"
+    end_marker = "\nif(ANDROID)\n    add_library(ps1Runtime SHARED"
     end = runtime_text.find(end_marker, start)
     if end < 0:
         raise SystemExit("could not locate end of runtime source selection block")
@@ -94,6 +94,19 @@ def main() -> int:
         if selected != "src/recompiled_out.cpp":
             raise SystemExit(f"real game build selected the wrong source: {selected!r}")
 
+        android = run_configure(
+            args.cmake,
+            source,
+            root / "android-dynamic-build",
+            "-DANDROID=ON",
+            "-DPS1RECOMP_USE_STUB=ON",
+            "-DPS1RECOMP_REQUIRE_GAME_C=ON",
+        )
+        if android.returncode != 0:
+            raise SystemExit(f"Android dynamic-module source selection failed:\n{android.stdout}\n{android.stderr}")
+        selected_android = (root / "android-dynamic-build" / "selected.txt").read_text(encoding="utf-8")
+        if selected_android != "":
+            raise SystemExit(f"Android dynamic-module build unexpectedly selected a static game source: {selected_android!r}")
         stub = run_configure(
             args.cmake,
             source,
@@ -107,7 +120,7 @@ def main() -> int:
         if selected_stub != "src/recompiled_out_stub.cpp":
             raise SystemExit(f"explicit stub build selected the wrong source: {selected_stub!r}")
 
-    print("Crash 1 CMake game-source selection: PASS (missing source fails closed; real and stub modes select exact files)")
+    print("Crash 1 CMake game-source selection: PASS (desktop real/stub fail-closed; Android selects dynamic module only)")
     return 0
 
 
