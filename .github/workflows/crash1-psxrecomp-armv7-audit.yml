@@ -343,9 +343,12 @@ jobs:
             echo "fmt module link failed with exit code $LINK_STATUS" >&2
             exit "$LINK_STATUS"
           fi
-          "$HOST/bin/llvm-readelf" -h build/crash1-apk/libcrash1game-fmt-fixture.so | grep -q 'Class:.*ELF32'
-          "$HOST/bin/llvm-readelf" -d build/crash1-apk/libcrash1game-fmt-fixture.so | grep -q 'Shared library: \[libmain.so\]'
-          "$HOST/bin/llvm-readelf" --dyn-syms build/crash1-apk/libcrash1game-fmt-fixture.so | grep -q 'pavo_game_get_api'
+          "$HOST/bin/llvm-readelf" -h build/crash1-apk/libcrash1game-fmt-fixture.so
+          "$HOST/bin/llvm-readelf" -d build/crash1-apk/libcrash1game-fmt-fixture.so | tee build/crash1-apk/fmt-dynamic.txt
+          "$HOST/bin/llvm-readelf" --dyn-syms build/crash1-apk/libcrash1game-fmt-fixture.so | tee build/crash1-apk/fmt-dynsym.txt
+          grep -q 'Class:.*ELF32' <("$HOST/bin/llvm-readelf" -h build/crash1-apk/libcrash1game-fmt-fixture.so)
+          grep -q 'Shared library: \[libmain.so\]' build/crash1-apk/fmt-dynamic.txt
+          grep -q 'pavo_game_get_api' build/crash1-apk/fmt-dynsym.txt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
