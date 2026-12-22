@@ -1,27 +1,19 @@
 diff --git a/runtime/runtime.cmake b/runtime/runtime.cmake
 --- a/runtime/runtime.cmake
 +++ b/runtime/runtime.cmake
-@@ -1713,6 +1713,17 @@
+@@ -1713,1 +1713,4 @@
 -    add_executable(${target}
 +    if(ANDROID)
-+        # SDLActivity loads the Android game entry point from libmain.so.
 +        add_library(${target} SHARED
-+            ${PSXRECOMP_RUNTIME_SOURCES}
-+            ${mode_source}
-+            ${generated_sources}
-+            ${PSXRT_EXTRAS_SOURCES}
-+        )
-+        set_target_properties(${target} PROPERTIES OUTPUT_NAME main)
 +    else()
 +        add_executable(${target}
-         ${PSXRECOMP_RUNTIME_SOURCES}
-         ${mode_source}
-         ${generated_sources}
-         ${PSXRT_EXTRAS_SOURCES}
+@@ -1718,1 +1721,4 @@
 -    )
-+        )
++    )
++    if(ANDROID)
++        set_target_properties(${target} PROPERTIES OUTPUT_NAME main)
 +    endif()
-@@ -2444,1 +2455,4 @@
+@@ -2444,1 +2447,4 @@
 -    if(WIN32 OR MINGW)
 +    if(ANDROID)
 +        find_package(Threads REQUIRED)
