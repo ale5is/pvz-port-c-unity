@@ -463,7 +463,11 @@ jobs:
           ZIP_OUTPUT="$(adb -s emulator-5554 shell "CLASSPATH='$REMOTE/zip-smoke.dex' app_process /system/bin ZipSmoke '$REMOTE/toolchain.zip' '$REMOTE/toolchain'")"
           echo "$ZIP_OUTPUT"
           echo "$ZIP_OUTPUT" | grep -q 'ZIP_EXTRACT_OK'
-          RESOURCE_DIR="$(adb -s emulator-5554 shell "$REMOTE/toolchain/bin/clang++-api22" -print-resource-dir | tr -d '\r')"
+          # Invoke clang++ directly with the same target/sysroot/resource and
+          # library paths used by BootstrapActivity. The convenience wrapper
+          # calls dirname, which is not part of the Android 5.1 shell tools.
+          RESOURCE_DIR="$(adb -s emulator-5554 shell "LD_LIBRARY_PATH='$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/toolchain/bin/clang++' --target=armv7a-linux-androideabi22 --sysroot='$REMOTE/toolchain/sysroot' -resource-dir='$REMOTE/toolchain/lib/clang/20' -B'$REMOTE/toolchain/bin' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi/22' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' -fuse-ld=lld -print-resource-dir" | tr -d '\r')"
+          echo "Clang resource directory: $RESOURCE_DIR"
           test "$RESOURCE_DIR" = "$REMOTE/toolchain/lib/clang/20"
           cat > "$RUNNER_TEMP/crash1-api22-smoke.cpp" <<'EOF'
           #include <cstdio>
@@ -479,7 +483,7 @@ jobs:
           }
           EOF
           adb -s emulator-5554 push "$RUNNER_TEMP/crash1-api22-smoke.cpp" "$REMOTE/smoke.cpp"
-          adb -s emulator-5554 shell "$REMOTE/toolchain/bin/clang++-api22" -O0 "$REMOTE/smoke.cpp" -o "$REMOTE/smoke"
+          adb -s emulator-5554 shell "LD_LIBRARY_PATH='$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/toolchain/bin/clang++' --target=armv7a-linux-androideabi22 --sysroot='$REMOTE/toolchain/sysroot' -resource-dir='$REMOTE/toolchain/lib/clang/20' -stdlib=libc++ -B'$REMOTE/toolchain/bin' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi/22' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' -fuse-ld=lld -O0 '$REMOTE/smoke.cpp' -o '$REMOTE/smoke'"
           SMOKE_OUTPUT="$(adb -s emulator-5554 shell "LD_LIBRARY_PATH='$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/smoke'" | tr -d '\r')"
           test "$SMOKE_OUTPUT" = 3
           adb -s emulator-5554 pull "$REMOTE/smoke" "$RUNNER_TEMP/crash1-api22-smoke"
