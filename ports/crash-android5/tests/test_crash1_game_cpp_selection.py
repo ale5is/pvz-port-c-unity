@@ -36,6 +36,9 @@ def main() -> int:
     if end < 0:
         raise SystemExit("could not locate end of runtime source selection block")
     selection = runtime_text[start:end]
+    for token in ("src/recomp_module_android.cpp", "src/pavo_recomp_api.cpp", "src/recomp_game_module_stub.cpp", "pavo_game_module"):
+        if token not in runtime_text:
+            raise SystemExit(f"Android dynamic-module runtime is missing {token!r}")
     required_tokens = (
         'option(PS1RECOMP_REQUIRE_GAME_C "Fail if generated game C++ is unavailable" OFF)',
         "PS1RECOMP_REQUIRE_GAME_C=ON conflicts with PS1RECOMP_USE_STUB=ON",
@@ -100,13 +103,13 @@ def main() -> int:
             root / "android-dynamic-build",
             "-DANDROID=ON",
             "-DPS1RECOMP_USE_STUB=ON",
-            "-DPS1RECOMP_REQUIRE_GAME_C=ON",
+            "-DPS1RECOMP_REQUIRE_GAME_C=OFF",
         )
         if android.returncode != 0:
             raise SystemExit(f"Android dynamic-module source selection failed:\n{android.stdout}\n{android.stderr}")
         selected_android = (root / "android-dynamic-build" / "selected.txt").read_text(encoding="utf-8")
-        if selected_android != "":
-            raise SystemExit(f"Android dynamic-module build unexpectedly selected a static game source: {selected_android!r}")
+        if selected_android != "src/recompiled_out_stub.cpp":
+            raise SystemExit(f"Android runtime must use the stub placeholder while the private module is compiled on-device: {selected_android!r}")
         stub = run_configure(
             args.cmake,
             source,
@@ -120,7 +123,7 @@ def main() -> int:
         if selected_stub != "src/recompiled_out_stub.cpp":
             raise SystemExit(f"explicit stub build selected the wrong source: {selected_stub!r}")
 
-    print("Crash 1 CMake game-source selection: PASS (desktop real/stub fail-closed; Android selects dynamic module only)")
+    print("Crash 1 CMake game-source selection: PASS (desktop real/stub fail-closed; Android runtime uses a stub placeholder; private module is compiled on-device)")
     return 0
 
 
