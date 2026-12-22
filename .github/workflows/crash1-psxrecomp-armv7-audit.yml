@@ -266,7 +266,7 @@ jobs:
           grep -q "package: name='com.pavo.crash1'" build/crash1-apk/badging.txt
           grep -q "sdkVersion:'22'" build/crash1-apk/badging.txt
           grep -q "targetSdkVersion:'28'" build/crash1-apk/badging.txt
-          grep -q "uses-gl-es: '0x00020000'" build/crash1-apk/badging.txt
+          grep -Eq "uses-gl-es: '0x0*20000'" build/crash1-apk/badging.txt
           grep -q "native-code: 'armeabi-v7a'" build/crash1-apk/badging.txt
           unzip -l "$APK" | tee build/crash1-apk/apk-contents.txt
           grep -q 'lib/armeabi-v7a/libmain.so' build/crash1-apk/apk-contents.txt
