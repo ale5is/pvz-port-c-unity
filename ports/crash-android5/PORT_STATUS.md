@@ -45,9 +45,9 @@ Game project: [alexbeavs-ps1-ports/crash-bandicoot-3-warped-recomp](https://gith
 - Added `psxrecomp-crash3-armv7-fiber.patch`: a dedicated ARMv7 AAPCS/VFP context switch that saves r4-r11, SP/LR, d8-d15 and FPSCR.
 - Added `.github/workflows/crash3-armv7-fiber.yml`: applies the patch, runs the existing context-switch/VFP/FPSCR smoke under QEMU, and compiles the backend with NDK API22 Clang.
 
-Latest verified run before the API22 clock fix: QEMU fiber smoke and NDK fiber object compilation passed, as did the Android CMake configure. The subsequent shared-runtime build reached 98% and failed in upstream `dma.c`: Android 5.1 bionic does not expose C11 `timespec_get()`. This was a real API-floor incompatibility, not a fiber or GLES2 failure.
+QEMU fiber smoke, NDK API22 fiber object compilation, and Android CMake configure passed. The shared-runtime build previously reached 98% and exposed an Android 5.1 bionic incompatibility: C11 `timespec_get()` is unavailable. The Android-only integration script now substitutes `clock_gettime(CLOCK_MONOTONIC)`, available from API 21, while preserving the Windows QueryPerformanceCounter path and desktop behavior.
 
-The Android-only integration script now replaces that diagnostics-only wall-clock call with `clock_gettime(CLOCK_MONOTONIC)`, available from Android API 21, preserving the Windows QueryPerformanceCounter path and leaving upstream desktop behavior unchanged. CI run [#50939887829](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939887829) is re-running the full sequence, including the runtime link. Do not claim the library build passed until its final ELF32/ARM/DYN checks complete.
+The full runtime rebuilds [#50939887829](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939887829) and [#50939875177](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50939875177) both passed the QEMU, NDK API22 fiber, game configuration, and Android CMake configure steps, but were still in `Build Android shared runtime host` at the last poll (2026-12-22 00:59 UTC). Neither has yet supplied a successful ELF32/ARM/DYN result. Do not claim the library build passed until that final check completes.
 
 The Crash 3 framework is PolyForm Noncommercial 1.0.0. The project is not an MIT-only runtime; preserve and review both project and framework notices.
 
@@ -58,7 +58,7 @@ Preferred candidate: [PS1Recomp/ps1-recomp](https://github.com/PS1Recomp/ps1-rec
 ## Next engineering gates
 
 1. Finish the Crash 3 ARMv7 fiber QEMU + NDK workflow and correct any ABI/assembly issues it exposes.
-2. Port the pinned Crash 3 framework's runtime target to Android: shared-library/JNI host, SDL3 Android lifecycle, software renderer forced, GLES2/EGL link path, no Vulkan or desktop GL dependency.
+2. Complete the Android shared-runtime ELF check, then package it with the SDL3 Android Java Activity/JNI shell, minSdk 22, GLES2 manifest feature, and ARMv7-only ABI. Packaging requirements are documented in `CRASH3_ANDROID_RUNTIME_AUDIT.md`.
 3. Build a stub-backed Crash 3 runtime for API22/ARMv7 before introducing game-specific generated code.
 4. Adapt disc/BIOS import and generation for `SCUS-94244` + the user's SCPH-1001 BIOS; never bundle either input.
 5. Avoid on-device recompilation until measured on 1 GiB hardware. Prefer host-side generation/cross-compilation with private local inputs.
