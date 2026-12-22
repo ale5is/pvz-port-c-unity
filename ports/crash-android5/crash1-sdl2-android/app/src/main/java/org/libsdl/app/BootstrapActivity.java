@@ -208,6 +208,7 @@ public final class BootstrapActivity extends Activity {
         @Override protected String doInBackground(Void... ignored) {
             try { return importDisc(uris); }
             catch (Exception error) {
+                deleteTree(new File(gameRoot, "disc.importing"));
                 return error.getMessage() == null ? error.toString() : error.getMessage();
             }
         }
@@ -260,6 +261,32 @@ public final class BootstrapActivity extends Activity {
         if (cueUri == null || binUri == null) {
             deleteTree(staging);
             return "Select one BIN and its matching CUE file.";
+        }
+
+        long availableBytes = gameRoot.getUsableSpace();
+        long selectedBytes = 0L;
+        boolean hasUnknownSize = false;
+        for (Uri uri : uris) {
+            try (Cursor cursor = getContentResolver().query(
+                    uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
+                if (cursor == null || !cursor.moveToFirst()) {
+                    hasUnknownSize = true;
+                    continue;
+                }
+                int sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE);
+                long size = sizeColumn >= 0 ? cursor.getLong(sizeColumn) : -1L;
+                if (size < 0L || size > Long.MAX_VALUE - selectedBytes) {
+                    hasUnknownSize = true;
+                } else {
+                    selectedBytes += size;
+                }
+            }
+        }
+        long reserveBytes = 128L * 1024L * 1024L;
+        if (availableBytes < reserveBytes || selectedBytes > availableBytes - reserveBytes) {
+            deleteTree(staging);
+            return "Not enough free private storage to import the selected disc while preserving 128 MiB for analysis and compilation."
+                + (hasUnknownSize ? " At least one selected document did not report its size." : "");
         }
 
         for (Uri uri : uris) {
