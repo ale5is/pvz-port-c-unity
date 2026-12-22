@@ -871,7 +871,7 @@ def main() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
     validation_job_gate = "if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}"
     armv7_push_build_gate = "if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)"
-    armv7_build_command = 'cargo "+$RUST_TOOLCHAIN" build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio'
+    armv7_build_command = 'cargo "+$RUST_TOOLCHAIN" build --release --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio,android5-low-memory'
     apk_gate = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
     if validation_job_gate not in workflow:
         fail("Android 5 API-22 source integration must run on pushes or explicit validation dispatches")
