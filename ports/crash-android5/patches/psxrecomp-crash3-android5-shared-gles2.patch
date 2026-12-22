@@ -1,27 +1,20 @@
 diff --git a/runtime/runtime.cmake b/runtime/runtime.cmake
 --- a/runtime/runtime.cmake
 +++ b/runtime/runtime.cmake
-@@ -1713,1 +1713,4 @@
+@@ -1711,3 +1711,6 @@
+     endif()
+ 
 -    add_executable(${target}
 +    if(ANDROID)
 +        add_library(${target} SHARED
 +    else()
 +        add_executable(${target}
-@@ -1718,1 +1721,4 @@
--    )
-+    )
+@@ -1718,2 +1721,5 @@
+     )
 +    if(ANDROID)
 +        set_target_properties(${target} PROPERTIES OUTPUT_NAME main)
 +    endif()
-@@ -2444,1 +2447,4 @@
--    if(WIN32 OR MINGW)
-+    if(ANDROID)
-+        find_package(Threads REQUIRED)
-+        target_link_libraries(${target} PRIVATE android log EGL GLESv2 Threads::Threads ${CMAKE_DL_LIBS})
-+    elseif(WIN32 OR MINGW)
-diff --git a/runtime/src/gpu_gl_renderer.c b/runtime/src/gpu_gl_renderer.c
---- a/runtime/src/gpu_gl_renderer.c
-+++ b/runtime/src/gpu_gl_renderer.c
+     target_link_libraries(${target} PRIVATE chdr-static psx_texture_image_decode)
 @@ -109,5 +109,17 @@
  #include <SDL3/SDL_opengl.h>
  #else
