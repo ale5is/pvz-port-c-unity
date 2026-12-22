@@ -107,6 +107,10 @@ jobs:
             build/psxrecomp-crash3/runtime/src/dma.c
           ! grep -q 'timespec_get(&ts, TIME_UTC)' \
             build/psxrecomp-crash3/runtime/src/dma.c
+          grep -q 'set(SDL_SHARED ON CACHE BOOL "Build SDL3 shared library for SDLActivity" FORCE)' \
+            build/psxrecomp-crash3/runtime/runtime.cmake
+          grep -q 'set(SDL_STATIC OFF CACHE BOOL "Do not build duplicate static SDL3 on Android" FORCE)' \
+            build/psxrecomp-crash3/runtime/runtime.cmake
           cmake -S build/crash3-game -B build/crash3-android \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=armeabi-v7a \
@@ -131,3 +135,13 @@ jobs:
           grep -q 'Class:.*ELF32' build/crash3-libmain-elf.txt
           grep -q 'Machine:.*ARM' build/crash3-libmain-elf.txt
           grep -q 'Type:.*DYN' build/crash3-libmain-elf.txt
+          LIBSDL3="$(find build/crash3-android -type f -name libSDL3.so -print -quit)"
+          test -n "$LIBSDL3"
+          "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
+            -h "$LIBSDL3" | tee build/crash3-sdl3-elf.txt
+          grep -q 'Class:.*ELF32' build/crash3-sdl3-elf.txt
+          grep -q 'Machine:.*ARM' build/crash3-sdl3-elf.txt
+          grep -q 'Type:.*DYN' build/crash3-sdl3-elf.txt
+          "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
+            -d "$LIBMAIN" | tee build/crash3-libmain-dynamic.txt
+          grep -q 'Shared library: \[libSDL3.so\]' build/crash3-libmain-dynamic.txt

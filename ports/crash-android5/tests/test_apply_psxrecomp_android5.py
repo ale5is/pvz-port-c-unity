@@ -20,7 +20,9 @@ class ApplyPsxRecompAndroid5Tests(unittest.TestCase):
             (framework / "runtime" / "src").mkdir(parents=True)
             game.mkdir()
             (framework / "runtime" / "runtime.cmake").write_text(
-                """    add_executable(${target}
+                """        set(SDL_SHARED OFF CACHE BOOL "Build SDL3 shared library" FORCE)
+        set(SDL_STATIC ON CACHE BOOL "Build SDL3 static library" FORCE)
+    add_executable(${target}
         ${PSXRECOMP_RUNTIME_SOURCES}
         ${mode_source}
         ${generated_sources}
@@ -87,6 +89,24 @@ class ApplyPsxRecompAndroid5Tests(unittest.TestCase):
                     'set_target_properties(psx-runtime PROPERTIES OUTPUT_NAME main)'
                 ),
                 1,
+            )
+            runtime_cmake = (framework / "runtime" / "runtime.cmake").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn(
+                'set(SDL_SHARED ON CACHE BOOL "Build SDL3 shared library for SDLActivity" FORCE)',
+                runtime_cmake,
+            )
+            self.assertIn(
+                'set(SDL_STATIC OFF CACHE BOOL "Do not build duplicate static SDL3 on Android" FORCE)',
+                runtime_cmake,
+            )
+            self.assertIn(
+                'else()\n'
+                '            set(SDL_SHARED OFF CACHE BOOL "Build SDL3 shared library" FORCE)\n'
+                '            set(SDL_STATIC ON CACHE BOOL "Build SDL3 static library" FORCE)\n'
+                '        endif()',
+                runtime_cmake,
             )
 
 

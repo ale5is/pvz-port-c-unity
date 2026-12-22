@@ -41,13 +41,31 @@ new_link = """    if(ANDROID)
         target_link_libraries(${target} PRIVATE android log EGL GLESv2 Threads::Threads ${CMAKE_DL_LIBS})
     elseif(WIN32 OR MINGW)"""
 
+old_sdl_libraries = """        set(SDL_SHARED OFF CACHE BOOL "Build SDL3 shared library" FORCE)
+        set(SDL_STATIC ON CACHE BOOL "Build SDL3 static library" FORCE)"""
+new_sdl_libraries = """        if(ANDROID)
+            # SDLActivity loads SDL3 before the app's libmain.so. Keep SDL3
+            # as a separate shared object on Android instead of embedding
+            # the static target into main and leaving JNI without SDL3.so.
+            set(SDL_SHARED ON CACHE BOOL "Build SDL3 shared library for SDLActivity" FORCE)
+            set(SDL_STATIC OFF CACHE BOOL "Do not build duplicate static SDL3 on Android" FORCE)
+        else()
+            set(SDL_SHARED OFF CACHE BOOL "Build SDL3 shared library" FORCE)
+            set(SDL_STATIC ON CACHE BOOL "Build SDL3 static library" FORCE)
+        endif()"""
+
 if source.count(old_target) != 1:
     raise SystemExit(f"expected one runtime target block, found {source.count(old_target)}")
 if source.count(old_link) != 1:
     raise SystemExit(f"expected one platform link block, found {source.count(old_link)}")
+if source.count(old_sdl_libraries) != 1:
+    raise SystemExit(
+        f"expected one SDL3 shared/static selection block, found {source.count(old_sdl_libraries)}"
+    )
 
 source = source.replace(old_target, new_target, 1)
 source = source.replace(old_link, new_link, 1)
+source = source.replace(old_sdl_libraries, new_sdl_libraries, 1)
 main_cpp = root / "runtime" / "src" / "main.cpp"
 main_source = main_cpp.read_text(encoding="utf-8")
 dma_cpp = root / "runtime" / "src" / "dma.c"
