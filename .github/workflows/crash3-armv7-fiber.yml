@@ -27,16 +27,16 @@ jobs:
 
       - name: Verify and apply Android ARMv7 fiber backend
         run: |
-          git -C build/psxrecomp-crash3 apply --check \
+          git -C build/psxrecomp-crash3 apply --check --ignore-whitespace \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-crash3-armv7-fiber.patch"
-          git -C build/psxrecomp-crash3 apply \
+          git -C build/psxrecomp-crash3 apply --ignore-whitespace \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-crash3-armv7-fiber.patch"
           echo 'Checking the Android ARMv7 backend and shared GLES2 runtime in the pinned framework.'
           grep -q 'defined(__ANDROID__) && defined(__arm__)' \
             build/psxrecomp-crash3/runtime/src/psx_fiber.c
-          git -C build/psxrecomp-crash3 apply --check \
+          git -C build/psxrecomp-crash3 apply --check --ignore-whitespace \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-crash3-android5-shared-gles2.patch"
-          git -C build/psxrecomp-crash3 apply \
+          git -C build/psxrecomp-crash3 apply --ignore-whitespace \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-crash3-android5-shared-gles2.patch"
           grep -q 'set_target_properties(${target} PROPERTIES OUTPUT_NAME main)' \
             build/psxrecomp-crash3/runtime/runtime.cmake
