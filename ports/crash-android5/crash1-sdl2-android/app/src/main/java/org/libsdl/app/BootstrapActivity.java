@@ -425,6 +425,7 @@ public final class BootstrapActivity extends Activity {
         builder.redirectErrorStream(true);
         builder.redirectOutput(log);
         builder.environment().put("PS1RECOMP_DATA_DIR", new File(toolsDirectory, "data").getAbsolutePath());
+        builder.environment().put("LD_LIBRARY_PATH", getApplicationInfo().nativeLibraryDir);
         Process process = builder.start();
         long deadline = SystemClock.elapsedRealtime() + (30L * 60L * 1000L);
         while (SystemClock.elapsedRealtime() < deadline) {

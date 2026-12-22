@@ -9,6 +9,7 @@ on:
       - "ports/crash-android5/patches/psxrecomp-game-template-armv7.patch"
       - "ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch"
       - "ports/crash-android5/patches/psxrecomp-android5-gles2.patch"
+      - "ports/crash-android5/patches/ps1recomp-android-dynamic-module-abi.patch"
       - "ports/crash-android5/crash1-sdl2-android/**"
       - "ports/crash-android5/tests/**"
       - ".github/workflows/crash1-psxrecomp-armv7-audit.yml"
@@ -173,6 +174,15 @@ jobs:
             test "$(grep -c '#if !defined(__ANDROID__)' build/ps1-recomp/ps1Runtime/src/main_host.cpp)" -ge 2
           fi
 
+      - name: Apply-check and apply dynamic generated-game module ABI
+        run: |
+          git -C build/ps1-recomp apply --unidiff-zero --check \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-android-dynamic-module-abi.patch"
+          git -C build/ps1-recomp apply --unidiff-zero \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-android-dynamic-module-abi.patch"
+          grep -q 'pavo_recomp_load_module' build/ps1-recomp/ps1Runtime/src/main_host.cpp
+          grep -q 'pavo_recomp_module_dispatch_v1' build/ps1-recomp/ps1Recomp/src/main.cpp
+          grep -q 'src/recomp_module_android.cpp' build/ps1-recomp/ps1Runtime/CMakeLists.txt
       - uses: android-actions/setup-android@v4
       - name: Install Android NDK and CMake
         run: sdkmanager "ndk;28.2.13676358" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0"
@@ -191,7 +201,7 @@ jobs:
             -DANDROID_ABI=armeabi-v7a \
             -DANDROID_PLATFORM=android-22 \
             -DCMAKE_BUILD_TYPE=Release \
-            -DANDROID_STL=c++_static \
+            -DANDROID_STL=c++_shared \
             -DPS1RECOMP_BUILD_TESTS=OFF \
             -DPS1RECOMP_BUILD_INTERFACE=OFF \
             -DSDL_OPENGLES=ON \
@@ -209,6 +219,9 @@ jobs:
           test -n "$MAIN" && test -n "$SDL2"
           cp "$MAIN" build/crash1-native/libmain.so
           cp "$SDL2" build/crash1-native/libSDL2.so
+          CXX_SHARED="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so"
+          test -s "$CXX_SHARED"
+          cp "$CXX_SHARED" build/crash1-native/libc++_shared.so
           mkdir -p build/crash1-native/tools/data
           cp build/ps1-recomp-android/ps1Analyzer/ps1Analyzer build/crash1-native/tools/
           cp build/ps1-recomp-android/ps1Recomp/ps1Recomp build/crash1-native/tools/
@@ -229,6 +242,7 @@ jobs:
           grep -q 'Shared library: \[libSDL2.so\]' build/crash1-native/libmain.dynamic.txt
           "$READELF" -d build/crash1-native/libSDL2.so | tee build/crash1-native/libsdl2.dynamic.txt
           grep -q 'libGLESv2.so' build/crash1-native/libsdl2.dynamic.txt
+          grep -q 'libc++_shared.so' build/crash1-native/libmain.dynamic.txt
           if grep -Eq 'libGL\.so|libGLESv3\.so|libvulkan\.so|libaaudio\.so' \
               build/crash1-native/libmain.dynamic.txt build/crash1-native/libsdl2.dynamic.txt; then
             echo 'Unexpected desktop GL, GLES3, Vulkan or AAudio dependency' >&2
@@ -246,13 +260,39 @@ jobs:
             grep -q 'Machine:.*ARM' "$binary.header"
             grep -q 'Type:.*DYN' "$binary.header"
             "$READELF" -d "$binary" > "$binary.dynamic"
-            if grep -Eq 'libc\+\+_shared|libunwind\.so' "$binary.dynamic"; then
-              echo "$tool unexpectedly depends on a shared C++ runtime" >&2
+            grep -q 'libc++_shared.so' "$binary.dynamic"
+            if grep -q 'libunwind.so' "$binary.dynamic"; then
+              echo "$tool unexpectedly depends on a separate libunwind runtime" >&2
               exit 1
             fi
           done
           test -s build/crash1-native/tools/data/psyq_signatures.toml
           test -s build/crash1-native/tools/data/psyq_metadata.toml
+      - name: Link generated-game module ABI smoke test against Android runtime
+        run: |
+          mkdir -p build/crash1-apk
+          cat > build/crash1-apk/module-link-smoke.cpp <<'EOF'
+          #include "runtime/ps1_runtime_macros.h"
+          extern "C" __attribute__((visibility("default"))) uint32_t pavo_recomp_module_abi_version_v1() { return 1; }
+          extern "C" __attribute__((visibility("default"))) void pavo_recomp_module_init_v1() {}
+          extern "C" __attribute__((visibility("default"))) void pavo_recomp_module_dispatch_v1(uint8_t *rdram, recomp_context *ctx, uint32_t addr) {
+            if (addr == 0xffffffffu) recomp_dispatch(rdram, ctx, addr);
+          }
+          EOF
+          NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" \
+            --target=armv7a-linux-androideabi22 --sysroot="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot" \
+            -std=c++20 -fPIC -shared \
+            -I build/ps1-recomp/ps1Runtime/include \
+            build/crash1-apk/module-link-smoke.cpp \
+            -L build/crash1-native -Wl,--no-undefined -Wl,-soname,libcrash1game.so \
+            -lmain -lc++_shared -ldl -lm \
+            -o build/crash1-apk/libcrash1game-smoke.so
+          READELF="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          "$READELF" -d build/crash1-apk/libcrash1game-smoke.so | tee build/crash1-apk/module-smoke.dynamic.txt
+          grep -q 'Shared library: \[libmain.so\]' build/crash1-apk/module-smoke.dynamic.txt
+          grep -q 'Shared library: \[libc++_shared.so\]' build/crash1-apk/module-smoke.dynamic.txt
+          "$READELF" --dyn-syms build/crash1-apk/libcrash1game-smoke.so | grep -q 'pavo_recomp_module_dispatch_v1'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -324,6 +364,7 @@ jobs:
           unzip -l "$APK" | tee build/crash1-apk/apk-contents.txt
           grep -q 'lib/armeabi-v7a/libmain.so' build/crash1-apk/apk-contents.txt
           grep -q 'lib/armeabi-v7a/libSDL2.so' build/crash1-apk/apk-contents.txt
+          grep -q 'lib/armeabi-v7a/libc++_shared.so' build/crash1-apk/apk-contents.txt
           grep -q 'assets/tools/ps1Analyzer' build/crash1-apk/apk-contents.txt
           grep -q 'assets/tools/ps1Recomp' build/crash1-apk/apk-contents.txt
           grep -q 'assets/tools/data/psyq_signatures.toml' build/crash1-apk/apk-contents.txt
