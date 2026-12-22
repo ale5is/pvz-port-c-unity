@@ -99,7 +99,7 @@ repository; no upstream source was copied into this public repository).
   sources, then builds the CLI `ps1Recomp` from `src/main.cpp` linked to both
   libraries. Both command-line front ends are small relative to their reusable
   libraries. An Android build can therefore produce ARMv7 command-line tools;
-  alternatively, a future JNI entry point can call the library APIs directly.
+  A JNI port would require extracting those `main()` workflows into reusable APIs; the existing libraries do not expose a single end-to-end analysis or code-generation entry point.
 - The analyzer's BIN path is self-contained for executable extraction: it
   opens the BIN, parses ISO9660, reads `SYSTEM.CNF`, extracts the selected boot
   executable to `<bin>.boot.exe`, and then analyzes that file. It does not
