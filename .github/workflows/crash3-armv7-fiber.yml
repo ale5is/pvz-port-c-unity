@@ -8,6 +8,7 @@ on:
       - ".github/workflows/crash3-armv7-fiber.yml"
       - "ports/crash-android5/patches/psxrecomp-crash3-armv7-fiber.patch"
       - "ports/crash-android5/tests/test_psx_fiber_armv7.c"
+      - "ports/crash-android5/patches/crash3-android5-gles2-game-config.patch"
   workflow_dispatch:
 
 jobs:
@@ -65,3 +66,20 @@ jobs:
             -h build/crash3-psx-fiber-api22.o | tee build/crash3-fiber-elf.txt
           grep -q 'Class:.*ELF32' build/crash3-fiber-elf.txt
           grep -q 'Machine:.*ARM' build/crash3-fiber-elf.txt
+
+      - name: Checkout pinned Crash 3 game project
+        uses: actions/checkout@v4
+        with:
+          repository: alexbeavs-ps1-ports/crash-bandicoot-3-warped-recomp
+          ref: e6984dd0e73bdf21f36095b525c91739d2ce90f2
+          path: build/crash3-game
+
+      - name: Apply and verify Android 5.1 game configuration
+        run: |
+          git -C build/crash3-game apply --check \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/crash3-android5-gles2-game-config.patch"
+          git -C build/crash3-game apply \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/crash3-android5-gles2-game-config.patch"
+          grep -q 'set(PSX_ENABLE_VULKAN OFF CACHE BOOL "No Vulkan on GLES2 target" FORCE)' build/crash3-game/CMakeLists.txt
+          grep -q 'set(PSX_RECOMP_UI OFF CACHE BOOL "Android uses native activity UI" FORCE)' build/crash3-game/CMakeLists.txt
+          grep -q 'renderer = "software"' build/crash3-game/game.toml
