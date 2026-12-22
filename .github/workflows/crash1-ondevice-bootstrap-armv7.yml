@@ -8,7 +8,10 @@ on:
       - '.github/workflows/crash1-ondevice-bootstrap-armv7.yml'
       - '.github/workflows/crash1-ondevice-tools-armv7.yml'
       - '.github/workflows/crash1-ondevice-clang-armv7.yml'
-      - 'ports/crash-android5/**'
+      - 'ports/crash-android5/patches/**'
+      - 'ports/crash-android5/scripts/**'
+      - 'ports/crash-android5/crash1-sdl2-android/**'
+      - 'ports/crash-android5/CMakeLists.txt'
   workflow_dispatch:
 
 permissions:
