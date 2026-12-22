@@ -7,9 +7,15 @@ The public `crash1-psxrecomp-armv7-audit.yml` workflow must remain stub-only. Th
 ## One-time runner registration
 
 1. Open this repository on GitHub: **Settings → Actions → Runners → New self-hosted runner**.
-2. Select **Windows / x64** and follow GitHub's current download and extraction commands in a new folder outside the repository (for example `C:\crash1-private-runner`).
-3. In that folder, run the generated `config.cmd` command, adding the label `crash1-private` (for example `config.cmd --url https://github.com/ale5is/pvz-port-c-unity --token YOUR_SHORT_LIVED_TOKEN --labels crash1-private --name crash1-private-windows --work _work`). Use the short-lived token shown by GitHub locally; never paste it into ChatGPT, a workflow file, or the repository.
-4. Before starting the runner, add the existing PortableGit to this PowerShell session's PATH: `$env:Path = "$env:USERPROFILE\Downloads\trabajo\PortableGit\cmd;$env:Path"`. Then start it with `run.cmd` while signed in as the same Windows account that owns `Downloads\trabajo\artifacts\crash1-private`. Do not run it as LocalSystem or another account that cannot read those files. Keep that runner process online while the workflow runs.
+2. Select **Windows / x64**. The current PC already has the official Windows x64 runner `2.339.1` extracted at `C:\Users\Administrator\Downloads\trabajo\crash1-private-runner` (release archive SHA-256 verified as `f9db00513c1fd98332b2a58c3a4ddc9598074e90f729f465c71a3057048ec54d`). If setting up another machine, follow GitHub's current download and extraction commands in a folder outside the repository.
+3. In PowerShell, run the following from that extracted folder, replacing only the token with the short-lived value shown by GitHub:
+
+   ```powershell
+   .\config.cmd --url https://github.com/ale5is/pvz-port-c-unity --token YOUR_SHORT_LIVED_TOKEN --labels crash1-private --name crash1-private-windows --work _work
+   ```
+
+   Never paste the token into ChatGPT, a workflow file, or the repository.
+4. Before starting the runner, add the existing PortableGit to this PowerShell session's PATH: `$env:Path = "$env:USERPROFILE\Downloads\trabajo\PortableGit\cmd;$env:Path"`. Then run `.\run.cmd` while signed in as the same Windows account that owns `Downloads\trabajo\artifacts\crash1-private`. Do not run it as LocalSystem or another account that cannot read those files. Keep that runner process online while the workflow runs.
 5. Confirm GitHub shows the runner as **Idle** with the `crash1-private` label.
 
 The workflow resolves the default private input folder as:
