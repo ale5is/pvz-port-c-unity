@@ -1,0 +1,36 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -13,12 +13,23 @@
+ # Scaffold prompts / flags fill these. Without recomp-ui, PSX_RECOMP_UI is OFF.
+ # Setup-host CI requires WIZARD_CMAKE_BLOCK / ENABLE_SETUP_WIZARD
+ # FORCE_SETUP_HOST alone does not open first-run / Generate & rebuild).
+-set(PSX_RECOMP_UI ON CACHE BOOL "Shared launcher" FORCE)
+-set(PSX_DEBUG_TOOLS OFF CACHE BOOL "Production build")
+-set(PSX_STATIC_RUNTIME ON CACHE BOOL "Portable runtime" FORCE)
+-set(PSX_ENABLE_VULKAN ON CACHE BOOL "Vulkan renderer" FORCE)
+-set(PSX_NETPLAY OFF CACHE BOOL "Accepted offline release" FORCE)
+-set(PSX_SETUP_WIZARD ON CACHE BOOL "First-run setup" FORCE)
++if(ANDROID)
++    # Android 5.1 / Mali-450: use the CPU PS1 rasterizer and SDL's GLES2
++    # presentation path. The desktop GL renderer requires GL 3.x entry points;
++    # Vulkan, desktop launcher UI and first-run desktop setup are not usable.
++    set(PSX_RECOMP_UI OFF CACHE BOOL "Android uses native activity UI" FORCE)
++    set(PSX_DEBUG_TOOLS OFF CACHE BOOL "Android production build" FORCE)
++    set(PSX_STATIC_RUNTIME ON CACHE BOOL "Android static C++ runtime" FORCE)
++    set(PSX_ENABLE_VULKAN OFF CACHE BOOL "No Vulkan on GLES2 target" FORCE)
++    set(PSX_NETPLAY OFF CACHE BOOL "Android offline build" FORCE)
++    set(PSX_SETUP_WIZARD OFF CACHE BOOL "Android uses native setup" FORCE)
++else()
++    set(PSX_RECOMP_UI ON CACHE BOOL "Shared launcher" FORCE)
++    set(PSX_DEBUG_TOOLS OFF CACHE BOOL "Production build")
++    set(PSX_STATIC_RUNTIME ON CACHE BOOL "Portable runtime" FORCE)
++    set(PSX_ENABLE_VULKAN ON CACHE BOOL "Vulkan renderer" FORCE)
++    set(PSX_NETPLAY OFF CACHE BOOL "Accepted offline release" FORCE)
++    set(PSX_SETUP_WIZARD ON CACHE BOOL "First-run setup" FORCE)
++endif()
+@@ -44,7 +55,7 @@
+ [video]
+-renderer = "opengl"
++renderer = "software"
+ aspect_ratio = "4:3"
