@@ -91,6 +91,9 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Install Ninja generator
+        run: python -m pip install --disable-pip-version-check ninja==1.11.1.4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -103,6 +106,7 @@ jobs:
 
       - name: Verify fail-closed CMake source selection
         run: |
+          $env:CMAKE_GENERATOR = 'Ninja'
           $cmake = Join-Path $env:ANDROID_HOME 'cmake\3.22.1\bin\cmake.exe'
           python ports/crash-android5/tests/test_crash1_game_cpp_selection.py --cmake $cmake --runtime-cmake build/ps1-recomp/ps1Runtime/CMakeLists.txt
           if ($LASTEXITCODE -ne 0) { throw 'CMake source-selection regression test failed.' }
@@ -120,7 +124,7 @@ jobs:
         run: |
           $cmake = Join-Path $env:ANDROID_HOME 'cmake\3.22.1\bin\cmake.exe'
           $toolchain = Join-Path $env:ANDROID_HOME 'ndk\28.2.13676358\build\cmake\android.toolchain.cmake'
-          & $cmake -S build/ps1-recomp -B build/ps1-recomp-android `
+          & $cmake -G Ninja -S build/ps1-recomp -B build/ps1-recomp-android `
             -DCMAKE_TOOLCHAIN_FILE="$toolchain" `
             -DANDROID_ABI=armeabi-v7a `
             -DANDROID_PLATFORM=android-22 `
