@@ -48,6 +48,24 @@ source = source.replace(old_target, new_target, 1)
 source = source.replace(old_link, new_link, 1)
 main_cpp = root / "runtime" / "src" / "main.cpp"
 main_source = main_cpp.read_text(encoding="utf-8")
+dma_cpp = root / "runtime" / "src" / "dma.c"
+dma_source = dma_cpp.read_text(encoding="utf-8")
+
+# Android 5.1's bionic predates C11 timespec_get(). clock_gettime() is
+# available from API 21 and monotonic time is the correct source for elapsed
+# host timing diagnostics.
+old_dma_clock = """#else
+    struct timespec ts; timespec_get(&ts, TIME_UTC);   /* C11; diagnostics only */
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+#endif"""
+new_dma_clock = """#else
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+#endif"""
+if dma_source.count(old_dma_clock) != 1:
+    raise SystemExit(f"expected one C11 host clock call in dma.c, found {dma_source.count(old_dma_clock)}")
+dma_source = dma_source.replace(old_dma_clock, new_dma_clock, 1)
 
 old_present = """  if (!g_gl_active && !g_vk_active) {
 #ifdef _WIN32
@@ -78,4 +96,5 @@ main_source = main_source.replace(old_present, new_present, 1)
 main_source = main_source.replace(old_netplay, new_netplay, 1)
 cmake.write_text(source, encoding="utf-8")
 main_cpp.write_text(main_source, encoding="utf-8")
-print("Applied Android shared libmain.so target, NDK system links, and explicit SDL GLES2 presentation.")
+dma_cpp.write_text(dma_source, encoding="utf-8")
+print("Applied Android shared libmain.so target, NDK system links, explicit SDL GLES2 presentation, and API-21-compatible monotonic DMA timing.")
