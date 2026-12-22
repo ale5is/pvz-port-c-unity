@@ -425,8 +425,8 @@ jobs:
                           output.addfile(info, stream)
           PY
           adb -s emulator-5554 push "$RUNNER_TEMP/crash1-clang-armv7-api22.tar" "$REMOTE/toolchain.tar"
-          adb -s emulator-5554 shell "set -e; command -v tar >/dev/null; mkdir -p '$REMOTE/toolchain'; cd '$REMOTE/toolchain'; tar -xf '../toolchain.tar'; test -s bin/clang; test -s sysroot/usr/include/c++/v1/vector; rm '../toolchain.tar'"
-          adb -s emulator-5554 shell "test -x '$REMOTE/toolchain/bin/clang' && test -s '$REMOTE/toolchain/sysroot/usr/include/c++/v1/vector'"
+          adb -s emulator-5554 shell "set -e; command -v tar; mkdir -p '$REMOTE/toolchain'; cd '$REMOTE/toolchain'; echo 'USTAR first entries:'; tar -tf '../toolchain.tar' | head -n 12 || true; echo 'Extracting USTAR with verbose diagnostics'; if ! tar -xvf '../toolchain.tar' > '../toolchain-extract.log' 2>&1; then tail -n 80 '../toolchain-extract.log'; exit 1; fi; echo 'Extracted paths:'; head -n 24 '../toolchain-extract.log'; echo 'bin directory:'; ls -la bin; echo 'sysroot compiler headers:'; ls -la sysroot/usr/include/c++/v1/vector; test -s bin/clang; test -s sysroot/usr/include/c++/v1/vector; rm '../toolchain.tar'"
+          adb -s emulator-5554 shell "ls -l '$REMOTE/toolchain/bin/clang' '$REMOTE/toolchain/bin/clang++' '$REMOTE/toolchain/bin/ld.lld' '$REMOTE/toolchain/bin/clang-api22' '$REMOTE/toolchain/bin/clang++-api22'"
           adb -s emulator-5554 shell "chmod 0755 '$REMOTE/toolchain/bin/clang' '$REMOTE/toolchain/bin/clang++' '$REMOTE/toolchain/bin/ld.lld' '$REMOTE/toolchain/bin/clang-api22' '$REMOTE/toolchain/bin/clang++-api22'"
           RESOURCE_DIR="$(adb -s emulator-5554 shell "$REMOTE/toolchain/bin/clang++-api22" -print-resource-dir | tr -d '\r')"
           test "$RESOURCE_DIR" = "$REMOTE/toolchain/lib/clang/20"
