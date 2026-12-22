@@ -822,7 +822,7 @@ else:
     ):
         if marker not in supported_frame:
             blockers.append("GLES2 partial frame must fail closed on unsupported frame content: " + marker)
-    blockers.extend(required_frame_gate_blockers(supported_frame))
+    blockers.extend(required_frame_gate_blockers(runtime_frame))
     for marker in (
         "let frame_cave_culling = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(19)?, 19)?;",
         "self.prepare_visible_sections(frame_cave_culling)?;",
@@ -3035,6 +3035,7 @@ else:
     loading_draws_pages = (
         "renderer.draw_pages(generation, &batch, atlas, size)" in loading_draw
         or "renderer.draw_pages_at(generation, &batch, atlas, size, animation_tick)" in loading_draw
+        or ("renderer.draw_pages_at(" in loading_draw and "animation_tick, panorama_yaw, 10.0" in loading_draw)
     )
     if not loading_draws_pages or "renderer.present(generation)" not in loading_draw:
         blockers.append("Loading HUD does not draw and present through native GLES2")

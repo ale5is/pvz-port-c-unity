@@ -70,6 +70,7 @@
     "gles2-sky-background.py",
     "gles2-sky-background-check.py",
     "test_gles2_sky_background.py",
+    "gles2-title-panorama.py",
     "gles2-stars.py",
     "gles2-stars-check.py",
     "test_gles2_stars.py",
@@ -434,6 +435,17 @@
         "gles2-sky-background.py"
       ],
       "reason": "Checks the generated GLSL ES 1.00 sky pass against upstream terrain.wgsl, sunrise-fan math, uniform limits and state restoration."
+    },
+    {
+      "file": "gles2-title-panorama.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "gles2-native-build.py",
+        "renderer-loading-gles2.py",
+        "gles2-sky-background.py",
+        "renderer-loading-android-gles2-only.py"
+      ],
+      "reason": "Uploads the exact Android-reduced six-face vanilla title cube to the EGL owner thread, retains shared CPU faces across context loss, restores the GL cube map per EGL generation, and draws the 85-degree panorama before the Loading HUD and Frame.title world/HUD passes using the vanilla scrolling yaw and pitch. The Loading-to-Game runtime handoff remains separately deferred until the complete Frame graph and consumer inventory are validated."
     },
     {
       "file": "test_gles2_sky_background.py",
@@ -1149,6 +1161,16 @@
       "file": "test_android5_frame_gate_contract.py",
       "runs_after": "renderer-loading-android-gles2-only.py",
       "purpose": "Ensures the live-readiness checker keeps Frame.title title-panorama rejection as a blocker until a native title panorama draw is wired and the fail-closed gate is removed."
+    },
+    {
+      "file": "check_android5_title_panorama.py",
+      "runs_after": "gles2-title-panorama.py",
+      "purpose": "Fails closed unless the generated Android GLES2 bridge, exact six-face cube upload, GL-state restoration, EGL context recovery, Loading rotation and Frame.title draw ordering are all present."
+    },
+    {
+      "file": "test_android5_title_panorama_contract.py",
+      "runs_after": "gles2-title-panorama.py",
+      "purpose": "Regression test for the generated six-face title panorama path, resource retention and draw ordering before HUD; run after the title-panorama patcher on the workflow source root."
     }
   ]
 }

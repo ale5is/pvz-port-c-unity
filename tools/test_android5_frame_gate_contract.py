@@ -19,11 +19,11 @@ class RequiredFrameGateTests(unittest.TestCase):
         self.assertTrue(required_frame_gate_blockers(source))
 
     def test_wired_native_title_pass_without_rejection_is_accepted(self):
-        source = "let unsupported = None; if frame_title { self.renderer.draw_title_panorama(&panorama, frame.yaw, frame.pitch)?; }"
+        source = "let unsupported = None; if frame.title { self.renderer.draw_title_panorama(&panorama, frame.yaw, frame.pitch)?; }"
         self.assertEqual(required_frame_gate_blockers(source), [])
 
     def test_title_pass_does_not_override_a_remaining_fail_closed_gate(self):
-        source = 'let unsupported = if frame.title { Some("title panorama frames") } else { None }; if frame_title { self.renderer.draw_title_panorama(&panorama, frame.yaw, frame.pitch)?; }'
+        source = 'let unsupported = if frame.title { Some("title panorama frames") } else { None }; if frame.title { self.renderer.draw_title_panorama(&panorama, frame.yaw, frame.pitch)?; }'
         self.assertTrue(required_frame_gate_blockers(source))
 
 

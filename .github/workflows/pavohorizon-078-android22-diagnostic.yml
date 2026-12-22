@@ -492,6 +492,15 @@ jobs:
           python3 patches/horizon-078/gles2-sky-background-check.py
           python3 patches/horizon-078/test_gles2_sky_background.py
 
+      - name: Install and validate the vanilla title panorama GLES2 pass
+        run: |
+          python3 patches/horizon-078/gles2-title-panorama.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/gles2-title-panorama.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_title_panorama.py "$RUNNER_TEMP/horizon-078"
+          PAVO_ANDROID5_SOURCE_ROOT="$RUNNER_TEMP/horizon-078" python3 tools/test_android5_title_panorama_contract.py
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/android/gles2_egl.rs" >/dev/null
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game.rs" >/dev/null
+
       - name: Install and validate the vanilla Frame v1 night-stars pass
         run: |
           python3 patches/horizon-078/gles2-stars.py "$RUNNER_TEMP/horizon-078"
@@ -538,6 +547,9 @@ jobs:
             tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp \
             tools/gles2-hud-prototype/app/src/main/cpp/gles2_entity_outline_renderer.cpp \
             tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp
+          NATIVE="$RUNNER_TEMP/horizon-078/crates/horizon-android/gles2-native"
+          c++ -std=c++17 -Wall -Wextra -Werror -I "$NATIVE" \
+            -fsyntax-only "$NATIVE/gles2-sky-background.cpp" "$NATIVE/horizon_gles2_bridge.cpp"
           python3 tools/check_gles2_embedded_shaders.py \
             tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp \
             glslangValidator
