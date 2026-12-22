@@ -52,6 +52,13 @@ def main() -> None:
         migrated = game_path.read_text(encoding="utf-8")
         migrated_anims = block_entity_anims_path.read_text(encoding="utf-8")
         migrated_ticks = render_tick_path.read_text(encoding="utf-8")
+        campfire_start = migrated_ticks.find(
+            "if let Some(r) = Self::game_backend_from(&self.renderer, &self.native_backend) {"
+        )
+        campfire_end = migrated_ticks.find("// SpellParticle.isCloseToScopingPlayer", campfire_start)
+        campfire = migrated_ticks[campfire_start:campfire_end] if campfire_start >= 0 and campfire_end > campfire_start else ""
+        if "std::iter::once(&block_entity)" not in campfire or "Vec<" in campfire:
+            raise SystemExit("Campfire extraction must retain the allocation-free backend visitor")
         run(sys.executable, str(PATCHER), str(root))
         if (
             game_path.read_text(encoding="utf-8") != migrated
