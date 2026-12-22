@@ -590,6 +590,21 @@ jobs:
           python3 patches/horizon-078/renderer-game-desktop-wgpu-fallback.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_desktop_wgpu_fallback.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_game_desktop_wgpu_fallback_patcher.py
+          python3 patches/horizon-078/renderer-frustum-api.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/renderer-frustum-followup.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/renderer-frustum-api.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/renderer-frustum-followup.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_renderer_frustum.py "$RUNNER_TEMP/horizon-078"
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-render-types/src/lib.rs" >/dev/null
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game.rs" >/dev/null
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client-render/src/gfx.rs" >/dev/null
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client-render/src/gfx/resident.rs" >/dev/null
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client-render/src/gfx/lod.rs" >/dev/null
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game/creatures.rs" >/dev/null
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game/entity_culling.rs" >/dev/null
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game/item_draw.rs" >/dev/null
+          rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game/minecarts.rs" >/dev/null
+          (cd "$RUNNER_TEMP/horizon-078" && cargo test -p horizon-render-types frustum_intersection_and_containment_preserve_clip_plane_signs)
           python3 tools/check_android5_loading_guard.py "$RUNNER_TEMP/horizon-078"
           rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game.rs" >/dev/null
           rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/android/gles2_game_backend.rs" >/dev/null

@@ -168,24 +168,29 @@ if old_construct in g:
 elif "Frustum::new(" not in g:
     raise SystemExit("Could not migrate camera_frustum constructor")
 
-# The backend contract receives a plain matrix value, never glam or a GPU type.
-api_method = """    /// Build the frame's camera-relative culling planes.
-    fn camera_frustum(
+# GameRendererBackend is the live Game abstraction. Keep frustum generation
+# there so both WGPU and GLES2 use the same CPU culling contract; do not add a
+# WGPU-only method to RenderBackend (the native backend does not own that type).
+old_game_method = """    fn camera_frustum(
         &self,
         fov_degrees: f32,
         yaw: f32,
         pitch: f32,
-        bob: [[f32; 4]; 4],
+        bob: glam::Mat4,
         depth_far: f32,
-    ) -> horizon_render_types::Frustum;
+    ) -> horizon_client_render::gfx::Frustum {
+        let [width, height] = self.screen_size();
+        horizon_client_render::gfx::camera_frustum_for_screen(
+            fov_degrees,
+            yaw,
+            pitch,
+            bob,
+            depth_far,
+            width as f32 / height.max(1) as f32,
+        )
+    }
 """
-if "fn camera_frustum(" not in a:
-    anchor = "    fn visible_block_entities<'a>("
-    if a.count(anchor) != 1:
-        raise SystemExit("Could not locate RenderBackend visibility method for frustum API")
-    a = a.replace(anchor, api_method + anchor, 1)
-
-adapter_method = """    fn camera_frustum(
+new_game_method = """    fn camera_frustum(
         &self,
         fov_degrees: f32,
         yaw: f32,
@@ -193,29 +198,21 @@ adapter_method = """    fn camera_frustum(
         bob: [[f32; 4]; 4],
         depth_far: f32,
     ) -> horizon_render_types::Frustum {
-        Renderer::camera_frustum(
-            self,
+        let [width, height] = self.screen_size();
+        horizon_client_render::gfx::camera_frustum_for_screen(
             fov_degrees,
             yaw,
             pitch,
-            Mat4::from_cols_array_2d(&bob),
+            glam::Mat4::from_cols_array_2d(&bob),
             depth_far,
+            width as f32 / height.max(1) as f32,
         )
     }
-
 """
-impl_anchor = "    fn visible_block_entities<'a>("
-trait_start = g.find("impl<'frame> horizon_render_api::RenderBackend<Frame<'frame>> for Renderer {")
-if trait_start < 0:
-    raise SystemExit("Could not locate wgpu RenderBackend implementation")
-trait_end = g.find("\nimpl ", trait_start + 10)
-if trait_end < 0:
-    trait_end = len(g)
-body = g[trait_start:trait_end]
-if "fn camera_frustum(" not in body:
-    if body.count(impl_anchor) != 1:
-        raise SystemExit("Could not uniquely locate visibility adapter method")
-    g = g[:trait_start] + body.replace(impl_anchor, adapter_method + impl_anchor, 1) + g[trait_end:]
+if old_game_method in m:
+    m = m.replace(old_game_method, new_game_method, 1)
+elif new_game_method not in m:
+    raise SystemExit("Could not uniquely migrate GameRendererBackend's shared CPU frustum method")
 
 # Game uses only backend-neutral Frustum and fixed-size coordinate arrays.
 old_field = "view_frustum: Option<horizon_client::gfx::Frustum>,"
@@ -229,19 +226,13 @@ old_call = """        self.view_frustum = self
             .renderer
             .as_ref()
             .map(|r| r.camera_frustum(fov_degrees, yaw, pitch, bob * spin, depth_far));"""
-new_call = """        self.view_frustum = self.renderer.as_ref().map(|r| {
-            horizon_render_api::RenderBackend::camera_frustum(
-                r,
-                fov_degrees,
-                yaw,
-                pitch,
-                (bob * spin).to_cols_array_2d(),
-                depth_far,
-            )
-        });"""
+new_call = """        self.view_frustum = self
+            .renderer
+            .as_ref()
+            .map(|r| r.camera_frustum(fov_degrees, yaw, pitch, (bob * spin).to_cols_array_2d(), depth_far));"""
 if old_call in m:
     m = m.replace(old_call, new_call, 1)
-elif "RenderBackend::camera_frustum(" not in m:
+elif new_call not in m:
     raise SystemExit("Could not locate Game camera_frustum call")
 
 old_intersects = "v.intersects(o - glam::Vec3::ONE, o + glam::Vec3::splat(2.0))"
@@ -251,8 +242,8 @@ if old_intersects in m:
 elif new_intersects not in m:
     raise SystemExit("Could not locate Game frustum intersection call")
 
-if "horizon_client::gfx::Frustum" in m or "r.camera_frustum(" in m:
-    raise SystemExit("Game still depends on the renderer-local Frustum API")
+if "horizon_client::gfx::Frustum" in m or "bob: glam::Mat4" in m:
+    raise SystemExit("Game still depends on the renderer-local Frustum or glam matrix API")
 if "pub struct Frustum" in g:
     raise SystemExit("Renderer-local Frustum definition remains after extraction")
 if "wgpu::" in a or "winit::" in a or "glam::" in a:
@@ -265,4 +256,4 @@ android_manifest.write_text(hm, encoding="utf-8")
 api.write_text(a, encoding="utf-8")
 gfx.write_text(g, encoding="utf-8")
 mesher.write_text(m, encoding="utf-8")
-print("Moved Frustum planes and AABB culling into horizon-render-types; Game now requests frusta through RenderBackend.")
+print("Moved Frustum planes and AABB culling into horizon-render-types; GameRendererBackend now uses a fixed-size matrix contract shared by WGPU and GLES2.")

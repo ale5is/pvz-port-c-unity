@@ -182,6 +182,7 @@ REQUIRED_FILES = [
     "tools/check_android5_loading_guard.py",
     "tools/check_android5_vendor_source_integrity.py",
     "tools/check_android5_screen_pass.py",
+    "tools/check_android5_renderer_frustum.py",
     "tools/test_android5_screen_pass_patcher.py",
     "patches/horizon-078/ANDROID5-GLES2-BACKEND-CONTRACT.md",
     "patches/horizon-078/ANDROID5-EGL-LIFECYCLE-CONTRACT.md",

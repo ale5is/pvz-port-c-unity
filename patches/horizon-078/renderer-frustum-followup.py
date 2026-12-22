@@ -96,7 +96,7 @@ if old in resident:
 elif new not in resident:
     raise SystemExit("Could not find resident direct Frustum containment call")
 
-literal_pattern = re.compile(r"\\bFrustum\\s*\\{\\s*planes\\s*:")
+literal_pattern = re.compile(r"\bFrustum\s*\{\s*planes\s*:")
 if literal_pattern.search(gfx) or literal_pattern.search(resident) or literal_pattern.search(lod):
     raise SystemExit("A renderer-local Frustum literal remains")
 old = "frustum.intersects(min.as_vec3(), max.as_vec3())"

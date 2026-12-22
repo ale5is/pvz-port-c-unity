@@ -87,6 +87,8 @@
     "renderer-game-active-inventory-ui.py",
     "renderer-game-active-world-icon.py",
     "renderer-game-desktop-wgpu-fallback.py",
+    "renderer-frustum-api.py",
+    "renderer-frustum-followup.py",
     "renderer-game-resolution-scale.py",
     "renderer-game-menu-blur-capability.py",
     "renderer-game-detailed-gpu-timing.py",
@@ -366,20 +368,21 @@
     },
     {
       "file": "renderer-frustum-api.py",
-      "status": "deferred-required",
+      "status": "active-diagnostic-workflow",
       "depends_on": [
         "renderer-types-crate.py",
-        "renderer-backend-api.py"
+        "renderer-backend-api.py",
+        "renderer-gles2-game-backend.py"
       ],
-      "reason": "Moves camera-frustum data/math behind GPU-free render types and the backend API."
+      "reason": "Moves clip-plane math into GPU-free horizon-render-types and keeps the fixed-size camera matrix on the shared GameRendererBackend contract, so WGPU and event-thread GLES2 use the same CPU culling without adding a WGPU-only API method."
     },
     {
       "file": "renderer-frustum-followup.py",
-      "status": "deferred-required",
+      "status": "active-diagnostic-workflow",
       "depends_on": [
         "renderer-frustum-api.py"
       ],
-      "reason": "Completes frustum/residency integration after the initial API extraction."
+      "reason": "Converts every renderer, resident-section, LOD, creature, entity, item and minecart AABB call site to fixed-size neutral coordinates after the Frustum extraction."
     },
     {
       "file": "renderer-game-dispatch.py",
@@ -1171,6 +1174,11 @@
       "file": "test_android5_title_panorama_contract.py",
       "runs_after": "gles2-title-panorama.py",
       "purpose": "Regression test for the generated six-face title panorama path, resource retention and draw ordering before HUD; run after the title-panorama patcher on the workflow source root."
+    },
+    {
+      "file": "check_android5_renderer_frustum.py",
+      "runs_after": "renderer-frustum-followup.py",
+      "purpose": "Checks the GPU-free Frustum value, fixed-size GameRendererBackend matrix contract shared by WGPU/GLES2, all renderer/resident/LOD/Game AABB conversions, and rejects accidentally attaching frustum generation to the WGPU-only RenderBackend trait."
     }
   ]
 }
