@@ -59,9 +59,7 @@ jobs:
           set -euo pipefail
           ARCHIVE="$RUNNER_TEMP/emulator-linux_x64-6885378.zip"
           LEGACY_EMULATOR="$RUNNER_TEMP/android-emulator-30.0.26"
-          curl --fail --location --retry 3 --retry-delay 2 \\
-            https://dl.google.com/android/repository/emulator-linux_x64-6885378.zip \\
-            --output "$ARCHIVE"
+          curl --fail --location --retry 3 --retry-delay 2 --output "$ARCHIVE" https://dl.google.com/android/repository/emulator-linux_x64-6885378.zip
           mkdir -p "$LEGACY_EMULATOR"
           unzip -q "$ARCHIVE" -d "$LEGACY_EMULATOR"
           test -x "$LEGACY_EMULATOR/emulator/emulator"
