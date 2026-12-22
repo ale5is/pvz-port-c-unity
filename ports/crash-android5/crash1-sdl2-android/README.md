@@ -2,6 +2,12 @@
 
 This app overlay is copied onto the matching `android-project/` template from SDL2 commit `8236e01a9f758d15927624925c6043f84d8a261f` during GitHub Actions.
 
+> **Important:** the current bootstrap below is an import-and-launch shell for a
+> runtime whose game C++ was compiled elsewhere. It is not yet the requested
+> install-first app that recompiles a selected disc on the phone. The exact
+> gap and required gates are tracked in
+> [CRASH1_ON_DEVICE_RECOMPILATION.md](../CRASH1_ON_DEVICE_RECOMPILATION.md).
+
 - Package: `com.pavo.crash1`
 - Minimum Android: 5.1 / API 22
 - ABI: `armeabi-v7a`
