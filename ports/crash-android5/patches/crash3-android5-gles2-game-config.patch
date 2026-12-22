@@ -1,10 +1,7 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -15,9 +15,21 @@
- # Scaffold prompts / flags fill these. Without recomp-ui, PSX_RECOMP_UI is OFF.
- # Setup-host CI requires WIZARD_CMAKE_BLOCK / ENABLE_SETUP_WIZARD (FORCE_SETUP_HOST
- # alone does not open first-run / Generate & rebuild).
+@@ -18,6 +18,15 @@
 -set(PSX_RECOMP_UI ON CACHE BOOL "Shared launcher" FORCE)
 -set(PSX_DEBUG_TOOLS OFF CACHE BOOL "Production build")
 -set(PSX_STATIC_RUNTIME ON CACHE BOOL "Portable runtime" FORCE)
@@ -12,9 +9,6 @@ diff --git a/CMakeLists.txt b/CMakeLists.txt
 -set(PSX_NETPLAY OFF CACHE BOOL "Accepted offline release" FORCE)
 -set(PSX_SETUP_WIZARD ON CACHE BOOL "First-run setup" FORCE)
 +if(ANDROID)
-+    # Android 5.1 / Mali-450: use the CPU PS1 rasterizer and SDL's GLES2
-+    # presentation path. The desktop GL renderer requires GL 3.x entry points;
-+    # Vulkan, desktop launcher UI and first-run desktop setup are not usable.
 +    set(PSX_RECOMP_UI OFF CACHE BOOL "Android uses native activity UI" FORCE)
 +    set(PSX_DEBUG_TOOLS OFF CACHE BOOL "Android production build" FORCE)
 +    set(PSX_STATIC_RUNTIME ON CACHE BOOL "Android static C++ runtime" FORCE)
