@@ -40,6 +40,26 @@ old_video = '[video]\nrenderer = "opengl"\naspect_ratio = "4:3"'
 new_video = '[video]\nrenderer = "software"\naspect_ratio = "4:3"'
 if config_text.count(old_video) != 1:
     raise SystemExit(f"expected one default video renderer block, found {config_text.count(old_video)}")
-cmake.write_text(cmake_text.replace(old, new, 1), encoding="utf-8")
-config.write_text(config_text.replace(old_video, new_video, 1), encoding="utf-8")
-print("Applied Android-only product options and CPU software renderer selection.")
+old_setup_call = """psxrecomp_add_game_runtime(psx-runtime
+
+
+    ENABLE_SETUP_WIZARD
+"""
+new_setup_call = """if(ANDROID)
+    set(_PSX_SETUP_WIZARD_ARGS "")
+else()
+    set(_PSX_SETUP_WIZARD_ARGS ENABLE_SETUP_WIZARD)
+endif()
+
+psxrecomp_add_game_runtime(psx-runtime
+    ${_PSX_SETUP_WIZARD_ARGS}
+"""
+if cmake_text.count(old_setup_call) != 1:
+    raise SystemExit(f"expected one setup-wizard runtime call, found {cmake_text.count(old_setup_call)}")
+
+cmake_text = cmake_text.replace(old, new, 1)
+cmake_text = cmake_text.replace(old_setup_call, new_setup_call, 1)
+config_text = config_text.replace(old_video, new_video, 1)
+cmake.write_text(cmake_text, encoding="utf-8")
+config.write_text(config_text, encoding="utf-8")
+print("Applied Android-only product options, disabled the desktop setup wizard on Android, and selected CPU software rendering.")
