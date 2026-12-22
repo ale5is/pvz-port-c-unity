@@ -31,7 +31,9 @@ product and must not be presented as such.
 4. Run the pinned `ps1Recomp` against that generated TOML and emit
    `recompiled_out.cpp` in app-private storage.
 5. Compile that generated C++ for the phone's `armeabi-v7a` ABI, link it with
-   the ARMv7 PS1 runtime, then launch the resulting game module.
+   the ARMv7 PS1 runtime, then launch the resulting game module. Before the
+   game build, the app compiles and runs a small C++ smoke program from its own
+   private files directory to verify the compiler, linker and executable policy.
 6. Cache the build against generated-source/config hashes and tool/module
    versions. Importing a new disc invalidates the generated output; reuse a
    matching module on later launches.
@@ -59,6 +61,10 @@ product and must not be presented as such.
   `libcrash1game.so` module. `Crash1Activity` passes the absolute config path
   to SDL; the runtime changes its working directory to the config's private
   game directory so relative disc/module paths resolve consistently.
+- Before compiling the game, the app verifies the packaged Clang can compile,
+  link and execute a C++ smoke binary entirely from app-private storage. The
+  full game compile fails closed below 192 MiB reported available RAM or 128
+  MiB private free storage, and removes stale temporary output before retrying.
 
 ## Remaining engineering gates
 

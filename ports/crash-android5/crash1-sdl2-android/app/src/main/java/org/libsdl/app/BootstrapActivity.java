@@ -658,15 +658,20 @@ public final class BootstrapActivity extends Activity {
         File headerMarker = new File(compilerDirectory, "include/BUILD-INFO.txt");
         File moduleWrapper = new File(compilerDirectory, "recomp_game_module.cpp");
         File toolchainInfo = new File(toolchain, "BUILD-INFO.txt");
-        if (compiler.isFile() && linker.isFile() && resource.isFile()
+        File compilerSmokeMarker = new File(compilerDirectory, "COMPILER-SMOKE-OK.txt");
+        if (compiler.isFile() && compiler.canExecute() && linker.isFile() && linker.canExecute()
+                && new File(toolchain, "bin/clang").canExecute() && resource.isFile()
                 && sysroot.isFile() && headers.isFile() && headerMarker.isFile()
                 && toolchainInfo.isFile()
                 && moduleWrapper.isFile() && moduleWrapper.length() > 0
                 && readText(toolchainInfo).contains("llvmorg-20.1.8")
                 && readText(headerMarker).equals(CLANG_VERSION + "\n")) {
-            return null;
+            if (compilerSmokeMarker.isFile()
+                    && readText(compilerSmokeMarker).equals(CLANG_VERSION + "\n")) return null;
+            return runCompilerSmokeTest();
         }
 
+        deleteTree(compilerSmokeMarker);
         File zip = new File(compilerDirectory, "clang-armv7-api22.zip");
         File zipSha = new File(compilerDirectory, "clang-armv7-api22.zip.sha256");
         copyAsset("compiler/clang-armv7-api22.zip", zip);
@@ -795,6 +800,95 @@ public final class BootstrapActivity extends Activity {
         copyAsset("compiler/recomp_game_module.cpp", moduleWrapper);
         deleteTree(zip);
         deleteTree(zipSha);
+        return runCompilerSmokeTest();
+    }
+
+    private String runCompilerSmokeTest() throws Exception {
+        File smokeDirectory = new File(compilerDirectory, "smoke");
+        deleteTree(smokeDirectory);
+        if (!smokeDirectory.mkdirs()) return "Could not create the private compiler smoke-test directory.";
+        File source = new File(smokeDirectory, "smoke.cpp");
+        File executable = new File(smokeDirectory, "smoke");
+        File compileLog = new File(smokeDirectory, "compile.log");
+        File runLog = new File(smokeDirectory, "run.log");
+        writeTextAtomically(source, "#include <cstdio>\n#include <vector>\n"
+            + "int main() { std::vector<int> v{5, 7, 11}; "
+            + "if (v.size() != 3) return 1; "
+            + "const char s[] = {80, 65, 86, 79, 45, 65, 80, 73, 50, 50, 45, 51, 0}; "
+            + "std::puts(s); return 0; }\n");
+
+        File toolchain = new File(compilerDirectory, "toolchain");
+        File sysroot = new File(toolchain, "sysroot");
+        File compiler = new File(toolchain, "bin/clang++");
+        String runtimePath = new File(sysroot, "usr/lib/arm-linux-androideabi").getAbsolutePath()
+            + ":" + getApplicationInfo().nativeLibraryDir + ":/system/lib";
+        ArrayList<String> command = new ArrayList<>();
+        command.add(compiler.getAbsolutePath());
+        command.add("--target=armv7a-linux-androideabi22");
+        command.add("--sysroot=" + sysroot.getAbsolutePath());
+        command.add("-resource-dir=" + new File(toolchain, "lib/clang/20").getAbsolutePath());
+        command.add("-B" + new File(toolchain, "bin").getAbsolutePath());
+        command.add("-fuse-ld=lld");
+        command.add("-stdlib=libc++");
+        command.add("-L" + new File(sysroot, "usr/lib/arm-linux-androideabi/22").getAbsolutePath());
+        command.add("-L" + new File(sysroot, "usr/lib/arm-linux-androideabi").getAbsolutePath());
+        command.add("-std=c++20");
+        command.add("-O0");
+        command.add(source.getAbsolutePath());
+        command.add("-o");
+        command.add(executable.getAbsolutePath());
+        ProcessBuilder compileBuilder = new ProcessBuilder(command);
+        compileBuilder.directory(smokeDirectory);
+        compileBuilder.redirectErrorStream(true);
+        compileBuilder.redirectOutput(compileLog);
+        compileBuilder.environment().put("LD_LIBRARY_PATH", runtimePath);
+        Process compile = compileBuilder.start();
+        long compileDeadline = SystemClock.elapsedRealtime() + 5L * 60L * 1000L;
+        boolean compileFinished = false;
+        while (SystemClock.elapsedRealtime() < compileDeadline) {
+            try { compile.exitValue(); compileFinished = true; break; }
+            catch (IllegalThreadStateException stillRunning) { Thread.sleep(200L); }
+        }
+        if (!compileFinished) {
+            compile.destroy();
+            try { compile.waitFor(); } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            String log = readTail(compileLog);
+            deleteTree(smokeDirectory);
+            return "The packaged ARMv7 Clang smoke compile timed out.\n" + log;
+        }
+        if (compile.exitValue() != 0 || !executable.isFile() || !verifyArmElf32(executable)) {
+            String log = readTail(compileLog);
+            deleteTree(smokeDirectory);
+            return "The packaged ARMv7 Clang could not compile/link a C++ smoke program from app-private storage.\n" + log;
+        }
+
+        ProcessBuilder runBuilder = new ProcessBuilder(executable.getAbsolutePath());
+        runBuilder.directory(smokeDirectory);
+        runBuilder.redirectErrorStream(true);
+        runBuilder.redirectOutput(runLog);
+        runBuilder.environment().put("LD_LIBRARY_PATH", runtimePath);
+        Process run = runBuilder.start();
+        long runDeadline = SystemClock.elapsedRealtime() + 30L * 1000L;
+        boolean runFinished = false;
+        while (SystemClock.elapsedRealtime() < runDeadline) {
+            try { run.exitValue(); runFinished = true; break; }
+            catch (IllegalThreadStateException stillRunning) { Thread.sleep(100L); }
+        }
+        if (!runFinished) {
+            run.destroy();
+            try { run.waitFor(); } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        String output = runFinished ? readText(runLog).trim() : "timed out";
+        int exit = runFinished ? run.exitValue() : 124;
+        deleteTree(smokeDirectory);
+        if (exit != 0 || !output.equals("PAVO-API22-3")) {
+            return "The app-private ARMv7 C++ smoke executable failed to run (exit " + exit + "): " + output;
+        }
+        writeTextAtomically(new File(compilerDirectory, "COMPILER-SMOKE-OK.txt"), CLANG_VERSION + "\n");
         return null;
     }
 
@@ -828,6 +922,7 @@ public final class BootstrapActivity extends Activity {
         if (!temporary.mkdirs() || !home.mkdirs())
             return "Could not prepare private temporary storage for Clang.";
         ActivityManager activityManager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        if (activityManager == null) return "Android memory information is unavailable; refusing an unsafe compiler launch.";
         ActivityManager.MemoryInfo memoryInfo = new ActivityManager.MemoryInfo();
         activityManager.getMemoryInfo(memoryInfo);
         long minimumCompileMemory = 192L * 1024L * 1024L;
