@@ -46,5 +46,38 @@ if source.count(old_link) != 1:
 
 source = source.replace(old_target, new_target, 1)
 source = source.replace(old_link, new_link, 1)
+main_cpp = root / "runtime" / "src" / "main.cpp"
+main_source = main_cpp.read_text(encoding="utf-8")
+
+old_present = """  if (!g_gl_active && !g_vk_active) {
+#ifdef _WIN32
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");
+#endif"""
+new_present = """  if (!g_gl_active && !g_vk_active) {
+#if defined(__ANDROID__)
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
+#elif defined(_WIN32)
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");
+#endif"""
+old_netplay = """    if (!sdl_renderer) {
+#ifdef _WIN32
+        SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");
+#endif"""
+new_netplay = """    if (!sdl_renderer) {
+#if defined(__ANDROID__)
+        SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
+#elif defined(_WIN32)
+        SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");
+#endif"""
+if main_source.count(old_present) != 1:
+    raise SystemExit(f"expected one main software-present renderer block, found {main_source.count(old_present)}")
+if main_source.count(old_netplay) != 1:
+    raise SystemExit(f"expected one netplay software-present renderer block, found {main_source.count(old_netplay)}")
+
+source = source.replace(old_target, new_target, 1)
+source = source.replace(old_link, new_link, 1)
+main_source = main_source.replace(old_present, new_present, 1)
+main_source = main_source.replace(old_netplay, new_netplay, 1)
 cmake.write_text(source, encoding="utf-8")
-print("Applied Android shared libmain.so target and NDK system links.")
+main_cpp.write_text(main_source, encoding="utf-8")
+print("Applied Android shared libmain.so target, NDK system links, and explicit SDL GLES2 presentation.")
