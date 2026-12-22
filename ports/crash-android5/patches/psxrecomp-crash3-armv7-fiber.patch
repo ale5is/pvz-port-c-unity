@@ -1,7 +1,7 @@
 diff --git a/runtime/src/psx_fiber.c b/runtime/src/psx_fiber.c
 --- a/runtime/src/psx_fiber.c
 +++ b/runtime/src/psx_fiber.c
-@@ -32,7 +32,91 @@
+@@ -32,4 +32,119 @@
  void psx_fiber_switch(psx_fiber_t target) { SwitchToFiber((LPVOID)target); }
  void psx_fiber_destroy(psx_fiber_t fiber) { if (fiber) DeleteFiber((LPVOID)fiber); }
  
