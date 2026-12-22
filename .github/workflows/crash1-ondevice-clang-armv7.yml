@@ -256,8 +256,10 @@ jobs:
         run: |
           set -euo pipefail
           REMOTE=/data/local/tmp/crash1-clang-armv7-api22
-          echo no | avdmanager create avd --force -n crash1-api22-armv7 \
-            -k 'system-images;android-22;google_apis;armeabi-v7a'
+          printf 'no\\n' | timeout 90 avdmanager create avd --force \
+            -n crash1-api22-armv7 \
+            -k 'system-images;android-22;google_apis;armeabi-v7a' \
+            --device pixel_2
           "$ANDROID_HOME/emulator/emulator" -avd crash1-api22-armv7 \
             -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -accel off \
