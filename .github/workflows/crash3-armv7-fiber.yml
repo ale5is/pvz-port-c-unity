@@ -45,6 +45,8 @@ jobs:
             build/psxrecomp-crash3/runtime/runtime.cmake
           grep -q 'psx_android_gl_get_tex_image' \
             build/psxrecomp-crash3/runtime/src/gpu_gl_renderer.c
+          grep -q 'SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2")' \
+            build/psxrecomp-crash3/runtime/src/main.cpp
 
       - name: Install ARMv7 QEMU toolchain
         run: |
