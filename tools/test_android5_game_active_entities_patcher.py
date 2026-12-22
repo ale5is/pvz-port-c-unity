@@ -28,8 +28,10 @@ def main() -> None:
         game_path = root / "crates/horizon-client/src/game.rs"
         game_path.parent.mkdir(parents=True, exist_ok=True)
         game_path.write_text(SOURCE.read_text(encoding="utf-8"), encoding="utf-8")
-        block_entity_anims_path = game_path.parent / "block_entity_anims.rs"
-        render_tick_path = game_path.parent / "render_tick.rs"
+        game_modules = game_path.parent / "game"
+        game_modules.mkdir(parents=True, exist_ok=True)
+        block_entity_anims_path = game_modules / "block_entity_anims.rs"
+        render_tick_path = game_modules / "render_tick.rs"
         block_entity_anims_path.write_text(BLOCK_ENTITY_ANIMS.read_text(encoding="utf-8"), encoding="utf-8")
         render_tick_path.write_text(RENDER_TICK.read_text(encoding="utf-8"), encoding="utf-8")
         run(sys.executable, str(SLOT), str(root))

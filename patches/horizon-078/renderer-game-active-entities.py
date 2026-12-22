@@ -11,8 +11,9 @@ if len(sys.argv) != 2:
 game_path = Path(sys.argv[1]).resolve() / "crates/horizon-client/src/game.rs"
 if not game_path.is_file():
     raise SystemExit("Missing Game source: " + str(game_path))
-block_entity_anims_path = game_path.parent / "block_entity_anims.rs"
-render_tick_path = game_path.parent / "render_tick.rs"
+game_modules = game_path.parent / "game"
+block_entity_anims_path = game_modules / "block_entity_anims.rs"
+render_tick_path = game_modules / "render_tick.rs"
 if not block_entity_anims_path.is_file() or not render_tick_path.is_file():
     raise SystemExit("Missing Game block-entity animation or render-tick source")
 
