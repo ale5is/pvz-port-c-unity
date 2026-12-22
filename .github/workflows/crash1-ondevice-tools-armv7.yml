@@ -7,7 +7,6 @@ on:
     paths:
       - '.github/workflows/crash1-ondevice-tools-armv7.yml'
       - 'ports/crash-android5/patches/ps1recomp-armv7-generated-code.patch'
-      - 'ports/crash-android5/patches/ps1recomp-tools-only.patch'
   workflow_dispatch:
 
 permissions:
@@ -30,7 +29,7 @@ jobs:
 
       - name: Apply ARMv7-safe generated-code diagnostics patch
         run: |
-          git -C build/ps1-recomp apply --check \
+          git -C build/ps1-recomp apply --unidiff-zero --check \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-armv7-generated-code.patch"
           git -C build/ps1-recomp apply \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-armv7-generated-code.patch"
@@ -39,10 +38,19 @@ jobs:
 
       - name: Disable unrelated PS1 runtime target for tool-only build
         run: |
-          git -C build/ps1-recomp apply --check \
-            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-tools-only.patch"
-          git -C build/ps1-recomp apply \
-            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-tools-only.patch"
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('build/ps1-recomp/CMakeLists.txt')
+          source = path.read_text()
+          old = 'add_subdirectory(ps1Runtime)'
+          assert source.count(old) == 1, 'expected exactly one PS1 runtime subdirectory'
+          source = source.replace(old, '''option(PS1RECOMP_BUILD_RUNTIME "Build the SDL2 desktop/Android runtime" ON)
+          if(PS1RECOMP_BUILD_RUNTIME)
+              add_subdirectory(ps1Runtime)
+          endif()''')
+          path.write_text(source)
+          PY
+
       - uses: android-actions/setup-android@v4
 
       - name: Install Android API 22 NDK and CMake
