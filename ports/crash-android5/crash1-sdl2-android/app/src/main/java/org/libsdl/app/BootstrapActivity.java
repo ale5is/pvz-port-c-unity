@@ -1047,9 +1047,12 @@ public final class BootstrapActivity extends Activity {
     private boolean gameModuleReady() throws Exception {
         File source = new File(new File(gameRoot, "generated"), "recompiled_out.cpp");
         File wrapper = new File(compilerDirectory, "recomp_game_module.cpp");
+        File compilerSmokeMarker = new File(compilerDirectory, "COMPILER-SMOKE-OK.txt");
         File module = new File(gameRoot, "libcrash1game.so");
         File marker = new File(gameRoot, "libcrash1game.so.sha256");
-        if (!source.isFile() || !wrapper.isFile() || !module.isFile() || module.length() == 0 || !marker.isFile()) return false;
+        if (!source.isFile() || !wrapper.isFile() || !compilerSmokeMarker.isFile()
+                || !readText(compilerSmokeMarker).equals(CLANG_VERSION + "\n")
+                || !module.isFile() || module.length() == 0 || !marker.isFile()) return false;
         File config = new File(gameRoot, "game.toml");
         if (!config.isFile()) return false;
         String expected = CLANG_VERSION + "\n" + MODULE_BUILD_VERSION + "\n"
