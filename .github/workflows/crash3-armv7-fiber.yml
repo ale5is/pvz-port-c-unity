@@ -10,7 +10,6 @@ on:
       - "ports/crash-android5/tests/test_psx_fiber_armv7.c"
       - "ports/crash-android5/patches/crash3-android5-gles2-game-config.patch"
       - "ports/crash-android5/patches/psxrecomp-crash3-android5-shared-gles2.patch"
-      - "ports/crash-android5/patches/psxrecomp-crash3-android5-shared-gles2.patch"
   workflow_dispatch:
 
 jobs:
