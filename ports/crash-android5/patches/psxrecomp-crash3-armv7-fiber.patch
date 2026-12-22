@@ -27,9 +27,9 @@ diff --git a/runtime/src/psx_fiber.c b/runtime/src/psx_fiber.c
 +
 +static psx_fiber_impl* s_current;
 +
-+static void psx_fiber_asm_switch(psx_fiber_impl* from,
++void psx_fiber_asm_switch(psx_fiber_impl* from,
 +                                const psx_fiber_impl* to);
-+static void psx_fiber_asm_start(void);
++void psx_fiber_asm_start(void);
 +
 +void psx_fiber_asm_trampoline_c(psx_fiber_impl* f)
 +{
