@@ -13,6 +13,9 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "upstream/horizon-078"
 PATCHER = ROOT / "patches/horizon-078/renderer-game-trait-object.py"
+NATIVE_SHADOW = ROOT / "patches/horizon-078/renderer-game-native-shadow.py"
+NATIVE_SLOT = ROOT / "patches/horizon-078/renderer-game-native-slot.py"
+ACTIVE_ENTITIES = ROOT / "patches/horizon-078/renderer-game-active-entities.py"
 CHECKER = ROOT / "tools/check_android5_game_renderer_object.py"
 FILES = (
     "crates/horizon-client/src/game.rs",
@@ -57,6 +60,14 @@ def main() -> None:
         first = subprocess.run(command, capture_output=True, text=True)
         require(first.returncode == 0,
                 "Game renderer patcher rejected debug-metrics fixture: " + first.stdout + first.stderr)
+        for patcher in (NATIVE_SHADOW, NATIVE_SLOT, ACTIVE_ENTITIES):
+            result = subprocess.run(
+                [sys.executable, str(patcher), str(target)],
+                capture_output=True,
+                text=True,
+            )
+            require(result.returncode == 0,
+                    "Game backend fixture prerequisite rejected its source: " + result.stdout + result.stderr)
 
         debug_lines = (target / FILES[1]).read_text(encoding="utf-8")
         start = debug_lines.index("    fn debug_chunk_render_line(")
