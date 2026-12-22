@@ -15,10 +15,9 @@ The `.boot.exe` and generated `recompiled_out.cpp` must correspond to the exact 
 
 The installable stub APK is published as the `crash1-android5-api22-armv7-stub-debug-apk` artifact in [GitHub Actions run #50954648689](https://github.com/ale5is/pvz-port-c-unity/actions/runs/50954648689). Download it from that run's **Artifacts** section. Do not mistake it for the final game build.
 
-
 The public GitHub Actions workflow compiles only the stub-backed runtime/APK shell. Do not upload the disc, extracted boot executable, generated game C++, or private config to this public repository or its artifacts. To compile the actual game code on GitHub, first provide a private GitHub repository or private runner; the current public workflow cannot safely receive these inputs.
 
-For a private, user-disc build, use the pinned PS1Recomp checkout and the user's own USA BIN/CUE pair. Build the desktop ps1Analyzer and ps1Recomp tools, then run the analyzer directly on the BIN (it extracts the boot executable from that same disc):
+For a private, user-disc build, use the pinned PS1Recomp checkout and the user's own USA BIN/CUE pair. Build the desktop ps1Analyzer and ps1Recomp tools from the pinned checkout, then run the analyzer directly on the BIN (it extracts the boot executable from that same disc):
 
     ps1Analyzer "/private/disc/Crash Bandicoot (USA).bin" /private/crash_recomp.toml
     ps1Recomp /private/crash_recomp.toml /private/recompiled_out.cpp
