@@ -1,11 +1,13 @@
 # PSXRecomp ARMv7 patch set
 
-These are proposed first-stage patches for the pinned dguillot PSXRecomp Android framework and a game-project template. They have **not** been applied to upstream or validated by a full framework build yet.
+This directory contains several independent Android port patch sets. The dguillot PSXRecomp Android framework patches, the Crash 2 runtime patches, and the PS1Recomp Crash 1 patches target different upstreams and must not be mixed.
 
 ## Files
 
 - `psxrecomp-android-armv7.patch`: adds the `linux-armv7` overlay ABI tag and ARMv7 Android target to the overlay compiler.
 - `psxrecomp-game-template-armv7.patch`: changes the game app ABI filters/cache path to ARMv7 and selects the CPU software renderer.
+- `ps1recomp-armv7-write-guard.patch`: isolates PS1Recomp's x86-64 Linux write-watch and stall-sampler diagnostics, including `execinfo`, `ucontext`, `REG_RIP`/`REG_EFL`, and `mprotect`, and supplies no-op write-guard hooks on ARM.
+- `psxrecomp-android5-gles2.patch`: adds the Android-only SDL2 2.30.12 shared-library host, `libmain.so` target, app-private working directory and default `game.toml` entrypoint, and a GLES2 SDL_Renderer presentation path for PS1 VRAM. It enables SDL's C sources, explicitly disables Vulkan for API 22, and leaves desktop SDL2/OpenGL selected on non-Android platforms.
 
 ## Apply
 
@@ -38,6 +40,17 @@ The shared framework is PolyForm Noncommercial 1.0.0. Respect its license. These
 - `psxrecomp-armv7-force-software-renderer.patch`: pins the Android ARMv7 runtime to the SDL software presentation path even if saved settings or CLI request OpenGL/Vulkan. See its companion explanation; it is a proposal and has not been applied or built.
 
 - `ps1recomp-armv7-write-guard.patch`: separate PS1Recomp patch that compiles out its x86-64 Linux single-step write-guard on non-x86 targets while preserving no-op hooks and the VBlank state variables. It does not change gameplay code. Patch applicability is checked separately against pinned PS1Recomp source.
+
+- The Crash 1 PS1Recomp patches apply in this order to `PS1Recomp/ps1-recomp` at `49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1`:
+
+```sh
+git apply --unidiff-zero /path/to/ps1recomp-armv7-write-guard.patch
+git apply --unidiff-zero /path/to/psxrecomp-android5-gles2.patch
+```
+
+- The Android patch fetches SDL2 at commit `8236e01a9f758d15927624925c6043f84d8a261f`, builds SDL2 shared + the runtime as `libmain.so`, and uses the SDL2 `opengles2` renderer. It expands only the active display rectangle (up to 640x480) from PS1 5551 VRAM to RGBA32 before upload; it does not use GLES3, desktop OpenGL, or Vulkan.
+- The write-guard patch also guards `PS1_STALL_SAMPLE`'s `backtrace()` and `backtrace_symbols()` calls; those diagnostics are x86-64 Linux-only.
+- Local patch application is verified against the pinned upstream checkout. The Android NDK/API22/ARMv7 compile is the next validation gate; no playable Crash 1 APK or 60 FPS result is claimed.
 
 - `psxrecomp-armv7-fiber.patch`: proposed ARMv7 Thumb/VFP context-switch backend for the PSXRecomp runtime's cooperative BIOS fibers. The Crash 2 CI applies it, executes a register/FPSCR/stack-alignment smoke test under QEMU, then cross-builds the full ARMv7 runtime.
 

@@ -1,36 +1,20 @@
 diff --git a/ps1Runtime/src/main_host.cpp b/ps1Runtime/src/main_host.cpp
+index a5925f0..44ee631 100644
 --- a/ps1Runtime/src/main_host.cpp
 +++ b/ps1Runtime/src/main_host.cpp
-@@ -10,4 +10,6 @@
+@@ -10,0 +11 @@
 +#if defined(__x86_64__) && defined(__linux__)
- #include <execinfo.h>
- #include <sys/mman.h>
- #include <ucontext.h>
+@@ -13,0 +15 @@
 +#endif
- #include <unistd.h>
-@@ -34,3 +36,2 @@
- #include <algorithm>
+@@ -37 +38,0 @@
 -#include <execinfo.h>
- #include <pthread.h>
-@@ -83,1 +84,2 @@
- namespace {
+@@ -83,0 +85 @@ namespace {
 +#if defined(__x86_64__) && defined(__linux__)
-@@ -234,5 +236,6 @@
-   uc->uc_mcontext.gregs[REG_EFL] |= static_cast<greg_t>(0x100);
-   g_guardStepping = 1;
- }
+@@ -237,0 +240 @@ void guardSigsegv(int sig, siginfo_t *info, void *ctx) {
 +#endif
- 
- // Presented frames, guest VBlanks and wall time, side by side.
-@@ -267,2 +270,3 @@
- // full census, not only the ones whose stack fit in the shot budget.
+@@ -266,0 +270 @@ void reportClocks(uint64_t renderFrames) {
 +#if defined(__x86_64__) && defined(__linux__)
- void dumpWriteGuard() {
-@@ -365,5 +369,12 @@
-              static_cast<uint32_t>(g_guardWatchHi - ramPtr));
-   if (g_guardArmAt == 0)
-     armWriteGuard();
- }
+@@ -368,0 +373,7 @@ void installWriteGuard(uint8_t *ramPtr) {
 +#else
 +uint32_t g_guardArmAt = 0;
 +bool g_guardArmed = false;
@@ -38,4 +22,11 @@ diff --git a/ps1Runtime/src/main_host.cpp b/ps1Runtime/src/main_host.cpp
 +void armWriteGuard() {}
 +void installWriteGuard(uint8_t *) {}
 +#endif
- } // namespace
+@@ -448,0 +460 @@ static constexpr uint32_t SCANLINES_PER_FRAME = 263;  // NTSC
++#if defined(__x86_64__) && defined(__linux__)
+@@ -456,0 +469 @@ static void stallSampler(int) {
++#endif
+@@ -1364,0 +1378 @@ int main(int argc, char *argv[]) {
++#if defined(__x86_64__) && defined(__linux__)
+@@ -1390,0 +1405 @@ int main(int argc, char *argv[]) {
++#endif

@@ -22,15 +22,15 @@ Updated 2026-12-22. This is a separate runtime port from Crash 2 and Crash 3; do
 
 ## ARMv7 write-guard patch
 
-The existing `ps1recomp-armv7-write-guard.patch` isolates the x86-only guard implementation and supplies no-op functions on other targets. Review found that the original patch left `execinfo.h` unguarded and included it twice. The patch now places the sole `execinfo.h`, `sys/mman.h`, and `ucontext.h` includes inside `#if defined(__x86_64__) && defined(__linux__)`, removes the duplicate include, and retains the Android no-op implementation. The audit workflow now asserts this include boundary after applying the patch.
+The `ps1recomp-armv7-write-guard.patch` isolates the x86-only guard implementation and supplies no-op functions on other targets. Review found that the original patch left `execinfo.h` unguarded and included it twice, and that a separate `PS1_STALL_SAMPLE` watchdog also called `backtrace()`/`backtrace_symbols()` outside the guard. The corrected patch places the sole `execinfo.h`, `sys/mman.h`, and `ucontext.h` includes inside `#if defined(__x86_64__) && defined(__linux__)`, removes the duplicate include, and guards both write-watch and stall-sampler diagnostics. The audit workflow asserts that all architecture-specific headers and calls remain inside the x86-64 Linux guard.
 
-This fixes one architecture-specific compile blocker only. It does not make the OpenGL 3.3 renderer or SDL2 app Android-compatible.
+This fixes the architecture-specific compile blocker. The GLES2 renderer and Android shared-library CMake changes are now in the second patch, but neither patch has yet passed an Android NDK build.
 
 ## Recommended port sequence
 
-1. Pass the pinned upstream patch-application audit, including the x86-only header check.
-2. Add an Android GLES2 presenter for PS1 VRAM. Prefer a dedicated GLES2 implementation or an SDL2 accelerated renderer path; use GLSL ES 1.00 and GLES2-safe vertex/index APIs. Convert the PS1 5551 VRAM format explicitly to an GLES2-supported upload format rather than relying on desktop `*_REV` pixel types.
-3. Make CMake select SDL2 shared + Android `android`, `log`, `EGL`, and `GLESv2` links, omit `find_package(OpenGL)` on Android, and build the runtime as `SHARED` with `OUTPUT_NAME main`. Preserve desktop SDL2/OpenGL behavior.
+1. Pass the pinned upstream patch-application audit, including the x86-only header and `backtrace` call checks.
+2. The Android GLES2 presenter is now implemented in `psxrecomp-android5-gles2.patch`: Android selects an SDL2 `opengles2` accelerated renderer, converts only the active PS1 display rectangle from 5551 to RGBA32, and uploads at most 640x480. It uses nearest-neighbor scaling and the existing centered 4:3 viewport. This patch has passed local apply-check against the pinned upstream tree, but has not yet been cross-compiled or device-tested.
+3. The same patch enables C for SDL2's C sources, fetches pinned SDL2 2.30.12 as a shared library, forces GLES support and disables Vulkan for API 22, omits desktop `find_package(OpenGL)` on Android, selects the GLES2 renderer source, and builds `libmain.so` as a shared target. Android startup now resolves `game.toml` from SDL's app-private Pavo/Crash1 directory because SDLActivity does not provide desktop command-line arguments. Desktop SDL2/OpenGL behavior remains in the non-Android branch. Native NDK compilation is the next gate.
 4. Use SDL2's matching Android Java project template at a pinned SDL2 release; package only `armeabi-v7a`, API 22, and GLES2. Store configs, CUE/BIN, saves, and cards under SDL's writable Android internal-storage path, never beside `libmain.so`.
 5. Build a stub-backed API22/ARMv7 APK first. Inspect `libmain.so`, `libSDL2.so`, ELF32/ARM dependencies, manifest SDK/GL declarations, and absence of OpenGL desktop/GLES3/Vulkan/AAudio requirements.
 6. With the user's own Crash 1 disc, run `tools/regen_crash.sh --recomp` on a host, compile the resulting `recompiled_out.cpp` for ARMv7, and package its matching runtime config. Never commit the disc, generated proprietary game code, or extracted assets.

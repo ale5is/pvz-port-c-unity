@@ -1,4 +1,4 @@
-name: Crash 1 / shared PSXRecomp ARMv7 patch audit
+name: Crash 1 Android 5.1 ARMv7 native build
 
 on:
   push:
@@ -8,12 +8,14 @@ on:
       - "ports/crash-android5/patches/psxrecomp-android-armv7.patch"
       - "ports/crash-android5/patches/psxrecomp-game-template-armv7.patch"
       - "ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch"
+      - "ports/crash-android5/patches/psxrecomp-android5-gles2.patch"
       - ".github/workflows/crash1-psxrecomp-armv7-audit.yml"
   workflow_dispatch:
 
 jobs:
-  apply-pinned-upstream-patches:
+  android5-armv7-native:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -37,6 +39,7 @@ jobs:
           repository: PS1Recomp/ps1-recomp
           ref: 49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1
           path: build/ps1-recomp
+          submodules: recursive
 
       - name: Apply-check and apply ARMv7 overlay compiler/runtime patch
         run: |
@@ -78,9 +81,97 @@ jobs:
           for header in ('sys/mman.h', 'ucontext.h'):
               idx = next(i for i, line in enumerate(lines) if line.strip() == f'#include <{header}>')
               assert guard < idx < end, f'{header} must be inside the x86_64 Linux guard'
+          def guarded(index):
+              depth = 0
+              for line in lines[:index + 1]:
+                  directive = line.strip()
+                  if directive.startswith('#if '):
+                      depth += 1
+                  elif directive == '#endif':
+                      depth -= 1
+              return depth > 0
+          for token in ('backtrace(', 'backtrace_symbols', 'REG_RIP', 'REG_EFL', 'mprotect('):
+              refs = [i for i, line in enumerate(lines) if token in line]
+              assert refs, f'expected upstream diagnostic token {token}'
+              assert all(guarded(i) for i in refs), f'{token} must remain x86_64 Linux-only'
           PY
 
-      - name: Report remaining PS1Recomp desktop renderer dependency
+      - name: Apply-check and apply SDL2 Android GLES2 runtime port
         run: |
-          grep -n 'find_package(OpenGL REQUIRED)' build/ps1-recomp/ps1Runtime/CMakeLists.txt
-          grep -n 'renderer_opengl.cpp' build/ps1-recomp/ps1Runtime/CMakeLists.txt
+          git -C build/ps1-recomp apply --unidiff-zero --check \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-android5-gles2.patch"
+          git -C build/ps1-recomp apply --unidiff-zero \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/psxrecomp-android5-gles2.patch"
+          grep -q 'set(PS1_RENDERER_SOURCE src/gpu/renderer_android.cpp)' \
+            build/ps1-recomp/ps1Runtime/CMakeLists.txt
+          grep -q 'set_target_properties(ps1Runtime PROPERTIES OUTPUT_NAME main)' \
+            build/ps1-recomp/ps1Runtime/CMakeLists.txt
+          grep -q 'SDL_HINT_RENDER_DRIVER, "opengles2"' \
+            build/ps1-recomp/ps1Runtime/src/gpu/renderer_android.cpp
+          grep -q 'SDL_GetRendererInfo(renderer_, &info) != 0' \
+            build/ps1-recomp/ps1Runtime/src/gpu/renderer_android.cpp
+          grep -q 'SDL_GetPrefPath("Pavo", "Crash1")' \
+            build/ps1-recomp/ps1Runtime/src/main_host.cpp
+          grep -q 'config_path = "game.toml"' \
+            build/ps1-recomp/ps1Runtime/src/main_host.cpp
+          grep -q 'enable_language(C)' build/ps1-recomp/CMakeLists.txt
+          grep -q 'SDL_VULKAN OFF' build/ps1-recomp/CMakeLists.txt
+          if grep -q 'SDL_GL_GetCurrentWindow' build/ps1-recomp/ps1Runtime/src/main_host.cpp; then
+            test "$(grep -c '#if !defined(__ANDROID__)' build/ps1-recomp/ps1Runtime/src/main_host.cpp)" -ge 2
+          fi
+
+      - uses: android-actions/setup-android@v4
+      - name: Install Android NDK and CMake
+        run: sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"
+
+      - name: Configure PS1Recomp Android 5.1 / ARMv7 / GLES2 stub runtime
+        run: |
+          "$ANDROID_HOME/cmake/3.22.1/bin/cmake" \
+            -S build/ps1-recomp -B build/ps1-recomp-android \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=armeabi-v7a \
+            -DANDROID_PLATFORM=android-22 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DPS1RECOMP_BUILD_TESTS=OFF \
+            -DPS1RECOMP_BUILD_INTERFACE=OFF \
+            -DSDL_OPENGLES=ON \
+            -DSDL_VULKAN=OFF \
+            -DPS1RECOMP_USE_STUB=ON
+
+      - name: Build PS1Recomp Android ARMv7 native runtime and SDL2
+        run: |
+          "$ANDROID_HOME/cmake/3.22.1/bin/cmake" --build \
+            build/ps1-recomp-android --target ps1Runtime --parallel 2
+          mkdir -p build/crash1-native
+          MAIN="$(find build/ps1-recomp-android -type f -name libmain.so -print -quit)"
+          SDL2="$(find build/ps1-recomp-android -type f -name libSDL2.so -print -quit)"
+          test -n "$MAIN" && test -n "$SDL2"
+          cp "$MAIN" build/crash1-native/libmain.so
+          cp "$SDL2" build/crash1-native/libSDL2.so
+
+      - name: Verify Crash 1 ARMv7 ELF, SDL2 dependency and GLES2-only backend
+        run: |
+          READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          for lib in libmain.so libSDL2.so; do
+            "$READELF" -h "build/crash1-native/$lib" > "build/crash1-native/$lib.header"
+            grep -q 'Class:.*ELF32' "build/crash1-native/$lib.header"
+            grep -q 'Machine:.*ARM' "build/crash1-native/$lib.header"
+            grep -q 'Type:.*DYN' "build/crash1-native/$lib.header"
+          done
+          "$READELF" -d build/crash1-native/libmain.so | tee build/crash1-native/libmain.dynamic.txt
+          grep -q 'Shared library: \[libSDL2.so\]' build/crash1-native/libmain.dynamic.txt
+          "$READELF" -d build/crash1-native/libSDL2.so | tee build/crash1-native/libsdl2.dynamic.txt
+          grep -q 'libGLESv2.so' build/crash1-native/libsdl2.dynamic.txt
+          if grep -Eq 'libGL\.so|libGLESv3\.so|libvulkan\.so|libaaudio\.so' \
+              build/crash1-native/libmain.dynamic.txt build/crash1-native/libsdl2.dynamic.txt; then
+            echo 'Unexpected desktop GL, GLES3, Vulkan or AAudio dependency' >&2
+            exit 1
+          fi
+
+      - name: Upload Crash 1 Android 5.1 ARMv7 stub native runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash1-android5-api22-armv7-native-stub
+          path: build/crash1-native/*.so
+          if-no-files-found: error
+          retention-days: 14
