@@ -55,4 +55,23 @@ batch_for_size = recipe[recipe_start:recipe_end]
 if "self.renderer" in batch_for_size or "self.game_backend()?" not in batch_for_size:
     raise SystemExit("Recipe-book framebuffer sizing must use the active backend")
 
-print("Inventory, mount, controller and recipe-book UI active backend sizing: PASS")
+debug_options = (game_modules / "debug_options.rs").read_text(encoding="utf-8")
+cycle_start = debug_options.index("    fn cycle_debug_gui_scale(&mut self, back: bool) {")
+cycle_end = debug_options.index("    pub(super) fn draw_debug_options(&mut self, batch: &mut HudBatch) {", cycle_start)
+cycle_scale = debug_options[cycle_start:cycle_end]
+if "self.renderer" in cycle_scale or "self.game_backend()" not in cycle_scale:
+    raise SystemExit("Debug GUI-scale calculation must use the active backend")
+draw_start = cycle_end
+draw_end = debug_options.index("    pub(super) fn debug_options_click(&mut self) {", draw_start)
+draw_options = debug_options[draw_start:draw_end]
+if "self.renderer" in draw_options or "self.game_backend()" not in draw_options:
+    raise SystemExit("Debug-options overlay framebuffer sizing must use the active backend")
+
+native_panel = (game_modules / "native_panel.rs").read_text(encoding="utf-8")
+browser_start = native_panel.index("    fn browser_batch(&self) -> Option<HudBatch> {")
+browser_end = native_panel.index("    fn browser_sync(&mut self) -> Option<Owner> {", browser_start)
+browser_batch = native_panel[browser_start:browser_end]
+if "self.renderer" in browser_batch or "self.game_backend()?" not in browser_batch:
+    raise SystemExit("Native mod-panel framebuffer sizing must use the active backend")
+
+print("Inventory, menu, controller, recipe-book, debug-options and native-panel UI active backend sizing: PASS")

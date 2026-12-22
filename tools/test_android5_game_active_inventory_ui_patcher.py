@@ -8,7 +8,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "upstream/horizon-078/crates/horizon-client/src/game.rs"
 GAME_MODULES = ROOT / "upstream/horizon-078/crates/horizon-client/src/game"
-MODULE_NAMES = ("tweaks.rs", "mount_menu.rs", "pad_menu.rs", "recipe_book.rs")
+MODULE_NAMES = (
+    "tweaks.rs", "mount_menu.rs", "pad_menu.rs", "recipe_book.rs",
+    "debug_options.rs", "native_panel.rs",
+)
 SLOT = ROOT / "patches/horizon-078/renderer-game-native-slot.py"
 PATCHER = ROOT / "patches/horizon-078/renderer-game-active-inventory-ui.py"
 CHECKER = ROOT / "tools/check_android5_game_active_inventory_ui.py"

@@ -18,6 +18,8 @@ module_paths = {
     "mount_menu": game_modules / "mount_menu.rs",
     "pad_menu": game_modules / "pad_menu.rs",
     "recipe_book": game_modules / "recipe_book.rs",
+    "debug_options": game_modules / "debug_options.rs",
+    "native_panel": game_modules / "native_panel.rs",
 }
 if any(not path.is_file() for path in module_paths.values()):
     raise SystemExit("Missing Game inventory/menu module source")
@@ -49,8 +51,9 @@ migrate("    fn inventory_target(&self)", "    fn screen_button(", "inventory ta
 
 def migrate_module(
     path: Path, start_marker: str, end_marker: str, old: str, new: str, label: str,
+    module_text: str | None = None,
 ) -> str:
-    module = path.read_text(encoding="utf-8")
+    module = path.read_text(encoding="utf-8") if module_text is None else module_text
     start = module.find(start_marker)
     end = module.find(end_marker, start + 1)
     if start < 0 or end < 0:
@@ -105,7 +108,32 @@ migrated_modules = {
         "let r = self.game_backend()?;",
         "recipe-book framebuffer sizing",
     ),
+    "debug_options": migrate_module(
+        module_paths["debug_options"],
+        "    fn cycle_debug_gui_scale(&mut self, back: bool) {",
+        "    pub(super) fn draw_debug_options(&mut self, batch: &mut HudBatch) {",
+        "self.renderer.as_ref()",
+        "self.game_backend()",
+        "debug GUI-scale calculation",
+    ),
+    "native_panel": migrate_module(
+        module_paths["native_panel"],
+        "    fn browser_batch(&self) -> Option<HudBatch> {",
+        "    fn browser_sync(&mut self) -> Option<Owner> {",
+        "let r = self.renderer.as_ref()?;",
+        "let r = self.game_backend()?;",
+        "native mod-panel framebuffer sizing",
+    ),
 }
+migrated_modules["debug_options"] = migrate_module(
+    module_paths["debug_options"],
+    "    pub(super) fn draw_debug_options(&mut self, batch: &mut HudBatch) {",
+    "    pub(super) fn debug_options_click(&mut self) {",
+    "self\n            .renderer\n            .as_ref()",
+    "self.game_backend()",
+    "debug-options overlay framebuffer sizing",
+    migrated_modules["debug_options"],
+)
 
 capture_start = source.find("    fn capture(&mut self, capture: bool) {")
 capture_end = source.find("    fn apply_cursor_icon(", capture_start)
@@ -135,6 +163,7 @@ method_markers = {
     "mount_menu": "    pub(super) fn mount_click(&mut self, right: bool) -> bool {",
     "pad_menu": "    pub(super) fn gui_scale(&self) -> Option<HudBatch> {",
     "recipe_book": "    fn batch_for_size(&self) -> Option<HudBatch> {",
+    "native_panel": "    fn browser_batch(&self) -> Option<HudBatch> {",
 }
 for name, path in module_paths.items():
     module = migrated_modules[name]
@@ -142,6 +171,16 @@ for name, path in module_paths.items():
     end = module.find("\n    }", start + 1)
     if start < 0 or end < 0 or "self.renderer" in module[start:end]:
         raise SystemExit("Game " + name + " viewport method still reads the concrete WGPU owner")
+
+debug_options = migrated_modules["debug_options"]
+for start_marker, end_marker in (
+    ("    fn cycle_debug_gui_scale(&mut self, back: bool) {", "    pub(super) fn draw_debug_options(&mut self, batch: &mut HudBatch) {"),
+    ("    pub(super) fn draw_debug_options(&mut self, batch: &mut HudBatch) {", "    pub(super) fn debug_options_click(&mut self) {"),
+):
+    start = debug_options.find(start_marker)
+    end = debug_options.find(end_marker, start + 1)
+    if start < 0 or end < 0 or "self.renderer" in debug_options[start:end]:
+        raise SystemExit("Game debug-options viewport methods still read the concrete WGPU owner")
 
 original = game_path.read_text(encoding="utf-8")
 if source != original:
@@ -165,4 +204,4 @@ for name, path in module_paths.items():
         temporary_path = Path(temporary.name)
     os.replace(temporary_path, path)
 
-print("Inventory drag, sort/mount hit testing, controller menu and recipe-book sizing now use the active backend.")
+print("Inventory, menu, controller, recipe-book, debug-options and native-panel UI sizing now use the active backend.")
