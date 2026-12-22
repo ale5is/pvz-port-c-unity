@@ -692,7 +692,10 @@ jobs:
       - name: Check live GLES2 integration readiness (non-blocking for compile)
         id: live_renderer_gate
         continue-on-error: true
-        run: python3 tools/check_android5_live_renderer_integration.py "$RUNNER_TEMP/horizon-078"
+        run: |
+          python3 tools/test_android5_live_renderer_workflow_contract.py
+          python3 tools/test_android5_frame_gate_contract.py
+          python3 tools/check_android5_live_renderer_integration.py "$RUNNER_TEMP/horizon-078"
 
       - name: Verify Frame v1 field44/45/46 terrain shader paths and native bridges
         working-directory: ${{ github.workspace }}

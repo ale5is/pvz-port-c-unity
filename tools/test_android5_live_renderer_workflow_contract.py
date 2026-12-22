@@ -1,0 +1,49 @@
+"""Regression tests for Android 5 workflow contract false positives."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from android5_workflow_contract import workflow_contract_blockers
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
+DIAGNOSTIC_GATE = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
+
+
+class WorkflowContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.workflow = WORKFLOW.read_text(encoding="utf-8")
+
+    def test_current_armv7_low_memory_library_workflow_is_accepted(self):
+        self.assertEqual(workflow_contract_blockers(self.workflow), [])
+
+    def test_armv7_feature_set_is_checked_exactly(self):
+        broken = self.workflow.replace(
+            "--features audio,android5-low-memory",
+            "--features audio",
+            1,
+        )
+        self.assertTrue(any("low-memory Android feature" in item for item in workflow_contract_blockers(broken)))
+
+    def test_native_library_artifact_upload_is_not_mistaken_for_apk_upload(self):
+        self.assertIn("Upload the ARMv7 API-22 native library artifact", self.workflow)
+        self.assertNotIn("Build API-22 ARMv7 diagnostic APK", self.workflow)
+        self.assertFalse(any("Diagnostic APK workflow" in item for item in workflow_contract_blockers(self.workflow)))
+
+    def test_partial_diagnostic_apk_sequence_is_rejected(self):
+        broken = self.workflow + "\n      - name: Upload API-22 ARMv7 diagnostic APK\n        uses: actions/upload-artifact@v4\n"
+        self.assertTrue(any("complete guarded prepare/build/upload" in item for item in workflow_contract_blockers(broken)))
+
+    def test_complete_diagnostic_apk_sequence_requires_manual_dispatch(self):
+        guarded = self.workflow + f"\n      - name: Prepare official game tables and resources\n        {DIAGNOSTIC_GATE}\n      - name: Build API-22 ARMv7 diagnostic APK\n        {DIAGNOSTIC_GATE}\n      - name: Upload API-22 ARMv7 diagnostic APK\n        {DIAGNOSTIC_GATE}\n"
+        self.assertFalse(any("Diagnostic APK workflow" in item for item in workflow_contract_blockers(guarded)))
+
+    def test_unprotected_diagnostic_step_is_rejected(self):
+        unguarded = self.workflow + "\n      - name: Build API-22 ARMv7 diagnostic APK\n        if: github.event_name == 'push'\n"
+        self.assertTrue(any("complete guarded prepare/build/upload" in item for item in workflow_contract_blockers(unguarded)))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -7158,3 +7158,32 @@ Rust/FFI call order, cached uniform path and GLSL ES 1.00 source. The Windows
 workspace has no local C++ compiler or glslang installation, so native test
 execution and shader compilation remain CI checks rather than locally claimed
 results.
+
+## 103. ARMv7/API-22 library build and Frame weather fixture correction (2026-12-21)
+
+GitHub Actions run #1953 (`50928480617`) compiled the pinned Horizon 0.7.8 Android native library successfully from repository commit `e98778cabeebd3780e416d936b86720b706692f1`. The build used Rust 1.95.0, NDK 27.2.12479018, `armv7-linux-androideabi`, Android API 22, and the `audio,android5-low-memory` feature set. `cargo build --lib --no-default-features` produced a 140,042,996-byte `libhorizon_android.so`. Inspection of the uploaded binary confirms ELF32, little-endian, ARM, EABI5, soft-float. Its SHA-256 is `7e3860b67d1402c0057f618b3935fae270936380de47e1dbad786ed6fe676434`.
+
+Artifact `17493223089` was uploaded as `horizon-078-android5-armv7-api22-e98778cabeebd3780e416d936b86720b706692f1` (29,331,413-byte ZIP; SHA-256 `94e08e920cd675d2f90a2d7481c0e50bc24efa2d3da9b290f3e4e3dd9fad4051`). The artifact's build metadata explicitly records `apk_built=false` and `device_tested=false`. ELF `DT_NEEDED` inspection found `libc++_shared.so` in addition to Android system libraries; the first artifact contained only the game `.so`, so the workflow now stages the NDK's ARMv7 `libc++_shared.so` and checksums both files with relative paths. This corrects the native-library handoff package, not APK packaging.
+
+The host audit job in #1953 failed only after the Rust Frame v1 fixture test passed, when the C++ `FrameViewV1` reader rejected field 42 with `InvalidCount`. The fixture incorrectly described a single 80-byte weather vertex; the Frame contract requires a complete four-vertex quad. Commit `5ce6b3a0b0f2d4fbbcb3ec6146b44c23f762c469` updates the fixture to assert four 80-byte records. Run #1954 (`50930134370`) for that commit was cancelled before jobs started; the corrected C++ readback still needs a fresh CI result. This is a fixture correction, not a production serializer change.
+
+The successful ARMv7 build is limited to native-library compilation. It does not validate the cancelled commit, full GLES2 Frame pass parity, APK creation, Android 5.1 installation, or Mali-450 rendering. The Loading-to-Game transfer remains deferred and fail-closed while the master migration ledger still lists unsupported Frame families and Game consumers.
+## 104. Corrected Frame v1 weather fixture passes the host audit (2026-12-22)
+
+GitHub Actions run #1957 (`50930835597`) on commit `4d34b3a4b72ca13acfd301260762e660d2204715` passed the complete separate host-audit job. The generated Rust Frame v1 validator ran 62 tests with zero failures; the real upstream Frame encoder and direct arena writer remained byte-identical; the C++ `FrameViewV1` fixture accepted the Rust-produced packet and verified populated fields, including the corrected field-42 four-vertex weather quad. The aggregate allocation-budget test also passed, including the assertion that production `encode_frame_fields` does not allocate `OwnedFrameField` values per field. The host job passed its Frame schema/WGSL/ABI, patcher idempotence and C++ readback checks. This is host validation, not an Android build or device result.
+
+The source-integration/optional ARMv7 job in the same run was still executing its world-border pass check when this note was written. Its later source integration, live-readiness report, ARMv7 library output and `libc++_shared.so` artifact must be recorded separately after completion. The migration-readiness gate remains open.
+## 105. Full host/source integration and ARMv7 artifact pass (2026-12-22)
+
+GitHub Actions run #1957 (`50930835597`) completed successfully on commit `4d34b3a4b72ca13acfd301260762e660d2204715`. The host-audit job passed 62 generated Rust Frame v1 tests, the real Rust direct-writer/C++ `FrameViewV1` readback, the corrected four-vertex field-42 weather fixture, aggregate allocation-budget tests, and the source/ABI/patcher checks. The source-integration job also passed the HUD/screen-effects compile, Frame field 58 world-border shader/host tests, Game WGPU consumer-boundary compile, EGL-generation VBO recovery tests, and the live integration audit stage. The ARMv7/API-22 native-library build and artifact upload both succeeded.
+
+Artifact `17494239818` (`horizon-078-android5-armv7-api22-4d34b3a4b72ca13acfd301260762e660d2204715`) is 29,782,664 bytes, ZIP SHA-256 `81fbdd70e9236d4f9adf569b7624bdacba9ca9fa01594e753c4017b2f4b969a3`. It contains:
+
+- `libhorizon_android.so`: 140,042,996 bytes; SHA-256 `b4a1aa5134fd3846527a50afd5fdccdfb2eaf813a0f11db74641960c1678d683`.
+- `libc++_shared.so`: 1,301,936 bytes; SHA-256 `4df8b2e81690dd1393a94f65c18b41e5b91494b10b21415823a94ab6bb81018a`.
+
+`readelf` confirms both are ELF32 little-endian ARM EABI5 soft-float. The game library's `DT_NEEDED` entries include `libc++_shared.so`, `libEGL.so`, `libGLESv2.so`, `libandroid.so`, `liblog.so`, `libdl.so`, `libm.so`, and `libc.so`; the packaged C++ runtime itself depends only on Android system `libc`, `libm`, and `libdl`. Build metadata records Horizon pin `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`, API 22, NDK 27.2.12479018, Rust 1.95.0, features `audio,android5-low-memory`, `apk_built=false`, and `device_tested=false`.
+
+The live-readiness report still contains two checker false positives: it expects the older `audio`-only feature command and counts three ARMv7 condition occurrences although the current guarded workflow has five; it also mistakes the native-library `actions/upload-artifact@v4` step for a partial diagnostic-APK upload. A new workflow-contract helper and regression tests now correct both. The report also omits a real required Frame blocker: the GLES2 runtime still fail-closes `Frame.title` as `title panorama frames`. The four reported Loading/Runtime handoff blockers therefore do not authorize activating `renderer-loading-game-handoff.py`; the title panorama must be implemented and tested first. Keep that patcher deferred and preserve the one-owner EGL rule.
+
+This run proves native-library compilation and packaging only. It does not prove APK creation, Android 5.1 installation, Mali-450 runtime rendering, 60 FPS, or complete menu/title parity.

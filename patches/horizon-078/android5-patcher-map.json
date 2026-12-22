@@ -1139,6 +1139,16 @@
       "file": "test_android5_loading_android_gles2_only_patcher.py",
       "runs_after": "renderer-loading-android-gles2-only.py",
       "purpose": "TDD red/green, Android WGPU-owner and unsupported-mode rejection, desktop WGPU preservation, idempotence and conflict rejection."
+    },
+    {
+      "file": "test_android5_live_renderer_workflow_contract.py",
+      "runs_after": "renderer-loading-android-gles2-only.py",
+      "purpose": "Regression-tests the API-22 ARMv7 low-memory build command, exact guarded step count, and separation between native-library artifact upload and optional diagnostic APK packaging."
+    },
+    {
+      "file": "test_android5_frame_gate_contract.py",
+      "runs_after": "renderer-loading-android-gles2-only.py",
+      "purpose": "Ensures the live-readiness checker keeps Frame.title title-panorama rejection as a blocker until a native title panorama draw is wired and the fail-closed gate is removed."
     }
   ]
 }

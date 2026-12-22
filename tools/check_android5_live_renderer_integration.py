@@ -5,6 +5,9 @@ import json
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from android5_frame_gate_contract import required_frame_gate_blockers
+
 if len(sys.argv) != 2:
     raise SystemExit("usage: check_android5_live_renderer_integration.py <horizon-source-root>")
 root = Path(sys.argv[1]).resolve()
@@ -31,62 +34,8 @@ streaming_contract = read_repo("patches/horizon-078/ANDROID5-GAME-STREAMING-MIGR
 backend_adapter_audit = read_repo("patches/horizon-078/ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md")
 
 diagnostic_workflow = read_repo(".github/workflows/pavohorizon-078-android22-diagnostic.yml")
-validation_job_condition = "if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}"
-diagnostic_only_condition = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
-armv7_push_build_condition = "if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)"
-armv7_build_command = 'cargo "+$RUST_TOOLCHAIN" build --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio'
-game_host_compile_step = "Compile the Game WGPU consumer boundary and run section-upload tests"
-game_host_compile_command = "cargo test -p horizon-client --bin horizon-client game::stream_upload::tests"
-if diagnostic_workflow.count(validation_job_condition) != 1:
-    blockers.append("Android 5 API-22 source integration must run on pushes or explicit workflow_dispatch validation")
-if "VALIDATION_MODE: static-only" not in diagnostic_workflow:
-    blockers.append("Push and non-build workflow runs must default to static-only validation")
-if ("build_armv7_library:" not in diagnostic_workflow
-        or diagnostic_workflow.count("inputs.run_validation && inputs.build_armv7_library") != 3
-        or diagnostic_workflow.count(armv7_push_build_condition) != 3):
-    blockers.append("ARMv7 compilation must require either the explicit manual input or the one-shot [armv7-validation] commit marker")
-if diagnostic_workflow.count(armv7_build_command) != 1:
-    blockers.append("The workflow must contain exactly one API-22 ARMv7 native-library build command")
-for target_setup in (
-    'RUST_TOOLCHAIN="$(awk -F \'"\' \'/^channel[[:space:]]*=/ { print $2; exit }\' "$RUNNER_TEMP/horizon-078/rust-toolchain.toml")"',
-    'rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target armv7-linux-androideabi',
-    'rustup target add --toolchain "$RUST_TOOLCHAIN" armv7-linux-androideabi',
-    'rustup target list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx armv7-linux-androideabi',
-    'echo "RUST_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"',
-):
-    if target_setup not in diagnostic_workflow:
-        blockers.append("The ARMv7 build must install and verify the target for Horizon's pinned Rust toolchain: " + target_setup)
-if ("uses: android-actions/setup-android@v3" not in diagnostic_workflow
-        or "armv7a-linux-androideabi22-clang" not in diagnostic_workflow
-        or "VALIDATION_MODE=armv7-api22-library" not in diagnostic_workflow):
-    blockers.append("The authorized ARMv7 build must install the NDK API-22 toolchain and report its build mode")
-live_gate_at = diagnostic_workflow.find("tools/check_android5_live_renderer_integration.py")
-armv7_build_at = diagnostic_workflow.find("Build the ARMv7 API-22 Android native library (no APK)")
-if live_gate_at < 0 or armv7_build_at < 0 or armv7_build_at < live_gate_at:
-    blockers.append("ARMv7 compilation must occur only after the complete static live-renderer gate")
-game_host_compile_at = diagnostic_workflow.find(game_host_compile_step)
-game_host_compile_command_at = diagnostic_workflow.find(game_host_compile_command)
-if (game_host_compile_at < live_gate_at or game_host_compile_command_at < game_host_compile_at
-        or game_host_compile_at > armv7_build_at or game_host_compile_command_at > armv7_build_at):
-    blockers.append("The complete Game WGPU consumer boundary must compile after all Game adapter patchers and the live gate, before ARMv7 cross-compilation")
-if "gradle" in diagnostic_workflow.lower() and "Build API-22 ARMv7 diagnostic APK" in diagnostic_workflow:
-    blockers.append("The source-validation workflow must not build or package an APK")
-diagnostic_steps = (
-    "Prepare official game tables and resources",
-    "Build API-22 ARMv7 diagnostic APK",
-    "uses: actions/upload-artifact@v4",
-)
-present_diagnostic_steps = [step_name for step_name in diagnostic_steps if step_name in diagnostic_workflow]
-if present_diagnostic_steps and len(present_diagnostic_steps) != len(diagnostic_steps):
-    blockers.append("Diagnostic APK workflow must either omit packaging entirely or include the complete guarded prepare/build/upload sequence")
-if present_diagnostic_steps and diagnostic_workflow.count(diagnostic_only_condition) != 3:
-    blockers.append("Diagnostic APK preparation, packaging and upload must require an explicit manual diagnostic dispatch; pushes may only validate")
-for step_name in present_diagnostic_steps:
-    step_start = diagnostic_workflow.find(step_name)
-    if step_start < 0:
-        blockers.append("Diagnostic workflow is missing expected step: " + step_name)
-    elif diagnostic_workflow.find("if: github.event_name == 'push'", step_start, diagnostic_workflow.find("\n      - ", step_start + 1)) >= 0:
-        blockers.append("A source push can still package diagnostic output at step: " + step_name)
+from android5_workflow_contract import workflow_contract_blockers
+blockers.extend(workflow_contract_blockers(diagnostic_workflow))
 
 native_build_lifecycle = read_repo("patches/horizon-078/gles2-native-build.py")
 egl_owner_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_egl_owner.cpp")
@@ -873,6 +822,7 @@ else:
     ):
         if marker not in supported_frame:
             blockers.append("GLES2 partial frame must fail closed on unsupported frame content: " + marker)
+    blockers.extend(required_frame_gate_blockers(supported_frame))
     for marker in (
         "let frame_cave_culling = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(19)?, 19)?;",
         "self.prepare_visible_sections(frame_cave_culling)?;",
