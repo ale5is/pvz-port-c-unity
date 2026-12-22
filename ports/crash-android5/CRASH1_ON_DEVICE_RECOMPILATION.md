@@ -4,11 +4,10 @@ Updated 2026-12-22. This document tracks the install-first, select-disc,
 compile-on-phone product. The earlier private precompiled APK is not this
 product and must not be presented as such.
 
-## Latest validation snapshot (2026-12-22; branch HEAD `d4a0ca339ce7d58ab9c42a1e233c7a6597efef4a`)
+## Latest validation snapshot (2026-12-22; workflow correction after `db8697d` is pending validation)
 
-- The latest build-tools job in [bootstrap run #51145335793](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51145335793) passed and uploaded `crash1-ondevice-tools-api22-armv7` (8,483,370 bytes). This contains the ARMv7/API22 analyzer/recompiler tools and data, not the final APK.
-- The Clang/LLD job in [#51145335793](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51145335793) has passed checkout, LLD ELF-only patching, Android SDK/NDK installation and is configuring the self-hosted Android ARMv7/API22 build. It has not uploaded the compiler artifact yet.
-- Latest source run [#51146222905](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51146222905), code commit `d4a0ca3`, has passed the analyzer/recompiler build-tools job; its Clang/LLD job is installing/configuring the Android toolchain and its native audit [#51146223039](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51146223039) is still in progress. No compiler artifact or APK is available from that run yet.
+- Bootstrap run [#51164933266](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51164933266), source commit `db8697d`, passed the ARMv7 analyzer/recompiler build and cached Clang/LLD artifact verification. The emulator booted Android 5.1 ARMv7, but smoke failed because `/system/bin/sh` has no `unzip` command; the compiler was not invoked and APK packaging was skipped.
+- The current workflow correction converts the ZIP to TAR on the macOS runner without extracting case-distinct paths there, then pushes and extracts the TAR on Android. This avoids both the macOS case-folding collision and the absent Android `unzip` binary. It is not yet validated by CI.
 - Earlier compiler run [#51144437063](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51144437063) passed Clang/LLD configuration and the reduced Ninja graph check, and is building the 2,684-task compiler graph. Its build-tools job passed. This run can seed the compiler cache, but its app source predates the newest generated-output hash checks.
 - Native runtime/module audit [#51144938958](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51144938958) passed all 28 steps at commit `e9adc13fd33967a2913814385862244535149bc2`: Android API22 ARMv7 GLES2 runtime and SDL2 build, analyzer/recompiler ELF checks, versioned module ABI, real wrapper fixture, fmt header-only/link flags and generated config-path rewrite. The same audit is running on the latest source in [#51145335744](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51145335744).
 - The emulator failure in [#51096297912](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51096297912) was QEMU2 rejecting the ARM guest (`CPU Architecture 'arm' is not supported by the QEMU2 emulator`). The attempted Linux legacy-emulator download was also invalid; the workflow now builds on Ubuntu and moves the API22 ARMv7 emulator smoke test to a separate `macos-15-intel` job using Google's legacy Darwin Emulator 30.0.26 package. This new smoke path has not passed yet.
@@ -218,7 +217,12 @@ repository; no upstream source was copied into this public repository).
 2. GitHub Actions builds the ARMv7/API22 self-hosted Clang/LLD toolchain from
    pinned LLVM 20.1.8, assembles the API22 sysroot and compiler-rt archive,
    validates its ELF dependencies, then uploads/caches it before emulator
-   validation. Clang/LLD and the ARMv7 analyzer/recompiler artifacts passed their GitHub jobs in [#51157622984](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51157622984), but emulator smoke failed before compilation: the compiler ZIP contains case-distinct NDK headers that collide on macOS's case-insensitive filesystem. Inspection confirmed there are no exact duplicate ZIP paths. Commit `fad3fbb` only cleared the destination and did not fix this. Commit `db8697d` now pushes the archive intact and extracts it on the Android emulator's case-sensitive filesystem; this correction still needs a passing CI run.
+   validation. The emulator boot and artifact verification passed in
+   [#51164933266](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51164933266),
+   but smoke stopped before compilation because Android 5.1 has no `unzip`
+   executable. The current workflow converts ZIP members to TAR on the macOS
+   runner (without extracting case-distinct paths there) and extracts that TAR
+   on Android. The TAR path still needs a passing CI run.
 3. The install-first APK workflow stages the runtime, analyzer/recompiler,
    compiler ZIP, sysroot and headers. It verifies minSdk 22, `armeabi-v7a`,
    GLES2, required runtime libraries and absence of private disc/generated
