@@ -69,6 +69,21 @@ def main() -> None:
         ):
             raise SystemExit("Active entity patcher is not byte-idempotent across Game and tick modules")
 
+        broken = root / "missing-block-entity-break-pass"
+        broken_game = broken / "crates/horizon-client/src/game.rs"
+        broken_game.parent.mkdir(parents=True, exist_ok=True)
+        broken_game.write_text(
+            migrated.replace('self.mark_stage(out.len(), "DESTROY");', "", 1),
+            encoding="utf-8",
+        )
+        broken_modules = broken_game.parent / "game"
+        broken_modules.mkdir(parents=True, exist_ok=True)
+        (broken_modules / "block_entity_anims.rs").write_text(migrated_anims, encoding="utf-8")
+        (broken_modules / "render_tick.rs").write_text(migrated_ticks, encoding="utf-8")
+        red = run(sys.executable, str(CHECKER), str(broken), success=False)
+        if 'self.mark_stage(out.len(), "DESTROY");' not in red.stderr:
+            raise SystemExit("Block-entity checker did not detect the missing destroy-stage overlay pass")
+
         conflict = root / "conflict"
         conflict_game = conflict / "crates/horizon-client/src/game.rs"
         conflict_game.parent.mkdir(parents=True, exist_ok=True)

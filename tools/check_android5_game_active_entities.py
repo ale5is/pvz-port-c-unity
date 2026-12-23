@@ -26,6 +26,26 @@ if "if let Some(r) = Self::game_backend_from(&self.renderer, &self.native_backen
 if method.count("visible_block_entities(self.settings.chunk_fade)") != 2:
     raise SystemExit("Both vanilla and mod block entities must preserve chunk-fade visibility")
 for marker in (
+    "let scene = horizon_client::block_entity_render::Scene {",
+    "let view = self.view_frustum;",
+    "let off_screen = |state: u32|",
+    '"minecraft:beacon"',
+    '"minecraft:end_gateway"',
+    '"minecraft:structure_block"',
+    '"minecraft:test_instance_block"',
+    "v.intersects(o - glam::Vec3::ONE, o + glam::Vec3::splat(2.0))",
+    "let visible =",
+    "self.res.block_entity_render().renders(*state)",
+    "self.mark_block_entity(start, block.1);",
+    "self.cull_entity_vertices(&mut out, start);",
+    "self.res\n                        .block_entity_render()\n                        .render(&scene, std::iter::once(block), &mut out);",
+    "self.res\n                    .block_entity_render()\n                    .render(&scene, visible, &mut out);",
+    "let mods =",
+    "!self.res.block_entity_render().renders(*state)",
+    "self.mod_block_entity_geometry(mods, camera, alpha as f32, &mut out);",
+    'self.mark_stage(out.len(), "DESTROY");',
+    "for &(pos, stage) in &cracks {",
+    "render_breaking(&scene, pos, state.0, stage, &mut out)",
     "std::iter::once(block)",
     "self.res.block_entity_render()",
     "visible, &mut out",
@@ -34,6 +54,18 @@ for marker in (
 ):
     if marker not in method:
         raise SystemExit("Block-entity extraction lost existing vanilla/mod behavior: " + marker)
+ordered_block_entity_stages = (
+    "let scene = horizon_client::block_entity_render::Scene {",
+    "let view = self.view_frustum;",
+    "let visible =",
+    "let mods =",
+    'self.mark_stage(out.len(), "DESTROY");',
+    "for &(pos, stage) in &cracks {",
+    "// Experience orbs (ExperienceOrbRenderer).",
+)
+stage_positions = [method.find(marker) for marker in ordered_block_entity_stages]
+if any(position < 0 for position in stage_positions) or stage_positions != sorted(stage_positions):
+    raise SystemExit("Block entities, mod renderers and breaking overlays must retain their upstream order before experience orbs")
 if "let pack_shadows =\n            self.dim == Dim::Overworld && self.game_backend()" not in method:
     raise SystemExit("Entity-shadow capability must remain Overworld-only")
 
@@ -48,5 +80,18 @@ if f"if let Some(r) = {active_owner} {{" not in render_tick:
     raise SystemExit("Campfire particle extraction must use the active backend, including GLES2")
 if "if let Some(r) = &self.renderer {" in render_tick:
     raise SystemExit("Campfire particles still disappear when Android has only the native backend")
+
+backend_template = Path(__file__).resolve().parents[1] / "patches/horizon-078/game/gles2_game_backend.rs"
+backend = backend_template.read_text(encoding="utf-8")
+for marker in (
+    "fn visible_block_entities(",
+    "self.runtime.visible_block_entities(fade_seconds)",
+    "fn block_entity_revision(&self) -> u64",
+    "self.runtime.block_entity_revision()",
+    "fn visit_block_entities(&self, visitor: &mut dyn FnMut(&[i32; 3], u32))",
+    "self.runtime.visit_block_entities(visitor)",
+):
+    if marker not in backend:
+        raise SystemExit("GLES2 Game backend lost resident block-entity forwarding: " + marker)
 
 print("Game entity shadow and vanilla/mod block-entity active-backend dispatch: PASS")
