@@ -81,8 +81,8 @@ def main() -> None:
         (broken_modules / "block_entity_anims.rs").write_text(migrated_anims, encoding="utf-8")
         (broken_modules / "render_tick.rs").write_text(migrated_ticks, encoding="utf-8")
         red = run(sys.executable, str(CHECKER), str(broken), success=False)
-        if 'self.mark_stage(out.len(), "DESTROY");' not in red.stderr:
-            raise SystemExit("Block-entity checker did not detect the missing destroy-stage overlay pass")
+        if "world DESTROY overlays must remain after PARTICLES" not in red.stderr:
+            raise SystemExit("Block-entity checker did not detect the missing block-entity DESTROY marker")
 
         conflict = root / "conflict"
         conflict_game = conflict / "crates/horizon-client/src/game.rs"

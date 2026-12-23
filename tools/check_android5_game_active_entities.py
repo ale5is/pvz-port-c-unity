@@ -54,18 +54,39 @@ for marker in (
 ):
     if marker not in method:
         raise SystemExit("Block-entity extraction lost existing vanilla/mod behavior: " + marker)
-ordered_block_entity_stages = (
-    "let scene = horizon_client::block_entity_render::Scene {",
-    "let view = self.view_frustum;",
-    "let visible =",
-    "let mods =",
-    'self.mark_stage(out.len(), "DESTROY");',
-    "for &(pos, stage) in &cracks {",
-    "// Experience orbs (ExperienceOrbRenderer).",
-)
-stage_positions = [method.find(marker) for marker in ordered_block_entity_stages]
-if any(position < 0 for position in stage_positions) or stage_positions != sorted(stage_positions):
-    raise SystemExit("Block entities, mod renderers and breaking overlays must retain their upstream order before experience orbs")
+scene_pos = method.find("let scene = horizon_client::block_entity_render::Scene {")
+view_pos = method.find("let view = self.view_frustum;")
+visible_pos = method.find("let visible =")
+mods_pos = method.find("let mods =")
+destroy_positions = []
+destroy_marker = 'self.mark_stage(out.len(), "DESTROY");'
+cursor = 0
+while (position := method.find(destroy_marker, cursor)) >= 0:
+    destroy_positions.append(position)
+    cursor = position + len(destroy_marker)
+crack_positions = []
+crack_marker = "for &(pos, stage) in &cracks {"
+cursor = 0
+while (position := method.find(crack_marker, cursor)) >= 0:
+    crack_positions.append(position)
+    cursor = position + len(crack_marker)
+block_break_pos = method.find("render_breaking(&scene, pos, state.0, stage, &mut out)")
+experience_pos = method.find("// Experience orbs (ExperienceOrbRenderer).")
+particles_pos = method.find('self.mark_stage(out.len(), "PARTICLES");')
+if (
+    min(scene_pos, view_pos, visible_pos, mods_pos, block_break_pos, experience_pos, particles_pos) < 0
+    or scene_pos > view_pos
+    or view_pos > visible_pos
+    or visible_pos > mods_pos
+    or len(destroy_positions) != 2
+    or len(crack_positions) != 2
+    or not (mods_pos < destroy_positions[0] < crack_positions[0] < block_break_pos < experience_pos)
+    or not (experience_pos < particles_pos < destroy_positions[1] < crack_positions[1])
+):
+    raise SystemExit(
+        "Block-entity breaking overlays must precede experience orbs, while world DESTROY overlays "
+        "must remain after PARTICLES in the original frame order"
+    )
 if "let pack_shadows =\n            self.dim == Dim::Overworld && self.game_backend()" not in method:
     raise SystemExit("Entity-shadow capability must remain Overworld-only")
 
