@@ -111,8 +111,8 @@ def main() -> None:
         packs = (fixture / FILES[3]).read_text(encoding="utf-8")
         if game.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 2:
             raise AssertionError("only same-Streaming reset paths should directly free pending meshes; save paths must re-dirty and use the helper")
-        if remote.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 1:
-            raise AssertionError("remote reset must release the old queue only before Streaming replacement")
+        if remote.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 2:
+            raise AssertionError("remote login and in-place dimension changes must release pending meshes; the post-replacement clear must not")
         if packs.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 1:
             raise AssertionError("resource reload must release old pending meshes before clearing the queue")
         helper_start = game.index("fn release_pending_uploads_for_save(&mut self)")

@@ -123,7 +123,7 @@ def main() -> None:
             offset = found + len(call)
 
     assert_release_before_clear(game, 2, "Game reset paths")
-    assert_release_before_clear(remote, 1, "remote lifecycle")
+    assert_release_before_clear(remote, 2, "remote lifecycle")
     assert_release_before_clear(packs, 1, "resource-pack reload")
     require("self.streaming.release_mesh_bytes(" in game
             and "self.streaming.free(outcome.free);" in game,
