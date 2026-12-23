@@ -2266,7 +2266,7 @@ impl FrameArenaWriter {{
         drawable_height: u32,
     ) -> Result<Self, FrameError> {{
         Self::new_with_storage_gate(
-            layout, window_generation, frame_id, drawable_width, drawable_height, || {{}}
+            layout, window_generation, frame_id, drawable_width, drawable_height, |_| Ok(())
         )
     }}
 
@@ -2278,7 +2278,7 @@ impl FrameArenaWriter {{
         drawable_height: u32,
         before_payload_storage: F,
     ) -> Result<Self, FrameError>
-    where F: FnOnce(), {{
+    where F: FnOnce(usize) -> Result<(), FrameError>, {{
         if drawable_width == 0 || drawable_height == 0 ||
             drawable_width > MAX_DRAWABLE_DIMENSION || drawable_height > MAX_DRAWABLE_DIMENSION {{
             return Err(FrameError::InvalidDimensions);
@@ -2291,8 +2291,9 @@ impl FrameArenaWriter {{
         // Reserve the small descriptor array before the single final payload arena.
         let mut fields = Vec::new();
         fields.try_reserve_exact(FIELD_COUNT).map_err(|_| FrameError::FrameTooLarge)?;
-        before_payload_storage();
         let storage_len = layout.storage_bytes / size_of::<AlignedBytes>();
+        before_payload_storage(storage_len.checked_mul(size_of::<AlignedBytes>())
+            .ok_or(FrameError::FrameTooLarge)?)?;
         let mut storage = Vec::new();
         storage.try_reserve_exact(storage_len).map_err(|_| FrameError::FrameTooLarge)?;
         storage.resize(storage_len, AlignedBytes::default());
@@ -3123,12 +3124,13 @@ mod tests {{
             storage_bytes: largest_storage,
             aggregate_bytes: largest_aggregate,
         }};
-        let mut accepted_storage_started = false;
+        let mut accepted_storage_bytes = 0usize;
         let accepted = FrameArenaWriter::new_with_storage_gate(
             accepted_layout, 1, 1, 320, 240,
-            || accepted_storage_started = true,
+            |requested_bytes| {{ accepted_storage_bytes = requested_bytes; Ok(()) }},
         ).unwrap();
-        assert!(accepted_storage_started);
+        assert_eq!(accepted_storage_bytes, largest_storage,
+            "the sole payload arena request must equal the preflighted aligned byte budget");
         assert_eq!(
             accepted.storage.len() * size_of::<AlignedBytes>(),
             largest_storage,
@@ -3143,11 +3145,23 @@ mod tests {{
         let mut rejected_storage_started = false;
         let rejected = FrameArenaWriter::new_with_storage_gate(
             rejected_layout, 1, 2, 320, 240,
-            || rejected_storage_started = true,
+            |_| {{ rejected_storage_started = true; Ok(()) }},
         );
         assert_eq!(rejected.err(), Some(FrameError::FrameTooLarge));
         assert!(!rejected_storage_started,
             "the first aligned budget unit above the limit must fail before storage reservation");
+
+        let mut injected_failure_requested = 0usize;
+        let allocation_failure = FrameArenaWriter::new_with_storage_gate(
+            accepted_layout, 1, 3, 320, 240,
+            |requested_bytes| {{
+                injected_failure_requested = requested_bytes;
+                Err(FrameError::FrameTooLarge)
+            }},
+        );
+        assert_eq!(allocation_failure.err(), Some(FrameError::FrameTooLarge));
+        assert_eq!(injected_failure_requested, largest_storage,
+            "an allocation failure must report the exact preflighted request and return before arena allocation");
     }}
 
     #[test]

@@ -143,8 +143,9 @@ require("struct FrameArenaWriter" in generated
         and "destination[..source.len()].copy_from_slice(source)" in generated,
         "FrameArenaWriter must reserve the descriptor/final aligned arena once and copy each field into its preflighted span")
 require("fn new_with_storage_gate<F>(" in generated
-        and "before_payload_storage();" in generated,
-        "the direct writer must expose a test-only-observable gate after budget validation and before final arena reservation")
+        and "before_payload_storage(" in generated
+        and "checked_mul(size_of::<AlignedBytes>())" in generated,
+        "the direct writer must expose the exact aligned payload reservation request after budget validation and before final arena reservation")
 require("fn push_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8])" in generated
         and "fn write_field_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8])" in generated,
         "the live FrameArenaWriter must accept borrowed field bytes without first constructing OwnedFrameField")
@@ -252,10 +253,12 @@ require("largest_storage" in boundary_test and "largest_aggregate" in boundary_t
         "direct-writer budget test must calculate the largest aligned storage and aggregate")
 require(re.search(r"largest_aggregate\s*\+\s*size_of::<AlignedBytes>\(\)", boundary_test) is not None,
         "direct-writer budget test must exercise the first aligned unit above the aggregate limit")
-require("assert!(accepted_storage_started)" in boundary_test,
-        "direct-writer budget test must prove the largest accepted frame reaches final storage reservation")
 require(re.search(r"assert!\s*\(\s*!rejected_storage_started\s*,", boundary_test) is not None,
         "direct-writer budget test must prove the over-budget frame is rejected before final storage reservation")
+require("accepted_storage_bytes, largest_storage" in boundary_test
+        and "injected_failure_requested, largest_storage" in boundary_test
+        and "allocation_failure.err(), Some(FrameError::FrameTooLarge)" in boundary_test,
+        "direct-writer budget test must measure the exact single-arena request and inject a fallible reservation error")
 
 incremental_test_start = generated.index("fn encode_frame_preflights_field_41_before_field_42_or_later_encoding()")
 incremental_test_end = generated.index("#[test]", incremental_test_start)
