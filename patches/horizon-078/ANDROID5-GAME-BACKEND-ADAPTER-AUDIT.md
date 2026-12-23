@@ -830,7 +830,7 @@ The source-level Loading-to-Game handoff is installed and target-compiled, but t
 - HDR, OIT, shader-pack entity spans/shadow-only passes, post-processing/menu blur and optional shader-pack water-plane reflection remain unsupported and must fail closed.
 - No device-side EGL context-loss/suspend-resume soak, memory/thermal measurement, or 60 FPS benchmark has been completed.
 
-The independent readiness checker in run #1982 reported this section missing and therefore returned `BLOCKED`; its only emitted blocker was the missing audit heading. The ARMv7/API-22 library build and the source-level ownership tests nevertheless completed successfully. Adding this section corrects the audit contract; a fresh GitHub run must still re-evaluate the readiness checker before it can be reported green.
+The independent readiness checker in run #1982 reported this section missing and therefore returned `BLOCKED`; its only emitted blocker was the missing audit heading. The ARMv7/API-22 library build and the source-level ownership tests nevertheless completed successfully. Run #1983 subsequently re-evaluated the corrected audit on a clean checkout and passed the live GLES2 integration readiness checker (step 66). That run was `static-only`; it did not repeat the ARMv7 build.
 
 ## GitHub Actions #1982 — release ARMv7/API-22 and ownership source checks (2026-12-22)
 
@@ -838,4 +838,8 @@ Repository commit `79799b7def1f3c9e82f05519c153f628b4fd99c9` completed both jobs
 
 The ARMv7 `release` library build used Rust 1.95.0, NDK 27.2.12479018, API 22, `armv7-linux-androideabi`, and `audio,android5-low-memory`, with opt-level 3 and thin LTO. Artifact [17608511375](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51198382545/artifacts/17608511375) contains the native library and its C++ runtime plus checksums and build metadata. ZIP size is 3,718,863 bytes; the upload digest is `b9ab9c078b66b4f0261542f41199f21231d8782d76afc6c4aa87ba189e674cac`. `BUILD-INFO.txt` explicitly records `apk_built=false` and `device_tested=false`.
 
-The non-blocking live-renderer readiness step still returned `BLOCKED` solely because this audit lacked the `Explicitly not done` section. The Android integration job continued and passed all 79 steps, including the ARMv7 release build and artifact upload. The documentation correction above is not yet validated by a subsequent workflow run.
+The non-blocking live-renderer readiness step returned `BLOCKED` in #1982 solely because this audit lacked the `Explicitly not done` section. The Android integration job continued and passed all 79 steps, including the ARMv7 release build and artifact upload. This documentation correction was verified by #1983: host audit 28/28, Android source integration 79/79, and the live GLES2 readiness checker passed. #1983 was a normal push and therefore skipped ARMv7 NDK setup, compilation and artifact upload. A fresh `[armv7-validation]` run is required to pair the now-green readiness gate with a newly built library artifact.
+
+## GitHub Actions #1983 — readiness contract corrected (2026-12-23)
+
+Commit `516695c01231a63d57b2d882a9c79c28a371ef66` completed run [#1983](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51204764114): host audit/contract 28/28 and Android API-22 source integration 79/79. The clean-upstream generated-source live GLES2 readiness checker passed at step 66; the former missing-heading blocker is closed. The run used `VALIDATION_MODE=static-only`, so the ARMv7 build and artifact upload steps were skipped. No APK or device result is implied.
