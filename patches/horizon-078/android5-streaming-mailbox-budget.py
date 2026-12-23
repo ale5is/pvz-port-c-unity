@@ -286,6 +286,9 @@ deferred_match = """                Done::MeshDeferred(x, sy, z, seq) => {
                     let key = (x, sy, z);
                     if self.meshing.get(&key) == Some(&seq) {
                         self.meshing.remove(&key);
+                        if world.chunks.contains_key(&(x, z)) {
+                            world.dirty_sections.insert(key);
+                        }
                     }
                 }
 """
@@ -374,6 +377,9 @@ save_drain = """        #[cfg(target_os = "android")]
                         let key = (x, sy, z);
                         if self.meshing.get(&key) == Some(&seq) {
                             self.meshing.remove(&key);
+                            if world.chunks.contains_key(&(x, z)) {
+                                world.dirty_sections.insert(key);
+                            }
                         }
                     }
                     other => self.deferred.push(other),
@@ -405,6 +411,9 @@ save_mesh_arm = """                #[cfg(target_os = "android")]
                     let key = (x, sy, z);
                     if self.meshing.get(&key) == Some(&seq) {
                         self.meshing.remove(&key);
+                        if world.chunks.contains_key(&(x, z)) {
+                            world.dirty_sections.insert(key);
+                        }
                     }
                 }
 """
@@ -414,6 +423,20 @@ if save_mesh_arm not in text:
     if text.count(save_match_anchor) != 1:
         raise SystemExit("Could not locate Streaming::save deferred-result match")
     text = text.replace(save_match_anchor, save_mesh_arm + save_match_anchor, 1)
+
+save_resume = """        #[cfg(target_os = "android")]
+        self.shared.done.end_mesh_drain();
+"""
+save_clear_anchor = """        self.written.clear();
+"""
+save_start = text.index("pub fn save(")
+save_end_index = text.index("pub fn poll_save(", save_start)
+save_slice = text[save_start:save_end_index]
+if save_resume not in save_slice:
+    if save_slice.count(save_clear_anchor) != 1:
+        raise SystemExit("Could not locate Streaming::save completion to resume mesh admission")
+    save_slice = save_slice.replace(save_clear_anchor, save_clear_anchor + save_resume, 1)
+    text = text[:save_start] + save_slice + text[save_end_index:]
 
 poll_drain = """        #[cfg(target_os = "android")]
         {
@@ -432,6 +455,9 @@ poll_drain = """        #[cfg(target_os = "android")]
                         let key = (x, sy, z);
                         if self.meshing.get(&key) == Some(&seq) {
                             self.meshing.remove(&key);
+                            if world.chunks.contains_key(&(x, z)) {
+                                world.dirty_sections.insert(key);
+                            }
                         }
                     }
                     other => self.deferred.push(other),
@@ -459,6 +485,9 @@ poll_mesh_arms = """                #[cfg(target_os = "android")]
                     let key = (x, sy, z);
                     if self.meshing.get(&key) == Some(&seq) {
                         self.meshing.remove(&key);
+                        if world.chunks.contains_key(&(x, z)) {
+                            world.dirty_sections.insert(key);
+                        }
                     }
                 }
 """

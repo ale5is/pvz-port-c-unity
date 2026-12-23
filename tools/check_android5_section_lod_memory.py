@@ -228,7 +228,9 @@ def main() -> None:
     require("32 MiB per-drain peak" in doc
             and "Each Android mesh worker reserves 16 MiB" in doc
             and "mailbox/deferred/Game-pending ownership ledger is capped at 32 MiB" in doc
-            and "clears the drain flag only after all save writes finish" in doc,
+            and "Both blocking and" in doc
+            and "clear the drain flag only after their save work finishes" in doc
+            and "every `MeshDeferred` result restores its loaded section's dirty key" in doc,
             "document the producer-result byte budget, save-drain lifecycle and remaining transient-allocation caveat")
 
     tests = (ROOT / "tools/test_android5_section_lod_memory.py").read_text(encoding="utf-8")

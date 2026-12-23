@@ -61,6 +61,8 @@ def main() -> None:
             "self.shared.done.wake_mesh_waiters();",
             "self.shared.done.begin_mesh_drain();",
             "fn end_mesh_drain(&self)",
+            "world.dirty_sections.insert(key);",
+            "self.shared.done.end_mesh_drain();",
             "if complete {\n            self.shared.done.end_mesh_drain();\n        }",
             "mailbox.end_mesh_drain();",
             "Err(TryLockError::WouldBlock) => Some(mesh)",
@@ -80,6 +82,16 @@ def main() -> None:
         poll_source = streaming[poll_start:poll_end]
         if "let complete = self.saving == 0;" not in poll_source or "if complete {" not in poll_source:
             raise AssertionError("successful incremental saves must resume Android mesh production")
+        save_start = streaming.index("pub fn save(")
+        save_end = streaming.index("pub fn poll_save(", save_start)
+        save_source = streaming[save_start:save_end]
+        if "self.shared.done.end_mesh_drain();" not in save_source:
+            raise AssertionError("blocking saves must resume mesh admission before returning")
+        for label, source in (("update", streaming[streaming.index("pub fn update("):save_start]),
+                               ("save", save_source), ("poll_save", poll_source)):
+            deferred_start = source.find("Done::MeshDeferred(x, sy, z, seq)")
+            if deferred_start < 0 or "world.dirty_sections.insert(key);" not in source[deferred_start:deferred_start + 500]:
+                raise AssertionError(f"{label}: MeshDeferred must restore the loaded section's dirty key")
         if "self.submit(None, 0, Job::Free(meshes));" not in streaming:
             raise AssertionError("desktop worker-owned mesh recycling path must remain intact")
 

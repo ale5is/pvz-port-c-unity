@@ -51,8 +51,10 @@ def main() -> None:
             "mesh jobs blocked by an active save drain must defer without allocating or retaining a result")
     update = streaming[streaming.index("pub fn update("):streaming.index("pub fn save(")]
     require("Done::MeshRejected(x, sy, z, bytes, seq)" in update
-            and "self.meshing.remove(&key)" in update,
-            "terminal oversized results must clear only the matching in-flight section sequence")
+            and "self.meshing.remove(&key)" in update
+            and "Done::MeshDeferred(x, sy, z, seq)" in update
+            and "world.dirty_sections.insert(key);" in update,
+            "terminal oversized results must stop retrying; save-deferred results must restore dirty keys for the next frame")
     free = streaming[streaming.index("pub fn free("):streaming.index("pub fn forget(")]
     require("#[cfg(target_os = \"android\")]" in free
             and "self.shared.meshes.try_lock()" in free
@@ -75,9 +77,10 @@ def main() -> None:
     save = streaming[streaming.index("pub fn save("):streaming.index("pub fn poll_save(")]
     poll = streaming[streaming.index("pub fn poll_save("):streaming.index("impl Drop for Streaming")]
     drop = streaming[streaming.index("impl Drop for Streaming"):streaming.index("/// The queued jobs")]
-    require("begin_mesh_drain" in save and "end_mesh_drain" not in save
-            and "Some(Done::Meshed" in save and "self.free(vec![(key, mesh)])" in save,
-            "blocking dimension save must drain deferred/completed meshes and keep the old Streaming paused until drop")
+    require("begin_mesh_drain" in save and "end_mesh_drain" in save
+            and "Some(Done::Meshed" in save and "self.free(vec![(key, mesh)])" in save
+            and "world.dirty_sections.insert(key);" in save,
+            "blocking saves must release completed results, restore deferred dirty sections and resume the mailbox on return")
     require("begin_mesh_drain" in poll and "Done::Meshed" in poll
             and "self.free(vec![(key, mesh)])" in poll
             and "if complete {\n            self.shared.done.end_mesh_drain();\n        }" in poll,

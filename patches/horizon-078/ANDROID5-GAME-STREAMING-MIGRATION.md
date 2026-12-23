@@ -256,11 +256,12 @@ Android while leaving desktop WGPU's asynchronous `Job::Free` path unchanged:
   mesh-drain mode. Blocked workers wake; during save they emit a small
   `MeshDeferred` result instead of waiting behind a save job, and during final
   shutdown they exit after the stop flag is set. Already-running meshes are
-  consumed/released while save completion is polled. A blocking dimension save
-  keeps the old `Streaming` paused until it is replaced; an incremental save
-  clears the drain flag only after all save writes finish, so ordinary control
-  saves can continue streaming afterward. Game returns pending uploads before
-  blocking or incremental save. World/resource reset paths release queues
+  consumed/released while save completion is polled. Both blocking and
+  incremental saves clear the drain flag only after their save work finishes;
+  every `MeshDeferred` result restores its loaded section's dirty key so it is
+  remeshed on the next frame. A dimension transition replaces the old
+  `Streaming` immediately after the synchronous save returns. Game returns
+  pending uploads before blocking or incremental save. World/resource reset paths release queues
   through their owning Streaming, but intentionally do not send old meshes to a
   replacement Streaming instance.
 - The ordinary `Streaming::update` and Game frame paths remain nonblocking on
