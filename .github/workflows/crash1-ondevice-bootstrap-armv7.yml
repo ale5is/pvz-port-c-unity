@@ -147,6 +147,18 @@ jobs:
           grep -q 'captureProcessOutput' "$BOOTSTRAP"
           grep -q 'process.getInputStream()' "$BOOTSTRAP"
 
+      - name: Verify copyable Downloads error reports are present
+        run: |
+          set -euo pipefail
+          BOOTSTRAP=ports/crash-android5/crash1-sdl2-android/app/src/main/java/org/libsdl/app/BootstrapActivity.java
+          MANIFEST=ports/crash-android5/crash1-sdl2-android/app/src/main/AndroidManifest.xml
+          grep -q 'MediaStore.Downloads.EXTERNAL_CONTENT_URI' "$BOOTSTRAP"
+          grep -q 'ClipboardManager' "$BOOTSTRAP"
+          grep -q 'installCrashHandler' "$BOOTSTRAP"
+          grep -q 'Crash1-error-' "$BOOTSTRAP"
+          grep -q 'android.permission.WRITE_EXTERNAL_STORAGE' "$MANIFEST"
+          grep -q 'android:maxSdkVersion="28"' "$MANIFEST"
+
       - name: Assemble install-first Android 5.1 bootstrap APK
         run: |
           cd build/crash1-android

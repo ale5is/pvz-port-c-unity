@@ -4,14 +4,24 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.ProgressDialog;
+import android.Manifest;
+import android.content.ClipboardManager;
+import android.content.ContentValues;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
+import android.os.Build;
+import android.os.Environment;
 import android.net.Uri;
 import android.os.AsyncTask;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
 
 import java.io.BufferedReader;
 import java.io.BufferedInputStream;
@@ -37,6 +47,7 @@ import java.util.regex.Pattern;
 /** Imports the user's own disc and runs the pinned PS1 tools on the phone. */
 public final class BootstrapActivity extends Activity {
     private static final int REQUEST_DISC = 42;
+    private static final int REQUEST_LOG_STORAGE = 43;
     private static final String BIN_NAME = "Crash Bandicoot (USA).bin";
     private static final String CUE_NAME = "Crash Bandicoot (USA).cue";
     private static final String BOOT_EXE_NAME = BIN_NAME + ".boot.exe";
@@ -52,6 +63,8 @@ public final class BootstrapActivity extends Activity {
     private File toolsDirectory;
     private File compilerDirectory;
     private boolean pickerActive;
+    private String pendingLogText;
+    private String pendingLogName;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -60,6 +73,7 @@ public final class BootstrapActivity extends Activity {
         discDirectory = new File(gameRoot, "disc");
         toolsDirectory = new File(getFilesDir(), "crash1-tools");
         compilerDirectory = new File(getFilesDir(), "crash1-compiler");
+        installCrashHandler();
         if (!gameRoot.isDirectory() && !gameRoot.mkdirs()) {
             showFatal("Could not create private Crash 1 storage.");
             return;
@@ -210,19 +224,15 @@ public final class BootstrapActivity extends Activity {
             try { return importDisc(uris); }
             catch (Exception error) {
                 deleteTree(new File(gameRoot, "disc.importing"));
-                return error.getMessage() == null ? error.toString() : error.getMessage();
+                return exceptionDetails(error);
             }
         }
 
         @Override protected void onPostExecute(String error) {
             if (progress != null) progress.dismiss();
             if (error != null) {
-                new AlertDialog.Builder(BootstrapActivity.this)
-                    .setTitle("Import failed")
-                    .setMessage(error)
-                    .setPositiveButton("Retry", (dialog, which) -> chooseDisc())
-                    .setNegativeButton("Exit", (dialog, which) -> finish())
-                    .show();
+                showFailure("Import failed", "BIN/CUE import", error,
+                    () -> chooseDisc(), true);
             } else {
                 new RecompileTask().execute();
             }
@@ -377,7 +387,7 @@ public final class BootstrapActivity extends Activity {
                 return compileGameModule();
             }
             catch (Exception error) {
-                return error.getMessage() == null ? error.toString() : error.getMessage();
+                return exceptionDetails(error);
             }
         }
 
@@ -388,12 +398,8 @@ public final class BootstrapActivity extends Activity {
         @Override protected void onPostExecute(String error) {
             if (progress != null) progress.dismiss();
             if (error != null) {
-                new AlertDialog.Builder(BootstrapActivity.this)
-                    .setTitle("On-device build failed")
-                    .setMessage(error)
-                    .setPositiveButton("Retry", (dialog, which) -> new RecompileTask().execute())
-                    .setNegativeButton("Exit", (dialog, which) -> finish())
-                    .show();
+                showFailure("On-device build failed", "Disc analysis / C++ compilation", error,
+                    () -> new RecompileTask().execute(), true);
             } else {
                 startGame();
             }
@@ -1190,8 +1196,13 @@ public final class BootstrapActivity extends Activity {
     }
 
     private void startGame() {
-        startActivity(new Intent(this, Crash1Activity.class));
-        finish();
+        try {
+            startActivity(new Intent(this, Crash1Activity.class));
+            finish();
+        } catch (Exception error) {
+            showFailure("Could not start Crash 1", "Game launch",
+                exceptionDetails(error), () -> new RecompileTask().execute(), true);
+        }
     }
 
     private String readText(File file) throws Exception {
@@ -1272,11 +1283,162 @@ public final class BootstrapActivity extends Activity {
     }
 
     private void showFatal(String message) {
-        new AlertDialog.Builder(this)
-            .setTitle("Crash 1 setup error")
-            .setMessage(message)
-            .setCancelable(false)
-            .setPositiveButton("Exit", (dialog, which) -> finish())
-            .show();
+        showFailure("Crash 1 setup error", "Application startup", message,
+            () -> finish(), false);
+    }
+
+    private void showFailure(String title, String stage, String message,
+            Runnable retry, boolean canRetry) {
+        String report = buildFailureReport(stage, message);
+        String fileName = "Crash1-error-" + System.currentTimeMillis() + ".txt";
+        File privateReport = new File(getFilesDir(), fileName);
+        try {
+            writeTextAtomically(privateReport, report);
+        } catch (Exception ignored) { }
+        String savedAt = exportFailureReport(fileName, report);
+        pendingLogText = report;
+        pendingLogName = fileName;
+
+        TextView details = new TextView(this);
+        details.setText(message + "\n\n" + (savedAt == null
+            ? "The report is available to copy. Saving to Downloads may require storage permission on older Android versions."
+            : "Log saved: " + savedAt));
+        details.setTextIsSelectable(true);
+        details.setPadding(24, 16, 24, 16);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(details);
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+            .setTitle(title)
+            .setView(scroll)
+            .setPositiveButton("Copy log", (d, which) -> copyFailureReport())
+            .setNeutralButton("Save to Downloads", (d, which) -> requestLogExport())
+            .setCancelable(false);
+        if (canRetry) dialog.setNegativeButton("Retry", (d, which) -> retry.run());
+        else dialog.setNegativeButton("Exit", (d, which) -> finish());
+        dialog.show();
+        if (savedAt == null && Build.VERSION.SDK_INT >= 23 && Build.VERSION.SDK_INT < 29) {
+            requestLogExport();
+        }
+    }
+
+    private String buildFailureReport(String stage, String message) {
+        StringBuilder report = new StringBuilder(8192);
+        report.append("PAVO CRASH 1 ERROR REPORT\n")
+            .append("Time: ").append(new java.util.Date().toString()).append('\n')
+            .append("Stage: ").append(stage).append('\n')
+            .append("Android: ").append(Build.VERSION.RELEASE).append(" (API ")
+            .append(Build.VERSION.SDK_INT).append(")\n")
+            .append("Device: ").append(Build.MANUFACTURER).append(' ')
+            .append(Build.MODEL).append('\n')
+            .append("ABI: ").append(Build.CPU_ABI).append('\n')
+            .append("App: com.pavo.crash1\n\n")
+            .append("ERROR\n------\n").append(message).append("\n\n");
+        appendLogFile(report, "Analyzer output", new File(new File(gameRoot, "generated"), "analyzer.log"));
+        appendLogFile(report, "Analyzer output (current attempt)",
+            new File(new File(gameRoot, "generated.importing"), "analyzer.log"));
+        appendLogFile(report, "Recompiler output", new File(new File(gameRoot, "generated"), "recompiler.log"));
+        appendLogFile(report, "Recompiler output (current attempt)",
+            new File(new File(gameRoot, "generated.importing"), "recompiler.log"));
+        appendLogFile(report, "Compiler output", new File(gameRoot, "compiler.log"));
+        appendLogFile(report, "Compiler smoke output", new File(new File(compilerDirectory, "smoke"), "compile.log"));
+        appendLogFile(report, "Compiler smoke run", new File(new File(compilerDirectory, "smoke"), "run.log"));
+        report.append("\nDisc contents, BIN/CUE data, and generated game source are not included.\n");
+        return report.toString();
+    }
+
+    private void appendLogFile(StringBuilder report, String label, File file) {
+        if (!file.isFile()) return;
+        report.append("\n").append(label).append("\n");
+        report.append("--------------------\n");
+        report.append(readTail(file)).append('\n');
+    }
+
+    private String exportFailureReport(String fileName, String report) {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+                values.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) return null;
+                try (java.io.OutputStream output = getContentResolver().openOutputStream(uri, "w")) {
+                    if (output == null) throw new IllegalStateException("Downloads output stream unavailable");
+                    output.write(report.getBytes(StandardCharsets.UTF_8));
+                    output.flush();
+                }
+                return "Downloads/" + fileName;
+            }
+            if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    != PackageManager.PERMISSION_GRANTED) return null;
+            File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            if (!downloads.isDirectory() && !downloads.mkdirs()) return null;
+            File target = new File(downloads, fileName);
+            try (FileOutputStream output = new FileOutputStream(target)) {
+                output.write(report.getBytes(StandardCharsets.UTF_8));
+                output.getFD().sync();
+            }
+            return target.getAbsolutePath();
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void requestLogExport() {
+        if (pendingLogText == null || pendingLogName == null) return;
+        if (Build.VERSION.SDK_INT >= 23 && Build.VERSION.SDK_INT < 29
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_LOG_STORAGE);
+            return;
+        }
+        String path = exportFailureReport(pendingLogName, pendingLogText);
+        Toast.makeText(this, path == null ? "Could not save the log. Use Copy log instead." :
+            "Error log saved to Downloads", Toast.LENGTH_LONG).show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_LOG_STORAGE) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                requestLogExport();
+            } else {
+                Toast.makeText(this, "Storage permission denied. You can still copy the log.",
+                    Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private void copyFailureReport() {
+        if (pendingLogText == null) return;
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText("Crash 1 error log", pendingLogText));
+            Toast.makeText(this, "Error log copied", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private String exceptionDetails(Throwable error) {
+        java.io.StringWriter buffer = new java.io.StringWriter();
+        java.io.PrintWriter writer = new java.io.PrintWriter(buffer);
+        error.printStackTrace(writer);
+        writer.flush();
+        return buffer.toString();
+    }
+
+    private void installCrashHandler() {
+        final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            @Override public void uncaughtException(Thread thread, Throwable error) {
+                String report = buildFailureReport("Uncaught Java exception on " + thread.getName(),
+                    exceptionDetails(error));
+                String name = "Crash1-crash-" + System.currentTimeMillis() + ".txt";
+                try { writeTextAtomically(new File(getFilesDir(), name), report); }
+                catch (Exception ignored) { }
+                exportFailureReport(name, report);
+                if (previous != null) previous.uncaughtException(thread, error);
+            }
+        });
     }
 }

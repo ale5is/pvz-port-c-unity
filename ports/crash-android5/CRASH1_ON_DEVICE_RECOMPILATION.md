@@ -101,6 +101,37 @@ until the packaged Clang/LLD compile/link/run smoke test succeeds.
   have been removed; a CI source guard prevents them from returning to this
   minSdk 22 app.
 
+## Failure reports and diagnostics
+
+The bootstrap now creates a text report whenever BIN/CUE import, analyzer /
+recompiler execution, compiler staging, game-module compilation, or game
+launch fails. The report includes the failed stage, full Java exception stack
+trace when available, Android version/API, device manufacturer/model, ABI, and
+the tails of available analyzer, recompiler and compiler logs. It deliberately
+does not include the user's BIN/CUE, extracted boot executable, generated game
+C++, or other disc contents.
+
+- The report is first retained in app-private storage, then exported to the
+  public `Downloads` directory as `Crash1-error-<timestamp>.txt`.
+- Android 10+ uses the Downloads MediaStore collection (tested by compilation;
+  device write/read still needs runtime verification). Android 5.1–9 uses the
+  public Downloads directory; Android 6–9 requests storage permission only
+  when needed.
+- The failure dialog provides **Copy log** and **Save to Downloads** actions.
+  Uncaught Java exceptions also write a report before the normal Android crash
+  handler is invoked.
+- Native process termination (for example, SIGSEGV/SIGABRT inside SDL or the
+  game module) is not interceptable by the Java uncaught-exception handler;
+  Android's native tombstone/logcat remains the source for those failures.
+
+The Java source compiles against the installed Android API 34 SDK and the
+manifest parses as XML. Local Gradle `:app:assembleDebug` also passed with the
+updated bootstrap source. The resulting APK reports minSdk 22, targetSdk 28,
+ARMv7 and GLES 2.0; APK v1/v2 signature and ZIP alignment checks passed. Its
+SHA-256 is `093e47989e1e49141c33940175cadc7d51090c14a983f75c0f566ae4e2f4dfc9`.
+The APK is at `Downloads/Crash1-Android5-API22-ARMv7-error-logs-debug.apk`.
+Physical Android 11 / API 22 storage behavior still requires device testing.
+
 ## Remaining engineering gates
 
 Generating C++ and compiling C++ are separate stages. The ARMv7 analyzer and
