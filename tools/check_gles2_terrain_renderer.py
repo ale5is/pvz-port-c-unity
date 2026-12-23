@@ -635,6 +635,15 @@ if "glTexImage2D" in atlas_update_body:
 for marker in ("renderer.upload_section(", "renderer.draw_sections(invalid_mvp", "GLES2 section draw and invalid-parameter reporting passed"):
     if marker not in native_host:
         raise SystemExit(f"FAIL: native smoke test does not exercise {marker}")
+if "const float fog_range[4] = {1.0f, 2.0f, 1.0f, 2.0f};" not in native_host:
+    raise SystemExit("FAIL: native smoke test must provide both complete environmental/render-distance fog intervals")
+for matrix in ("invalid_mvp", "mvp"):
+    call = re.compile(
+        rf"renderer\.draw_sections\({matrix},\s*section_camera_position,\s*fog_color,\s*fog_range,\s*"
+        r"64\.0f,\s*600u,\s*0,\s*nullptr,\s*0,\s*false,\s*true,\s*true\);"
+    )
+    if not call.search(native_host):
+        raise SystemExit(f"FAIL: native smoke test {matrix} draw must match the complete world-min-Y/visibility/solid/translucent ABI")
 print("PASS: GLES2 section draw path and invalid-matrix error reporting")
 
 if "renderer.update_atlas_layer(0, pixels.data(), pixels.size())" not in native_host:

@@ -250,18 +250,20 @@ static void render_loop(Engine* engine, ANativeWindow* window) {
     const float camera_position[3] = {0.0f, 0.0f, 2.0f};
     const double section_camera_position[3] = {0.0, 0.0, 2.0};
     const float fog_color[4] = {0.055f, 0.075f, 0.11f, 0.0f};
-    const float fog_range[2] = {1.0f, 2.0f};
+    const float fog_range[4] = {1.0f, 2.0f, 1.0f, 2.0f};
     float invalid_mvp[16];
     std::memcpy(invalid_mvp, mvp, sizeof(mvp));
     invalid_mvp[0] = std::numeric_limits<float>::quiet_NaN();
-    renderer.draw_sections(invalid_mvp, section_camera_position, fog_color, fog_range, 64.0f, 600u, true, true);
+    renderer.draw_sections(invalid_mvp, section_camera_position, fog_color, fog_range,
+                           64.0f, 600u, 0, nullptr, 0, false, true, true);
     if (!renderer.last_error()[0]) {
         LOGE("GLES2 terrain draw did not report a non-finite matrix");
         renderer.release();
         destroy_egl(display, surface, context);
         return;
     }
-    renderer.draw_sections(mvp, section_camera_position, fog_color, fog_range, 64.0f, 600u, true, true);
+    renderer.draw_sections(mvp, section_camera_position, fog_color, fog_range,
+                           64.0f, 600u, 0, nullptr, 0, false, true, true);
     if (renderer.last_error()[0]) {
         LOGE("GLES2 terrain section draw failed: %s", renderer.last_error());
         renderer.release();
