@@ -85,6 +85,16 @@ def main() -> None:
         poll_source = streaming[poll_start:poll_end]
         if "let complete = self.saving == 0;" not in poll_source or "if complete {" not in poll_source:
             raise AssertionError("successful incremental saves must resume Android mesh production")
+        incoming_start = poll_source.index("while let Some(done) = self.shared.done.try_recv()")
+        deferred_drain = poll_source[:incoming_start]
+        if not (
+            deferred_drain.index("let started = std::time::Instant::now();")
+            < deferred_drain.index("self.shared.done.begin_mesh_drain();")
+            and "if started.elapsed() >= std::time::Duration::from_millis(2)" in deferred_drain
+            and "self.deferred.extend(deferred);" in deferred_drain
+            and "return false;" in deferred_drain
+        ):
+            raise AssertionError("incremental save must preserve its 2ms frame budget while requeueing unprocessed deferred completions")
         if poll_source.count("Done::MeshDeferred(x, sy, z, seq)") != 2 or poll_source.count(
             "Done::Meshed(x, sy, z, mesh, seq)"
         ) != 2:

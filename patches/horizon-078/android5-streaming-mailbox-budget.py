@@ -476,8 +476,8 @@ if save_resume not in save_slice:
 poll_drain = """        #[cfg(target_os = "android")]
         {
             self.shared.done.begin_mesh_drain();
-            let deferred = std::mem::take(&mut self.deferred);
-            for done in deferred {
+            let mut deferred = std::mem::take(&mut self.deferred).into_iter();
+            while let Some(done) = deferred.next() {
                 match done {
                     Done::Decorated(x, z, region, finals, writes) => {
                         self.receive_decorated(x, z, *region, finals, writes, world)
@@ -510,15 +510,19 @@ poll_drain = """        #[cfg(target_os = "android")]
                     }
                     other => self.deferred.push(other),
                 }
+                if started.elapsed() >= std::time::Duration::from_millis(2) {
+                    self.deferred.extend(deferred);
+                    return false;
+                }
             }
         }
 """
-poll_anchor = """        let started = std::time::Instant::now();
+poll_anchor = """        while let Some(done) = self.shared.done.try_recv() {
 """
 if poll_drain not in text:
     if text.count(poll_anchor) != 1:
         raise SystemExit("Could not locate Streaming::poll_save")
-    text = text.replace(poll_anchor, poll_drain + poll_anchor, 1)
+    text = text.replace(poll_anchor, "        let started = std::time::Instant::now();\n" + poll_drain + poll_anchor, 1)
 
 poll_mesh_arms = """                #[cfg(target_os = "android")]
                 Done::MeshRejected(x, sy, z, bytes, seq) => {

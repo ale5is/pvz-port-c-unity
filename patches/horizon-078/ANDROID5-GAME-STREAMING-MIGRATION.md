@@ -275,6 +275,10 @@ Android while leaving desktop WGPU's asynchronous `Job::Free` path unchanged:
   to decrement that completion would leave `saving` nonzero until timeout.
   `Streaming::drop` likewise decrements `saving` for deferred `Saved` results
   before waiting on the mailbox.
+- Incremental close-save keeps its existing 2 ms event-thread polling budget
+  while it drains the deferred queue. The timer starts before deferred work;
+  if the budget expires, unprocessed completions are put back in order and the
+  next frame continues the drain without reopening mesh admission.
 - The ordinary `Streaming::update` and Game frame paths remain nonblocking on
   the event thread. The mailbox byte ledger is separate from the Android
   16 MiB reusable `MeshPool` cap; combined retained completed-result and pool

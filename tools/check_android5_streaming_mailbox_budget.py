@@ -105,6 +105,14 @@ def main() -> None:
             and "Done::MeshRejected(x, sy, z, bytes, seq)" in poll
             and "if complete {\n            self.shared.done.end_mesh_drain();\n        }" in poll,
             "incremental saves must drain deferred completions, completed meshes and rejected results, then resume producers only after all writes finish")
+    poll_deferred_end = poll.index("while let Some(done) = self.shared.done.try_recv()")
+    poll_deferred_drain = poll[:poll_deferred_end]
+    require(poll_deferred_drain.index("let started = std::time::Instant::now();")
+            < poll_deferred_drain.index("self.shared.done.begin_mesh_drain();")
+            and "if started.elapsed() >= std::time::Duration::from_millis(2)" in poll_deferred_drain
+            and "self.deferred.extend(deferred);" in poll_deferred_drain
+            and "return false;" in poll_deferred_drain,
+            "incremental deferred-result draining must honor the existing 2ms frame budget without dropping unprocessed results")
     require("begin_mesh_drain" in drop and "Some(Done::Meshed" in drop,
             "Streaming drop must wake producers and release completed meshes while waiting for saves")
     require("Done::Saved(_) => self.saving -= 1" in drop,
