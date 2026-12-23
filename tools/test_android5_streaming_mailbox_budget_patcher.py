@@ -42,6 +42,8 @@ def main() -> None:
             "mesh_bytes: Mutex<usize>",
             "mesh_space: Condvar",
             "mesh_draining: AtomicBool",
+            "mesh_waiters: AtomicUsize",
+            "fn waiting_mesh_workers(&self) -> usize",
             "meshes.reserve_exact(Self::COUNT);",
             "fn reserve_mesh_bytes<'a>(",
             "fn release_mesh_bytes(&self, bytes: usize)",
@@ -58,6 +60,7 @@ def main() -> None:
             "mailbox_commit_transfers_only_actual_mesh_capacity_to_streaming_release",
             "mailbox_rejects_mesh_larger_than_the_reservation_without_leaking_bytes",
             "mailbox_mesh_drain_wakes_blocked_producers_and_restores_admission_after_save",
+            "while mailbox.waiting_mesh_workers() == 0",
             "self.shared.done.wake_mesh_waiters();",
             "self.shared.done.begin_mesh_drain();",
             "fn end_mesh_drain(&self)",
@@ -82,11 +85,19 @@ def main() -> None:
         poll_source = streaming[poll_start:poll_end]
         if "let complete = self.saving == 0;" not in poll_source or "if complete {" not in poll_source:
             raise AssertionError("successful incremental saves must resume Android mesh production")
+        if poll_source.count("Done::MeshDeferred(x, sy, z, seq)") < 2 or poll_source.count(
+            "Done::Meshed(x, sy, z, mesh, seq)"
+        ) < 2:
+            raise AssertionError("poll_save must drain both deferred and newly received worker meshes")
         save_start = streaming.index("pub fn save(")
         save_end = streaming.index("pub fn poll_save(", save_start)
         save_source = streaming[save_start:save_end]
         if "self.shared.done.end_mesh_drain();" not in save_source:
             raise AssertionError("blocking saves must resume mesh admission before returning")
+        if save_source.count("Done::MeshDeferred(x, sy, z, seq)") < 2 or save_source.count(
+            "Done::Meshed(x, sy, z, mesh, seq)"
+        ) < 2:
+            raise AssertionError("blocking save must drain both deferred and newly received worker meshes")
         for label, source in (("update", streaming[streaming.index("pub fn update("):save_start]),
                                ("save", save_source), ("poll_save", poll_source)):
             deferred_start = source.find("Done::MeshDeferred(x, sy, z, seq)")

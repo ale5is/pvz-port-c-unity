@@ -28,6 +28,8 @@ mailbox = r'''struct Mailbox {
     mesh_space: Condvar,
     mesh_draining: AtomicBool,
     mesh_budget: usize,
+    #[cfg(test)]
+    mesh_waiters: AtomicUsize,
 }
 impl Default for Mailbox {
     fn default() -> Self {
@@ -47,6 +49,8 @@ impl Mailbox {
             mesh_space: Condvar::new(),
             mesh_draining: AtomicBool::new(false),
             mesh_budget,
+            #[cfg(test)]
+            mesh_waiters: AtomicUsize::new(0),
         }
     }
     fn reserve_mesh_bytes<'a>(
@@ -67,7 +71,11 @@ impl Mailbox {
             && !stop.load(Ordering::Relaxed)
             && !self.mesh_draining.load(Ordering::Relaxed)
         {
+            #[cfg(test)]
+            self.mesh_waiters.fetch_add(1, Ordering::SeqCst);
             used = self.mesh_space.wait(used).unwrap();
+            #[cfg(test)]
+            self.mesh_waiters.fetch_sub(1, Ordering::SeqCst);
         }
         if stop.load(Ordering::Relaxed) || self.mesh_draining.load(Ordering::Relaxed) {
             return None;
@@ -89,6 +97,11 @@ impl Mailbox {
     #[cfg(test)]
     fn reserved_mesh_bytes(&self) -> usize {
         *self.mesh_bytes.lock().unwrap()
+    }
+    #[cfg(test)]
+    fn waiting_mesh_workers(&self) -> usize {
+        let _used = self.mesh_bytes.lock().unwrap();
+        self.mesh_waiters.load(Ordering::SeqCst)
     }
     fn wake_mesh_waiters(&self) {
         let _used = self.mesh_bytes.lock().unwrap();
@@ -574,18 +587,24 @@ tests = """    #[test]
         let first = mailbox.reserve_mesh_bytes(&stop, 8).unwrap();
         assert_eq!(mailbox.reserved_mesh_bytes(), 8);
         let (sent, received) = std::sync::mpsc::channel();
+        let (waiting, is_waiting) = std::sync::mpsc::channel();
         let worker_mailbox = mailbox.clone();
         let worker_stop = stop.clone();
         let worker = thread::spawn(move || {
+            waiting.send(()).unwrap();
             let reservation = worker_mailbox
                 .reserve_mesh_bytes(&worker_stop, 1)
                 .expect("released capacity should wake the producer");
             sent.send(worker_mailbox.reserved_mesh_bytes()).unwrap();
             drop(reservation);
         });
-        assert!(received
-            .recv_timeout(std::time::Duration::from_millis(20))
-            .is_err());
+        is_waiting.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while mailbox.waiting_mesh_workers() == 0 {
+            assert!(std::time::Instant::now() < deadline, "producer did not enter the reservation wait");
+            thread::yield_now();
+        }
+        assert!(received.try_recv().is_err());
         drop(first);
         assert_eq!(
             received.recv_timeout(std::time::Duration::from_secs(1)).unwrap(),
@@ -620,14 +639,22 @@ tests = """    #[test]
         let mailbox = Arc::new(Mailbox::with_mesh_budget(8));
         let stop = Arc::new(AtomicBool::new(false));
         let first = mailbox.reserve_mesh_bytes(&stop, 8).unwrap();
+        let (waiting, is_waiting) = std::sync::mpsc::channel();
         let (sent, received) = std::sync::mpsc::channel();
         let worker_mailbox = mailbox.clone();
         let worker_stop = stop.clone();
         let worker = thread::spawn(move || {
+            waiting.send(()).unwrap();
             let reservation = worker_mailbox.reserve_mesh_bytes(&worker_stop, 1);
             sent.send(reservation.is_none()).unwrap();
             drop(reservation);
         });
+        is_waiting.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while mailbox.waiting_mesh_workers() == 0 {
+            assert!(std::time::Instant::now() < deadline, "producer did not enter the reservation wait");
+            thread::yield_now();
+        }
         mailbox.begin_mesh_drain();
         assert!(received.recv_timeout(std::time::Duration::from_secs(1)).unwrap());
         worker.join().unwrap();

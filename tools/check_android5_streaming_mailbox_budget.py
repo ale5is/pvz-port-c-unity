@@ -25,6 +25,10 @@ def main() -> None:
     require("mesh_bytes: Mutex<usize>" in streaming and "mesh_space: Condvar" in streaming
             and "mesh_draining: AtomicBool" in streaming and "mesh_budget: usize" in streaming,
             "Mailbox must own the shared byte counter, wakeup and explicit budget")
+    require("mesh_waiters: AtomicUsize" in streaming
+            and "fn waiting_mesh_workers(&self) -> usize" in streaming
+            and "self.mesh_waiters.fetch_add(1, Ordering::SeqCst);" in streaming,
+            "concurrency tests must observe a worker after it has entered the actual Condvar wait")
     reserve = streaming[streaming.index("fn reserve_mesh_bytes<'a>"):streaming.index("fn release_mesh_bytes(")]
     require("checked_add(bytes)" in reserve and "self.mesh_budget" in reserve
             and "self.mesh_space.wait(used)" in reserve and "stop.load(Ordering::Relaxed)" in reserve,
@@ -79,10 +83,14 @@ def main() -> None:
     drop = streaming[streaming.index("impl Drop for Streaming"):streaming.index("/// The queued jobs")]
     require("begin_mesh_drain" in save and "end_mesh_drain" in save
             and "Some(Done::Meshed" in save and "self.free(vec![(key, mesh)])" in save
-            and "world.dirty_sections.insert(key);" in save,
+            and "world.dirty_sections.insert(key);" in save
+            and save.count("Some(Done::MeshDeferred") >= 2,
             "blocking saves must release completed results, restore deferred dirty sections and resume the mailbox on return")
     require("begin_mesh_drain" in poll and "Done::Meshed" in poll
             and "self.free(vec![(key, mesh)])" in poll
+            and poll.count("Done::MeshDeferred") >= 2
+            and poll.count("Done::Meshed") >= 2
+            and "world.dirty_sections.insert(key);" in poll
             and "if complete {\n            self.shared.done.end_mesh_drain();\n        }" in poll,
             "incremental saves must drain completed meshes during the save and resume producers only after all writes finish")
     require("begin_mesh_drain" in drop and "Some(Done::Meshed" in drop,

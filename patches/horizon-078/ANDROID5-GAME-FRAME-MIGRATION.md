@@ -301,9 +301,10 @@ The current blockers are in the Frame/pass contract, not the Runtime transfer:
   overlays/material tiers are not implemented.
 - Non-empty post effects/menu blur and shader-pack water-plane reflection still
   lack their required GLES2 render-target/pass graphs.
-- The terrain fog path still uses one spherical distance where upstream carries
-  separate spherical and cylindrical metrics; transactional live atlas/resource
-  pack replacement is also still rejected before mutating the active Runtime.
+- Transactional live atlas/resource-pack replacement is still rejected before
+  mutating the active Runtime. Terrain fog now carries separate camera-relative
+  spherical and cylindrical distances through the GLES2 vertex/fragment path;
+  the generated-source checker compares both against the pinned WGSL equations.
 - Physical Android 5.1/Mali-450 validation has not been performed. No APK,
   playable-device result, measured 60 FPS result or full WGPU visual parity is
   claimed. Unsupported required inputs continue to fail closed before clear.
@@ -680,11 +681,13 @@ before clear rather than sampling a potentially shifted mask. The existing
 or new texture upload. The mapping uses 32 `vec2` vertex-uniform entries and is
 uploaded only when its contents change.
 
-Separate known parity gap: the current GLES2 terrain fragment shader still
-uses its spherical `v_distance` for both fog ranges. Upstream carries separate
-spherical and cylindrical distances and combines their fog values; field 46
-preserves the existing native fog calculation but does not close that broader
-fog-metric difference.
+Terrain fog parity now preserves both upstream metrics. The vertex shader
+exports camera-relative spherical distance `length(pos)` and cylindrical
+distance `max(length(pos.xz), abs(pos.y))` as separate varyings. Solid,
+entity-shadow, translucent and EnergySwirlLayer fragments apply the matching
+WGSL start/end ranges and combine environmental and distance fog in the same
+order. The source checker includes a numeric point where the two metrics
+produce different results, so reverting to one spherical value fails the gate.
 
 `tools/check_android5_emissive_pass.py` verifies the upstream lookup/blend
 contract, generated ABI and Rust decoder/runtime path, pre-clear ordering,
