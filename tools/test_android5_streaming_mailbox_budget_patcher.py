@@ -46,27 +46,46 @@ def main() -> None:
         for marker in (
             "ANDROID_MESH_RESULT_RESERVATION_BYTES: usize = 16 << 20",
             "ANDROID_MESH_RESULT_BUDGET_BYTES: usize = 32 << 20",
-            "mesh_bytes: Mutex<usize>",
+            "ANDROID_MESH_RESULT_COUNT_BUDGET: usize = 512",
+            "struct MeshBudgetState",
+            "mesh_usage: Mutex<MeshBudgetState>",
+            "mesh_count_budget: usize",
             "mesh_space: Condvar",
             "mesh_draining: AtomicBool",
             "mesh_waiters: AtomicUsize",
             "fn waiting_mesh_workers(&self) -> usize",
+            "fn reserved_mesh_count(&self) -> usize",
+            "fn wait_mesh_drain_end(&self, stop: &AtomicBool) -> bool",
+            "fn reserve_deferred_mesh_result(&self, stop: &AtomicBool) -> bool",
             "meshes.reserve_exact(Self::COUNT);",
             "fn reserve_mesh_bytes<'a>(",
-            "fn release_mesh_bytes(&self, bytes: usize)",
-            "pub fn release_mesh_bytes(&self, bytes: usize)",
+            "fn with_mesh_limits(mesh_budget: usize, mesh_count_budget: usize) -> Self",
+            "used.count >= self.mesh_count_budget",
+            "fn release_mesh_results(&self, bytes: usize, count: usize)",
+            "pub fn release_mesh_results(&self, bytes: usize, count: usize)",
+            "self.mailbox.release_mesh_results(self.bytes, self.count);",
+            "self.shared.done.release_mesh_results(0, 1);",
             "fn begin_mesh_drain(&self)",
             "fn end_mesh_drain(&self)",
             "struct MeshReservation<'a>",
             "fn commit(mut self, actual_bytes: usize) -> bool",
+            "self.mailbox.release_mesh_results(self.bytes, 0);",
             "Done::MeshRejected(x, sy, z, mesh_bytes, seq)",
+            "let _ = mesh_reservation.commit(mesh_bytes);",
             "MeshRejected(i32, i32, i32, usize, u64)",
             "MeshDeferred(i32, i32, i32, u64)",
+            "Done::MeshDeferred(_, _, _, _) =>",
+            "Some(Done::MeshDeferred(_, _, _, _)) =>",
+            "Some(Done::MeshRejected(_, _, _, _, _)) =>",
             "ANDROID_MESH_RESULT_RESERVATION_BYTES,",
             "mailbox_reservations_block_at_the_exact_byte_budget_and_wake_on_release",
             "mailbox_commit_transfers_only_actual_mesh_capacity_to_streaming_release",
-            "mailbox_rejects_mesh_larger_than_the_reservation_without_leaking_bytes",
+            "mailbox_bounds_zero_byte_results_by_count_until_game_releases_them",
+            "mailbox.release_mesh_results(0, 1);",
+            "mailbox_rejects_mesh_larger_than_the_reservation_but_holds_count_until_consumed",
             "mailbox_mesh_drain_wakes_blocked_producers_and_restores_admission_after_save",
+            "mailbox_defers_one_mesh_job_per_worker_until_save_drain_ends",
+            "mailbox_shutdown_wakes_worker_waiting_for_save_drain_end",
             "while mailbox.waiting_mesh_workers() == 0",
             "self.shared.done.wake_mesh_waiters();",
             "self.shared.done.begin_mesh_drain();",
@@ -76,7 +95,7 @@ def main() -> None:
             "if complete {\n            self.shared.done.end_mesh_drain();\n        }",
             "mailbox.end_mesh_drain();",
             "Err(TryLockError::WouldBlock) => Some(mesh)",
-            "self.shared.done.release_mesh_bytes(released_bytes);",
+            "self.shared.done.release_mesh_results(released_bytes, released_count);",
             '#[cfg(not(target_os = "android"))]',
             "self.submit(None, 0, Job::Free(meshes));",
         ):
@@ -87,6 +106,8 @@ def main() -> None:
         worker_source = streaming[worker_start:worker_end]
         if worker_source.index("reserve_mesh_bytes(") > worker_source.index("mesher.mesh_reusing("):
             raise AssertionError("worker must reserve before mesher output allocation")
+        if "reserve_deferred_mesh_result(&shared.stop)" not in worker_source or "wait_mesh_drain_end(stop)" not in streaming or "reserve_mesh_bytes(stop, 0)" not in streaming or "deferred_slot.commit(0)" not in streaming:
+            raise AssertionError("a worker must wait for the save drain and reserve a count slot before publishing one MeshDeferred result")
         poll_start = streaming.index("pub fn poll_save(")
         poll_end = streaming.index("impl Drop for Streaming", poll_start)
         poll_source = streaming[poll_start:poll_end]
@@ -124,17 +145,29 @@ def main() -> None:
                     raise AssertionError(f"{label} must process deferred completion {marker}")
         drop_start = streaming.index("impl Drop for Streaming")
         drop_end = streaming.index("/// The queued jobs", drop_start)
-        if "Done::Saved(_) => self.saving -= 1" not in streaming[drop_start:drop_end]:
+        drop_source = streaming[drop_start:drop_end]
+        if "Done::Saved(_) => self.saving -= 1" not in drop_source:
             raise AssertionError("Streaming drop must count deferred Saved completions before waiting for workers")
         save_start = streaming.index("pub fn save(")
         save_end = streaming.index("pub fn poll_save(", save_start)
         save_source = streaming[save_start:save_end]
         if "self.shared.done.end_mesh_drain();" not in save_source:
             raise AssertionError("blocking saves must resume mesh admission before returning")
+        update_source = streaming[streaming.index("pub fn update("):save_start]
+        if update_source.count("self.shared.done.release_mesh_results(0, 1);") != 2:
+            raise AssertionError("Game update must release count slots for both terminal MeshRejected and deferred MeshDeferred results")
+        if save_source.count("self.shared.done.release_mesh_results(0, 1);") != 4 or poll_source.count(
+            "self.shared.done.release_mesh_results(0, 1);"
+        ) != 4 or drop_source.count("self.shared.done.release_mesh_results(0, 1);") != 4:
+            raise AssertionError("save, poll_save and Drop must release MeshRejected/MeshDeferred count slots from deferred and mailbox queues")
         if save_source.count("Done::MeshDeferred(x, sy, z, seq)") != 2 or save_source.count(
             "Done::Meshed(x, sy, z, mesh, seq)"
         ) != 2:
             raise AssertionError("blocking save must contain exactly one deferred-drain and one incoming-mailbox arm for each mesh result")
+        if save_source.count("world.dirty_sections.insert(key);") != 4 or poll_source.count(
+            "world.dirty_sections.insert(key);"
+        ) != 4:
+            raise AssertionError("blocking and incremental saves must re-dirty both deferred and newly received completed meshes")
         for label, source in (("update", streaming[streaming.index("pub fn update("):save_start]),
                                ("save", save_source), ("poll_save", poll_source)):
             deferred_start = source.find("Done::MeshDeferred(x, sy, z, seq)")

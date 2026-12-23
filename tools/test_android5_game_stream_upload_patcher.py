@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Verify the Game upload patcher applies once and is idempotent."""
+import re
 import subprocess
 import sys
 import tempfile
@@ -7,6 +8,27 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 PATCHER = REPO / "patches/horizon-078/game-stream-upload-drain.py"
+
+ANDROID_RELEASE_PATTERN = re.compile(
+    r'#\[cfg\(target_os = "android"\)\]\s*\{\s*'
+    r'let dropped_reservation_bytes = stream_upload::section_mesh_dropped_capacity_bytes\(\s*'
+    r'outcome\.dropped_bytes,\s*outcome\.dropped_count,\s*\)\s*'
+    r'\.expect\("queue byte accounting includes one inline header per dropped mesh"\);\s*'
+    r'self\.streaming\.release_mesh_results\(dropped_reservation_bytes, outcome\.dropped_count\);\s*'
+    r'\}\s*self\.streaming\.free\(outcome\.free\);'
+)
+
+
+def assert_android_release_order(game: str, label: str) -> None:
+    matches = list(ANDROID_RELEASE_PATTERN.finditer(game))
+    if len(matches) != 1:
+        raise SystemExit(f"{label}: Android release block must appear exactly once and precede successful mesh recycling")
+    cfg_at = matches[0].start()
+    helper_at = game.index("stream_upload::section_mesh_dropped_capacity_bytes(", cfg_at)
+    release_at = game.index("self.streaming.release_mesh_results(dropped_reservation_bytes, outcome.dropped_count);", helper_at)
+    free_at = game.index("self.streaming.free(outcome.free);", release_at)
+    if not (cfg_at < helper_at < release_at < free_at):
+        raise SystemExit(f"{label}: release must remain inside Android cfg and run before Streaming::free")
 
 GAME = r'''use std::time::Duration;
 
@@ -109,6 +131,7 @@ with tempfile.TemporaryDirectory(prefix="android5-game-stream-upload-") as temp:
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode:
         raise SystemExit(f"Patcher attempt 1 failed:\n{result.stdout}\n{result.stderr}")
+    assert_android_release_order(game_path.read_text(encoding="utf-8"), "fresh patch")
     # Simulate a previously generated helper before the mutability correction;
     # replay must normalize both the Game binding and helper without conflict.
     game_text = game_path.read_text(encoding="utf-8")
@@ -130,12 +153,13 @@ with tempfile.TemporaryDirectory(prefix="android5-game-stream-upload-") as temp:
     if result.returncode:
         raise SystemExit(f"Patcher attempt 2 failed:\n{result.stdout}\n{result.stderr}")
     game = game_path.read_text(encoding="utf-8")
+    assert_android_release_order(game, "idempotent replay")
     helper = (game_dir / "stream_upload.rs").read_text(encoding="utf-8")
     if game.count("stream_upload::drain(") != 1 or game.count("mod stream_upload;") != 1:
         raise SystemExit("Patcher did not install exactly one Game upload helper")
     if game.count("fn upload_wait(&self) -> Duration { Duration::ZERO }") != 1:
         raise SystemExit("Patcher did not add the backend-neutral native wait default")
-    if "fn upload_wait(&self) -> Duration {\n        self.last_wait\n    }" not in game:
+    if not re.search(r"fn upload_wait\(&self\) -> Duration\s*\{\s*self\.last_wait\s*\}", game):
         raise SystemExit("Patcher did not preserve WGPU last_wait through the trait adapter")
     if "fn failed_upload_retains_source_mesh_and_unvisited_queue()" not in helper:
         raise SystemExit("Patcher-generated Rust ownership regression test is missing")
@@ -182,7 +206,7 @@ with tempfile.TemporaryDirectory(prefix="android5-game-stream-upload-") as temp:
         raise SystemExit("Game WGPU adapter did not use the fallible backend upload method")
     if "stream_upload::section_mesh_capacity_bytes(mesh)" not in game or "outcome.queue_full" not in game:
         raise SystemExit("Game must account mesh vector capacities and report fail-closed section queue saturation")
-    if "self.streaming.release_mesh_bytes(" not in game or "self.streaming.free(outcome.free);" not in game:
+    if "self.streaming.release_mesh_results(" not in game or "outcome.dropped_count" not in game or "self.streaming.free(outcome.free);" not in game:
         raise SystemExit("Game must release discarded producer bytes and recycle successfully uploaded meshes")
     if "stream_upload::section_mesh_dropped_capacity_bytes(" not in game:
         raise SystemExit("Game must subtract inline SectionMesh metadata before releasing vector-capacity reservations")
@@ -206,6 +230,15 @@ with tempfile.TemporaryDirectory(prefix="android5-game-stream-upload-") as temp:
         raise SystemExit("Sculk fixture world replacement must clear deferred retries")
     if "retry_deferred" not in helper or "deferred_retries_wait_for_idle_then_retry_at_most_32_loaded_keys" not in helper:
         raise SystemExit("Deferred retry helper regression tests are missing")
+    if (
+        helper.count("dropped_count = dropped_count.saturating_add(1);") != 5
+        or helper.count("drop(item);") != 3
+        or "drop(replaced_mesh);" not in helper
+        or "dropped_count = dropped_count.saturating_add(uploads.len());" not in helper
+        or "let stale = pending.swap_remove(index);" not in helper
+        or "drop(stale);" not in helper
+    ):
+        raise SystemExit("Upload helper must report every stale, overflow, oversized, queue-full, replaced and unloaded mesh drop")
     checker = REPO / "tools/check_android5_game_stream_upload.py"
     result = subprocess.run(
         [sys.executable, str(checker), str(root)],

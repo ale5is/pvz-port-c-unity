@@ -226,7 +226,7 @@ timestamps.
   are forbidden in recovery-cache accounting because they conceal invariant
   violations.
 
-### Android producer-result byte budget (implementation added; CI validation pending)
+### Android producer-result byte and count budget (implementation added; CI validation pending)
 
 The earlier mailbox audit correctly found that the `VecDeque<Done>` had no byte
 accounting and that `Streaming::update` could transfer a large completed batch
@@ -236,10 +236,17 @@ Android while leaving desktop WGPU's asynchronous `Job::Free` path unchanged:
 
 - Each Android mesh worker reserves 16 MiB before entering `mesher.mesh_reusing`.
   The shared mailbox/deferred/Game-pending ownership ledger is capped at 32 MiB,
-  so at most two maximum-sized accepted mesh reservations can be outstanding.
-  After meshing, the reservation shrinks to `SectionMesh::capacity_bytes()`;
-  outputs above 16 MiB are dropped and reported as terminal `MeshRejected`
-  results rather than retained or automatically retried.
+  and at 512 outstanding mesh results. The count slot is retained even when a
+  section produces an empty mesh or a very small allocation, so zero-byte
+  completions cannot bypass the queue bound. After meshing, the byte reservation
+  shrinks to `SectionMesh::capacity_bytes()` while the count slot remains held;
+  outputs above 16 MiB release their byte reservation but keep the count slot
+  until the terminal `MeshRejected` result is consumed, so repeated oversized
+  results cannot flood the completion queue either.
+- `MeshDeferred` notifications also reserve a zero-byte count slot and release
+  it when consumed by update/save/poll/drop. A worker waits for the save drain
+  to finish before reserving and publishing one deferred notification; it does
+  not drain the entire queued mesh backlog into unbounded `Done` messages.
 - The reservation follows the allocation through the mailbox, `Streaming::deferred`
   and `Game::pending_uploads`. Successful/stale meshes release through
   `Streaming::free`; the backend-neutral upload queue reports exact capacity
@@ -247,19 +254,26 @@ Android while leaving desktop WGPU's asynchronous `Job::Free` path unchanged:
   through the same `Streaming` mailbox after those buffers are dropped. The
   queue's conservative byte total includes each inline `SectionMesh` header;
   Game subtracts exactly one header per dropped mesh because the producer ledger
-  tracks the vector capacities reported by `SectionMesh::capacity_bytes()`.
+  tracks the vector capacities reported by `SectionMesh::capacity_bytes()`. Both
+  the exact capacity bytes and the dropped mesh count are returned to the same
+  Streaming ledger, including empty meshes whose released byte count is zero.
 - Android `Streaming::free` returns reusable meshes only with a nonblocking
   `MeshPool::try_lock`; if the lock is busy, it drops the buffer and releases
   the reservation. The pool's bounded slots are preallocated at world creation,
   so the event thread does not wait or grow its slot vector during a frame.
 - Dimension save, incremental save/close-save and `Streaming::drop` enter a
-  mesh-drain mode. Blocked workers wake; during save they emit a small
-  `MeshDeferred` result instead of waiting behind a save job, and during final
-  shutdown they exit after the stop flag is set. Already-running meshes are
-  consumed/released while save completion is polled. Both blocking and
+  mesh-drain mode. Blocked workers wake; during save each worker pauses after
+  its current mesh job and publishes at most one small `MeshDeferred` result
+  after the drain ends, rather than draining the queued mesh backlog. During
+  final shutdown workers exit after the stop flag is set. Already-running meshes are
+  consumed/released while save completion is polled, and their still-loaded
+  section keys are restored to the dirty set because those meshes were not
+  uploaded. Both blocking and
   incremental saves clear the drain flag only after their save work finishes;
   every `MeshDeferred` result restores its loaded section's dirty key so it is
-  remeshed on the next frame. A dimension transition replaces the old
+  remeshed on the next frame. After emitting one `MeshDeferred` result, each
+  worker waits for the drain to end before taking another queued mesh job, so a
+  large job backlog cannot flood the mailbox with deferred notifications. A dimension transition replaces the old
   `Streaming` immediately after the synchronous save returns. Before blocking
   dimension saves, `save_level(wait)` autosave/parked-level writes and
   incremental close-save polling, Game re-dirties every still-loaded section

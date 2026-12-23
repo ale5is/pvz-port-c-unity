@@ -22,34 +22,46 @@ elif "struct MeshReservation<'a>" in text and "reserve_mesh_bytes(" in text:
     current_mailbox = None
 else:
     raise SystemExit("Could not locate the unique upstream Mailbox implementation")
-mailbox = r'''struct Mailbox {
+mailbox = r'''#[derive(Default)]
+struct MeshBudgetState {
+    bytes: usize,
+    count: usize,
+}
+struct Mailbox {
     done: Mutex<VecDeque<Done>>,
     arrived: Condvar,
-    mesh_bytes: Mutex<usize>,
+    mesh_usage: Mutex<MeshBudgetState>,
     mesh_space: Condvar,
     mesh_draining: AtomicBool,
     mesh_budget: usize,
+    mesh_count_budget: usize,
     #[cfg(test)]
     mesh_waiters: AtomicUsize,
 }
 impl Default for Mailbox {
     fn default() -> Self {
-        Self::with_mesh_budget(if cfg!(target_os = "android") {
-            ANDROID_MESH_RESULT_BUDGET_BYTES
-        } else {
-            usize::MAX
-        })
+        Self::with_mesh_limits(
+            if cfg!(target_os = "android") { ANDROID_MESH_RESULT_BUDGET_BYTES } else { usize::MAX },
+            if cfg!(target_os = "android") { ANDROID_MESH_RESULT_COUNT_BUDGET } else { usize::MAX },
+        )
     }
 }
 impl Mailbox {
     fn with_mesh_budget(mesh_budget: usize) -> Self {
+        Self::with_mesh_limits(
+            mesh_budget,
+            if mesh_budget == usize::MAX { usize::MAX } else { ANDROID_MESH_RESULT_COUNT_BUDGET },
+        )
+    }
+    fn with_mesh_limits(mesh_budget: usize, mesh_count_budget: usize) -> Self {
         Self {
             done: Mutex::new(VecDeque::new()),
             arrived: Condvar::new(),
-            mesh_bytes: Mutex::new(0),
+            mesh_usage: Mutex::new(MeshBudgetState::default()),
             mesh_space: Condvar::new(),
             mesh_draining: AtomicBool::new(false),
             mesh_budget,
+            mesh_count_budget,
             #[cfg(test)]
             mesh_waiters: AtomicUsize::new(0),
         }
@@ -59,16 +71,15 @@ impl Mailbox {
         stop: &AtomicBool,
         bytes: usize,
     ) -> Option<MeshReservation<'a>> {
-        if self.mesh_budget == usize::MAX || bytes == 0 {
-            return Some(MeshReservation { mailbox: self, bytes: 0 });
+        if self.mesh_budget == usize::MAX && self.mesh_count_budget == usize::MAX {
+            return Some(MeshReservation { mailbox: self, bytes: 0, count: 0 });
         }
         if bytes > self.mesh_budget {
             return None;
         }
-        let mut used = self.mesh_bytes.lock().unwrap();
-        while used
-            .checked_add(bytes)
-            .map_or(true, |next| next > self.mesh_budget)
+        let mut used = self.mesh_usage.lock().unwrap();
+        while (used.bytes.checked_add(bytes).map_or(true, |next| next > self.mesh_budget)
+            || used.count >= self.mesh_count_budget)
             && !stop.load(Ordering::Relaxed)
             && !self.mesh_draining.load(Ordering::Relaxed)
         {
@@ -81,40 +92,73 @@ impl Mailbox {
         if stop.load(Ordering::Relaxed) || self.mesh_draining.load(Ordering::Relaxed) {
             return None;
         }
-        *used = used.checked_add(bytes)?;
-        Some(MeshReservation { mailbox: self, bytes })
+        let next_bytes = used.bytes.checked_add(bytes)?;
+        let next_count = used.count.checked_add(1)?;
+        used.bytes = next_bytes;
+        used.count = next_count;
+        Some(MeshReservation { mailbox: self, bytes, count: 1 })
     }
-    fn release_mesh_bytes(&self, bytes: usize) {
-        if bytes == 0 {
+    fn release_mesh_results(&self, bytes: usize, count: usize) {
+        if bytes == 0 && count == 0 {
             return;
         }
-        let mut used = self.mesh_bytes.lock().unwrap();
-        *used = used
+        let mut used = self.mesh_usage.lock().unwrap();
+        used.bytes = used.bytes
             .checked_sub(bytes)
             .expect("Android section mesh reservation underflow");
+        used.count = used.count
+            .checked_sub(count)
+            .expect("Android section mesh count reservation underflow");
         drop(used);
         self.mesh_space.notify_all();
     }
+    fn wait_mesh_drain_end(&self, stop: &AtomicBool) -> bool {
+        let mut used = self.mesh_usage.lock().unwrap();
+        while self.mesh_draining.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) {
+            #[cfg(test)]
+            self.mesh_waiters.fetch_add(1, Ordering::SeqCst);
+            used = self.mesh_space.wait(used).unwrap();
+            #[cfg(test)]
+            self.mesh_waiters.fetch_sub(1, Ordering::SeqCst);
+        }
+        !stop.load(Ordering::Relaxed)
+    }
+    fn reserve_deferred_mesh_result(&self, stop: &AtomicBool) -> bool {
+        loop {
+            if !self.wait_mesh_drain_end(stop) {
+                return false;
+            }
+            match self.reserve_mesh_bytes(stop, 0) {
+                Some(deferred_slot) => return deferred_slot.commit(0),
+                None if stop.load(Ordering::Relaxed) => return false,
+                None => continue,
+            }
+        }
+    }
     #[cfg(test)]
     fn reserved_mesh_bytes(&self) -> usize {
-        *self.mesh_bytes.lock().unwrap()
+        self.mesh_usage.lock().unwrap().bytes
+    }
+    #[cfg(test)]
+    fn reserved_mesh_count(&self) -> usize {
+        self.mesh_usage.lock().unwrap().count
     }
     #[cfg(test)]
     fn waiting_mesh_workers(&self) -> usize {
-        let _used = self.mesh_bytes.lock().unwrap();
+        let _used = self.mesh_usage.lock().unwrap();
         self.mesh_waiters.load(Ordering::SeqCst)
     }
     fn wake_mesh_waiters(&self) {
-        let _used = self.mesh_bytes.lock().unwrap();
+        let _used = self.mesh_usage.lock().unwrap();
         self.mesh_space.notify_all();
     }
     fn begin_mesh_drain(&self) {
-        let _used = self.mesh_bytes.lock().unwrap();
+        let _used = self.mesh_usage.lock().unwrap();
         self.mesh_draining.store(true, Ordering::Relaxed);
         self.mesh_space.notify_all();
     }
     fn end_mesh_drain(&self) {
-        let _used = self.mesh_bytes.lock().unwrap();
+        let _used = self.mesh_usage.lock().unwrap();
         self.mesh_draining.store(false, Ordering::Relaxed);
         self.mesh_space.notify_all();
     }
@@ -149,26 +193,34 @@ impl Mailbox {
 }
 struct MeshReservation<'a> {
     mailbox: &'a Mailbox,
-    /// Non-zero while this guard owns an uncommitted reservation. `commit`
-    /// transfers the retained bytes to Streaming::free's ownership ledger.
+    /// Non-zero while this guard owns an uncommitted byte reservation.
     bytes: usize,
+    /// One slot follows the emitted result, including empty/deferred/rejected outputs.
+    count: usize,
 }
 impl MeshReservation<'_> {
     fn commit(mut self, actual_bytes: usize) -> bool {
-        if self.bytes == 0 {
+        if self.count == 0 {
             return true;
         }
         if actual_bytes > self.bytes {
+            // Keep the result-count slot until the terminal rejection is
+            // consumed; otherwise a stream of oversized outputs can fill Done.
+            self.mailbox.release_mesh_results(self.bytes, 0);
+            self.bytes = 0;
+            self.count = 0;
             return false;
         }
-        self.mailbox.release_mesh_bytes(self.bytes - actual_bytes);
+        self.mailbox.release_mesh_results(self.bytes - actual_bytes, 0);
         self.bytes = 0;
+        // Transfer the count slot to the emitted Done result for its consumer to release.
+        self.count = 0;
         true
     }
 }
 impl Drop for MeshReservation<'_> {
     fn drop(&mut self) {
-        self.mailbox.release_mesh_bytes(self.bytes);
+        self.mailbox.release_mesh_results(self.bytes, self.count);
     }
 }
 '''
@@ -218,7 +270,7 @@ if pool_default_replacement not in text:
         raise SystemExit("Could not locate the MeshPool default implementation")
     text = text.replace(pool_default_anchor, pool_default_replacement, 1)
 
-constants = "const ANDROID_MESH_RESULT_RESERVATION_BYTES: usize = 16 << 20;\nconst ANDROID_MESH_RESULT_BUDGET_BYTES: usize = 32 << 20;\n\n"
+constants = "const ANDROID_MESH_RESULT_RESERVATION_BYTES: usize = 16 << 20;\nconst ANDROID_MESH_RESULT_BUDGET_BYTES: usize = 32 << 20;\nconst ANDROID_MESH_RESULT_COUNT_BUDGET: usize = 512;\n\n"
 anchor = "/// Finished jobs, from the workers to the game thread, in the order they\n"
 if constants not in text:
     if text.count(anchor) != 1:
@@ -268,8 +320,10 @@ mesh_done_replacement = """                                    mesh.sort_solid()
                                     if cfg!(target_os = "android")
                                         && mesh_bytes > ANDROID_MESH_RESULT_RESERVATION_BYTES
                                     {
+                                        // Drop oversized buffers before releasing byte budget;
+                                        // retain only the count slot for MeshRejected.
                                         drop(mesh);
-                                        drop(mesh_reservation);
+                                        let _ = mesh_reservation.commit(mesh_bytes);
                                         Done::MeshRejected(x, sy, z, mesh_bytes, seq)
                                     } else if mesh_reservation.commit(mesh_bytes) {
                                         Done::Meshed(x, sy, z, mesh, seq)
@@ -280,6 +334,10 @@ mesh_done_replacement = """                                    mesh.sort_solid()
                                     } else if shared.stop.load(Ordering::Relaxed) {
                                         return;
                                     } else {
+                                        // A deferred notification owns a zero-byte result slot.
+                                        if !shared.done.reserve_deferred_mesh_result(&shared.stop) {
+                                            return;
+                                        }
                                         Done::MeshDeferred(x, sy, z, seq)
                                     }
 """
@@ -289,6 +347,8 @@ if mesh_done_replacement not in text:
     text = text.replace(mesh_done_anchor, mesh_done_replacement, 1)
 
 rejected_match = """                Done::MeshRejected(x, sy, z, bytes, seq) => {
+                    #[cfg(target_os = "android")]
+                    self.shared.done.release_mesh_results(0, 1);
                     let key = (x, sy, z);
                     if self.meshing.get(&key) == Some(&seq) {
                         self.meshing.remove(&key);
@@ -297,6 +357,8 @@ rejected_match = """                Done::MeshRejected(x, sy, z, bytes, seq) => 
                 }
 """
 deferred_match = """                Done::MeshDeferred(x, sy, z, seq) => {
+                    #[cfg(target_os = "android")]
+                    self.shared.done.release_mesh_results(0, 1);
                     let key = (x, sy, z);
                     if self.meshing.get(&key) == Some(&seq) {
                         self.meshing.remove(&key);
@@ -333,6 +395,7 @@ free_replacement = """    pub fn free(&mut self, meshes: Vec<((i32, i32, i32), S
             // capacity. Reuse only when the pool lock is immediately available;
             // otherwise drop the buffers and release their exact reservation.
             let mut released_bytes = 0usize;
+            let released_count = meshes.len();
             for (_, mesh) in meshes {
                 let bytes = mesh.capacity_bytes();
                 let pooled = match self.shared.meshes.try_lock() {
@@ -345,7 +408,7 @@ free_replacement = """    pub fn free(&mut self, meshes: Vec<((i32, i32, i32), S
                     .checked_add(bytes)
                     .expect("Android released mesh byte total is bounded by the producer budget");
             }
-            self.shared.done.release_mesh_bytes(released_bytes);
+            self.shared.done.release_mesh_results(released_bytes, released_count);
         }
         #[cfg(not(target_os = "android"))]
         self.submit(None, 0, Job::Free(meshes));
@@ -356,13 +419,13 @@ if free_replacement not in text:
         raise SystemExit("Could not uniquely locate Streaming::free")
     text = text.replace(free_anchor, free_replacement, 1)
 
-release_method = """    /// Release producer-result bytes for source meshes deliberately dropped by
-    /// the backend-neutral Game upload queue rather than returned for pooling.
-    pub fn release_mesh_bytes(&self, bytes: usize) {
+release_method = """    /// Release producer-result bytes and count for source meshes deliberately
+    /// dropped by the backend-neutral Game upload queue rather than pooled.
+    pub fn release_mesh_results(&self, bytes: usize, count: usize) {
         #[cfg(target_os = "android")]
-        self.shared.done.release_mesh_bytes(bytes);
+        self.shared.done.release_mesh_results(bytes, count);
         #[cfg(not(target_os = "android"))]
-        let _ = bytes;
+        let _ = (bytes, count);
     }
 """
 if release_method not in text:
@@ -387,6 +450,7 @@ save_drain = """        #[cfg(target_os = "android")]
                     Done::Saved(protos) => self.receive_saved(protos),
                     Done::LightView(x, z, proto, view) => self.receive_light_view(x, z, proto, view),
                     Done::MeshRejected(x, sy, z, bytes, seq) => {
+                        self.shared.done.release_mesh_results(0, 1);
                         let key = (x, sy, z);
                         if self.meshing.get(&key) == Some(&seq) {
                             self.meshing.remove(&key);
@@ -397,10 +461,14 @@ save_drain = """        #[cfg(target_os = "android")]
                         let key = (x, sy, z);
                         if self.meshing.get(&key) == Some(&seq) {
                             self.meshing.remove(&key);
+                            if world.chunks.contains_key(&(x, z)) {
+                                world.dirty_sections.insert(key);
+                            }
                         }
                         self.free(vec![(key, mesh)]);
                     }
                     Done::MeshDeferred(x, sy, z, seq) => {
+                        self.shared.done.release_mesh_results(0, 1);
                         let key = (x, sy, z);
                         if self.meshing.get(&key) == Some(&seq) {
                             self.meshing.remove(&key);
@@ -427,6 +495,7 @@ if save_drain not in save_slice:
 
 save_mesh_arm = """                #[cfg(target_os = "android")]
                 Some(Done::MeshRejected(x, sy, z, bytes, seq)) => {
+                    self.shared.done.release_mesh_results(0, 1);
                     let key = (x, sy, z);
                     if self.meshing.get(&key) == Some(&seq) {
                         self.meshing.remove(&key);
@@ -438,11 +507,15 @@ save_mesh_arm = """                #[cfg(target_os = "android")]
                     let key = (x, sy, z);
                     if self.meshing.get(&key) == Some(&seq) {
                         self.meshing.remove(&key);
+                        if world.chunks.contains_key(&(x, z)) {
+                            world.dirty_sections.insert(key);
+                        }
                     }
                     self.free(vec![(key, mesh)]);
                 }
                 #[cfg(target_os = "android")]
                 Some(Done::MeshDeferred(x, sy, z, seq)) => {
+                    self.shared.done.release_mesh_results(0, 1);
                     let key = (x, sy, z);
                     if self.meshing.get(&key) == Some(&seq) {
                         self.meshing.remove(&key);
@@ -486,6 +559,7 @@ poll_drain = """        #[cfg(target_os = "android")]
                     Done::Saved(protos) => self.receive_saved(protos),
                     Done::LightView(x, z, proto, view) => self.receive_light_view(x, z, proto, view),
                     Done::MeshRejected(x, sy, z, bytes, seq) => {
+                        self.shared.done.release_mesh_results(0, 1);
                         let key = (x, sy, z);
                         if self.meshing.get(&key) == Some(&seq) {
                             self.meshing.remove(&key);
@@ -496,10 +570,14 @@ poll_drain = """        #[cfg(target_os = "android")]
                         let key = (x, sy, z);
                         if self.meshing.get(&key) == Some(&seq) {
                             self.meshing.remove(&key);
+                            if world.chunks.contains_key(&(x, z)) {
+                                world.dirty_sections.insert(key);
+                            }
                         }
                         self.free(vec![(key, mesh)]);
                     }
                     Done::MeshDeferred(x, sy, z, seq) => {
+                        self.shared.done.release_mesh_results(0, 1);
                         let key = (x, sy, z);
                         if self.meshing.get(&key) == Some(&seq) {
                             self.meshing.remove(&key);
@@ -530,6 +608,7 @@ if poll_drain not in poll_slice:
 
 poll_mesh_arms = """                #[cfg(target_os = "android")]
                 Done::MeshRejected(x, sy, z, bytes, seq) => {
+                    self.shared.done.release_mesh_results(0, 1);
                     let key = (x, sy, z);
                     if self.meshing.get(&key) == Some(&seq) {
                         self.meshing.remove(&key);
@@ -541,11 +620,15 @@ poll_mesh_arms = """                #[cfg(target_os = "android")]
                     let key = (x, sy, z);
                     if self.meshing.get(&key) == Some(&seq) {
                         self.meshing.remove(&key);
+                        if world.chunks.contains_key(&(x, z)) {
+                            world.dirty_sections.insert(key);
+                        }
                     }
                     self.free(vec![(key, mesh)]);
                 }
                 #[cfg(target_os = "android")]
                 Done::MeshDeferred(x, sy, z, seq) => {
+                    self.shared.done.release_mesh_results(0, 1);
                     let key = (x, sy, z);
                     if self.meshing.get(&key) == Some(&seq) {
                         self.meshing.remove(&key);
@@ -602,6 +685,12 @@ drop_drain = """        #[cfg(target_os = "android")]
             for done in deferred {
                 match done {
                     Done::Saved(_) => self.saving -= 1,
+                    Done::MeshRejected(_, _, _, _, _) => {
+                        self.shared.done.release_mesh_results(0, 1);
+                    }
+                    Done::MeshDeferred(_, _, _, _) => {
+                        self.shared.done.release_mesh_results(0, 1);
+                    }
                     Done::Meshed(x, sy, z, mesh, _) => {
                         self.free(vec![((x, sy, z), mesh)]);
                     }
@@ -619,11 +708,17 @@ if drop_drain not in text:
     text = text.replace(drop_start, drop_start + drop_drain, 1)
 
 drop_mesh_arms = """                #[cfg(target_os = "android")]
+                Some(Done::MeshDeferred(_, _, _, _)) => {
+                    self.shared.done.release_mesh_results(0, 1);
+                }
+                #[cfg(target_os = "android")]
+                Some(Done::MeshRejected(_, _, _, _, _)) => {
+                    self.shared.done.release_mesh_results(0, 1);
+                }
+                #[cfg(target_os = "android")]
                 Some(Done::Meshed(x, sy, z, mesh, _)) => {
                     self.free(vec![((x, sy, z), mesh)]);
                 }
-                #[cfg(target_os = "android")]
-                Some(Done::MeshDeferred(_, _, _, _)) => {}
 """
 drop_match_anchor = """                Some(Done::Saved(_)) => self.saving -= 1,
 """
@@ -676,17 +771,56 @@ tests = """    #[test]
         let reservation = mailbox.reserve_mesh_bytes(&stop, 16).unwrap();
         assert!(reservation.commit(5));
         assert_eq!(mailbox.reserved_mesh_bytes(), 5);
-        mailbox.release_mesh_bytes(5);
+        assert_eq!(mailbox.reserved_mesh_count(), 1);
+        mailbox.release_mesh_results(5, 1);
         assert_eq!(mailbox.reserved_mesh_bytes(), 0);
+        assert_eq!(mailbox.reserved_mesh_count(), 0);
     }
 
     #[test]
-    fn mailbox_rejects_mesh_larger_than_the_reservation_without_leaking_bytes() {
+    fn mailbox_bounds_zero_byte_results_by_count_until_game_releases_them() {
+        let mailbox = Arc::new(Mailbox::with_mesh_limits(8, 1));
+        let stop = Arc::new(AtomicBool::new(false));
+        let empty_mesh = mailbox.reserve_mesh_bytes(&stop, 8).unwrap();
+        assert!(empty_mesh.commit(0));
+        assert_eq!(mailbox.reserved_mesh_bytes(), 0);
+        assert_eq!(mailbox.reserved_mesh_count(), 1);
+
+        let (waiting, is_waiting) = std::sync::mpsc::channel();
+        let (sent, received) = std::sync::mpsc::channel();
+        let worker_mailbox = mailbox.clone();
+        let worker_stop = stop.clone();
+        let worker = thread::spawn(move || {
+            waiting.send(()).unwrap();
+            let reservation = worker_mailbox
+                .reserve_mesh_bytes(&worker_stop, 0)
+                .expect("released result slot should wake an empty-mesh producer");
+            sent.send(worker_mailbox.reserved_mesh_count()).unwrap();
+            drop(reservation);
+        });
+        is_waiting.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while mailbox.waiting_mesh_workers() == 0 {
+            assert!(std::time::Instant::now() < deadline, "empty-mesh producer did not enter the count wait");
+            thread::yield_now();
+        }
+        assert!(received.try_recv().is_err());
+        mailbox.release_mesh_results(0, 1);
+        assert_eq!(received.recv_timeout(std::time::Duration::from_secs(1)).unwrap(), 1);
+        worker.join().unwrap();
+        assert_eq!(mailbox.reserved_mesh_count(), 0);
+    }
+
+    #[test]
+    fn mailbox_rejects_mesh_larger_than_the_reservation_but_holds_count_until_consumed() {
         let mailbox = Mailbox::with_mesh_budget(16);
         let stop = AtomicBool::new(false);
         let reservation = mailbox.reserve_mesh_bytes(&stop, 16).unwrap();
         assert!(!reservation.commit(17));
         assert_eq!(mailbox.reserved_mesh_bytes(), 0);
+        assert_eq!(mailbox.reserved_mesh_count(), 1);
+        mailbox.release_mesh_results(0, 1);
+        assert_eq!(mailbox.reserved_mesh_count(), 0);
     }
 
     #[test]
@@ -720,6 +854,69 @@ tests = """    #[test]
         assert_eq!(mailbox.reserved_mesh_bytes(), 8);
         drop(after_save);
         assert_eq!(mailbox.reserved_mesh_bytes(), 0);
+    }
+
+    #[test]
+    fn mailbox_defers_one_mesh_job_per_worker_until_save_drain_ends() {
+        let mailbox = Arc::new(Mailbox::with_mesh_budget(32));
+        let stop = Arc::new(AtomicBool::new(false));
+        mailbox.begin_mesh_drain();
+        let (waiting, is_waiting) = std::sync::mpsc::channel();
+        let (sent, received) = std::sync::mpsc::channel();
+        let worker_mailbox = mailbox.clone();
+        let worker_stop = stop.clone();
+        let worker = thread::spawn(move || {
+            waiting.send(()).unwrap();
+            assert!(worker_mailbox.reserve_mesh_bytes(&worker_stop, 16).is_none());
+            if !worker_mailbox.reserve_deferred_mesh_result(&worker_stop) {
+                sent.send((0, 0)).unwrap();
+                return;
+            }
+            let next_job = worker_mailbox
+                .reserve_mesh_bytes(&worker_stop, 16)
+                .expect("the next queued mesh job should resume after the save drain");
+            sent.send((worker_mailbox.reserved_mesh_count(), worker_mailbox.reserved_mesh_bytes())).unwrap();
+            drop(next_job);
+        });
+        is_waiting.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while mailbox.waiting_mesh_workers() == 0 {
+            assert!(std::time::Instant::now() < deadline, "mesh worker did not wait for save drain completion");
+            thread::yield_now();
+        }
+        assert!(received.try_recv().is_err());
+        mailbox.end_mesh_drain();
+        assert_eq!(received.recv_timeout(std::time::Duration::from_secs(1)).unwrap(), (2, 16));
+        worker.join().unwrap();
+        assert_eq!(mailbox.reserved_mesh_count(), 1);
+        mailbox.release_mesh_results(0, 1);
+        assert_eq!(mailbox.reserved_mesh_count(), 0);
+    }
+
+    #[test]
+    fn mailbox_shutdown_wakes_worker_waiting_for_save_drain_end() {
+        let mailbox = Arc::new(Mailbox::with_mesh_budget(32));
+        let stop = Arc::new(AtomicBool::new(false));
+        mailbox.begin_mesh_drain();
+        let (waiting, is_waiting) = std::sync::mpsc::channel();
+        let (sent, received) = std::sync::mpsc::channel();
+        let worker_mailbox = mailbox.clone();
+        let worker_stop = stop.clone();
+        let worker = thread::spawn(move || {
+            waiting.send(()).unwrap();
+            sent.send(worker_mailbox.reserve_deferred_mesh_result(&worker_stop)).unwrap();
+        });
+        is_waiting.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while mailbox.waiting_mesh_workers() == 0 {
+            assert!(std::time::Instant::now() < deadline, "mesh worker did not enter the save-drain wait");
+            thread::yield_now();
+        }
+        stop.store(true, Ordering::Relaxed);
+        mailbox.wake_mesh_waiters();
+        assert!(!received.recv_timeout(std::time::Duration::from_secs(1)).unwrap());
+        worker.join().unwrap();
+        assert_eq!(mailbox.reserved_mesh_count(), 0);
     }
 
 """

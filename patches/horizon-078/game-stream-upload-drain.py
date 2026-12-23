@@ -206,7 +206,7 @@ if start >= 0 and end >= 0:
                     outcome.dropped_bytes,
                     outcome.dropped_count,
                 ).expect("queue byte accounting includes one inline header per dropped mesh");
-                self.streaming.release_mesh_bytes(dropped_reservation_bytes);
+                self.streaming.release_mesh_results(dropped_reservation_bytes, outcome.dropped_count);
             }
             self.streaming.free(outcome.free);
             if let Some(error) = outcome.error {
@@ -261,7 +261,7 @@ released_mesh_bytes = """            #[cfg(target_os = "android")]
                     outcome.dropped_bytes,
                     outcome.dropped_count,
                 ).expect("queue byte accounting includes one inline header per dropped mesh");
-                self.streaming.release_mesh_bytes(dropped_reservation_bytes);
+                self.streaming.release_mesh_results(dropped_reservation_bytes, outcome.dropped_count);
             }
             self.streaming.free(outcome.free);
 """

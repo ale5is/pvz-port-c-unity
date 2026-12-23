@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check the generated Game upload helper and its WGPU-only call boundary."""
+import re
 import sys
 from pathlib import Path
 
@@ -25,6 +26,17 @@ packs = packs_path.read_text(encoding="utf-8")
 dispense_fixture = dispense_fixture_path.read_text(encoding="utf-8")
 sculk_fixture = sculk_fixture_path.read_text(encoding="utf-8")
 
+android_release_pattern = re.compile(
+    r'#\[cfg\(target_os = "android"\)\]\s*\{\s*'
+    r'let dropped_reservation_bytes = stream_upload::section_mesh_dropped_capacity_bytes\(\s*'
+    r'outcome\.dropped_bytes,\s*outcome\.dropped_count,\s*\)\s*'
+    r'\.expect\("queue byte accounting includes one inline header per dropped mesh"\);\s*'
+    r'self\.streaming\.release_mesh_results\(dropped_reservation_bytes, outcome\.dropped_count\);\s*'
+    r'\}\s*self\.streaming\.free\(outcome\.free\);'
+)
+if len(android_release_pattern.findall(game)) != 1:
+    raise SystemExit("BLOCKED: Android producer reservation release must occur exactly once, inside cfg and before successful mesh recycling")
+
 for marker in (
     "mod stream_upload;",
     "stream_upload::drain(",
@@ -39,7 +51,8 @@ for marker in (
     "16 MiB source upload cap",
     "automatic retry disabled",
     "renderer.upload_wait()",
-    "self.streaming.release_mesh_bytes(",
+    "self.streaming.release_mesh_results(",
+    "outcome.dropped_count",
     "stream_upload::section_mesh_dropped_capacity_bytes(",
     "self.streaming.free(outcome.free);",
 ):
@@ -83,6 +96,9 @@ for marker in (
     "pub(super) fn retry_deferred(",
     "if bytes > MAX_SECTION_UPLOAD_SOURCE_BYTES",
     "drop(item);",
+    "drop(replaced_mesh);",
+    "dropped_count = dropped_count.saturating_add(uploads.len());",
+    "dropped_count = dropped_count.saturating_add(1);",
     "total.checked_add(next_largest)",
     "used.checked_add(bytes)",
     "free_bytes.checked_add(replaced_bytes)",
@@ -115,6 +131,15 @@ for marker in (
 ):
     if marker not in helper:
         raise SystemExit(f"BLOCKED: backend-neutral upload helper is missing {marker}")
+if (
+    helper.count("dropped_count = dropped_count.saturating_add(1);") != 5
+    or helper.count("drop(item);") != 3
+    or "drop(replaced_mesh);" not in helper
+    or "dropped_count = dropped_count.saturating_add(uploads.len());" not in helper
+    or "let stale = pending.swap_remove(index);" not in helper
+    or "drop(stale);" not in helper
+):
+    raise SystemExit("BLOCKED: every stale, overflow, oversized, queue-full, replaced and unloaded mesh drop must report bytes/count to Game")
 if "wgpu::" in helper or "winit::" in helper or "gles2_" in helper or "Runtime" in helper:
     raise SystemExit("BLOCKED: CPU upload policy acquired a graphics backend dependency")
 if "largest_pending" in helper:
@@ -144,6 +169,6 @@ for label, source in (("dispense fixture", dispense_fixture), ("sculk fixture", 
     if source.count("self.world = World::new(") != source.count("self.deferred_upload_retries.clear();"):
         raise SystemExit(f"BLOCKED: Game {label} world resets must clear deferred retries")
 if ("fn upload_wait(&self) -> Duration { Duration::ZERO }" not in game
-        or "fn upload_wait(&self) -> Duration {\n        self.last_wait\n    }" not in game):
+        or not re.search(r"fn upload_wait\(&self\) -> Duration\s*\{\s*self\.last_wait\s*\}", game)):
     raise SystemExit("BLOCKED: WGPU wait timing must be exposed through GameRendererBackend")
 print("PASS: Game section upload policy is backend-neutral, fallible, and adapted through WGPU.")
