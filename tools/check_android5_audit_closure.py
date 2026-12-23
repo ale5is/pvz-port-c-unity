@@ -872,17 +872,17 @@ def main() -> None:
     except (OSError, RuntimeError) as exc:
         fail(f"upstream vendor identity is not verified: {exc}")
     workflow = WORKFLOW.read_text(encoding="utf-8")
-    validation_job_gate = "if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}"
-    armv7_push_build_gate = "if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)"
+    validation_job_gate = "if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}"
+    armv7_build_gate = "if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'pull_request') || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)"
     armv7_build_command = 'cargo "+$RUST_TOOLCHAIN" build --release --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio,android5-low-memory'
     apk_gate = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
     if validation_job_gate not in workflow:
-        fail("Android 5 API-22 source integration must run on pushes or explicit validation dispatches")
+        fail("Android 5 API-22 source integration must run on pushes, targeted pull requests or explicit validation dispatches")
     if ("build_armv7_library:" not in workflow
             or workflow.count("inputs.run_validation && inputs.build_armv7_library") != 5
-            or workflow.count(armv7_push_build_gate) != 5
+            or workflow.count(armv7_build_gate) != 5
             or workflow.count(armv7_build_command) != 1):
-        fail("ARMv7/API-22 build and artifact steps must all require the manual input or one-shot [armv7-validation] commit marker")
+        fail("ARMv7/API-22 build and artifact steps must require a targeted pull request, manual validation input or one-shot [armv7-validation] commit marker")
     source_job_header = "  armv7-api22:\n"
     if source_job_header not in workflow:
         fail("missing Android 5 API-22 source-integration job")
@@ -909,7 +909,7 @@ def main() -> None:
     if "steps.live_renderer_gate.outcome == 'failure'" not in source_job or "Report incomplete live GLES2 integration without blocking compile" not in source_job:
         fail("the compile workflow must report, not hide, an incomplete live GLES2 integration gate")
     if "VALIDATION_MODE: static-only" not in source_job or "VALIDATION_MODE=armv7-api22-library" not in source_job:
-        fail("pushes must remain static-only while an explicitly requested library build reports its own mode")
+        fail("ordinary pushes remain static-only while targeted pull requests and explicit dispatches report the ARMv7 library build mode")
     apk_build_markers = (
         "assembleDebug", "assembleRelease", "assembleDebugAndroidTest",
         "name: Build diagnostic APK",
@@ -921,7 +921,7 @@ def main() -> None:
     native_artifact_start = source_job.find("- name: Upload the ARMv7 API-22 native library artifact")
     native_artifact_end = source_job.find("\n      - name:", native_artifact_start + 1) if native_artifact_start >= 0 else -1
     native_artifact_step = source_job[native_artifact_start:native_artifact_end] if native_artifact_start >= 0 and native_artifact_end > native_artifact_start else ""
-    if (armv7_push_build_gate not in native_artifact_step
+    if (armv7_build_gate not in native_artifact_step
             or "libhorizon_android.so" not in source_job
             or "libc++_shared.so" not in source_job
             or "SHA256SUMS.txt" not in source_job

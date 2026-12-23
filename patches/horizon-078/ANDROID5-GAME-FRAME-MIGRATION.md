@@ -12,6 +12,7 @@ and ARMv7/API-22 native-library build. #1995 also completed its Android job
 source-matcher defect corrected in #1999. #1999 then passed host audit/contract
 (28/28), Android integration/build (79/79), live readiness and uploaded
 artifact `17617243407`. None of these results establishes complete Frame parity,
+
 APK installation, device playability or 60 FPS.
 
 The blanket Android `Loading::finish` rejection is no longer active. Loading

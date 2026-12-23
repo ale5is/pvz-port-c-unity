@@ -9,6 +9,18 @@ This document is the authoritative replacement map for the Android 5.1 / API 22 
 - Repository/branch: `ale5is/pvz-port-c-unity`, `port/android-5-low-end`.
 - Branch base for this weather-pass implementation: `7095e3c3b4ad46033ed6d398a2dc42c66c7099a3` (2026-12-14).
 - Vendored upstream: `horizon-rust/horizon`, pinned commit `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
+
+## Vendored source snapshot identity (2026-12-23)
+
+The upstream source pin is starling-client/starling commit
+68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29, whose upstream Git tree is
+b7d09a67bb39b52ae14643e753e0982767c293a0. The repository's upstream/horizon-078
+directory is an ordinary tracked working snapshot with port overlays, not a gitlink.
+Its current vendored Git tree is
+fb9be42cc9d11d0c33331a41c08964df8e65bb8c with 4,580 tracked files. The manifest
+and CI verify both identities separately: the upstream commit/tree and the port
+snapshot tree/count.
+
 - Device target: Philips QM152E, MT5861, Mali-450 MP, Android 5.1/API 22, ARMv7 32-bit, GLES 2.0, 1 GB physical RAM; application memory can be around 192 MB.
 - Desktop WGPU must remain intact for non-Android targets. Do not globally replace WGPU, remove desktop functionality, or change unrelated Android/ARM64/PvZ/Unity/JourneyMap work.
 
