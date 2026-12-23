@@ -515,6 +515,14 @@ def main() -> None:
     translucent_shader = native_renderer_cpp[translucent_at:translucent_end]
     if "overlay == 2.0" not in translucent_shader or "light = vec3(1.0);" not in translucent_shader:
         raise SystemExit("TEXT_SEE_THROUGH layer 2 must remain unlit in the native entity shader")
+    for marker in (
+        "if (overlay == 1.0 || overlay == 8.0)",
+        "if (overlay >= 16.0 && overlay < 32.0)",
+        "white_overlay_alpha(overlay - 16.0)",
+        "color.rgb = mix(overlay_color.rgb, color.rgb, overlay_color.a);",
+    ):
+        if marker not in native_renderer_cpp:
+            raise SystemExit(f"Native entity shader no longer implements vanilla hand hurt/white-flash overlays: {marker}")
     shader_pack_source = (ROOT / "upstream/horizon-078/crates/horizon-client/src/game/shader_packs.rs").read_text(encoding="utf-8")
     name_tag_source = (ROOT / "upstream/horizon-078/crates/horizon-client/src/game/names.rs").read_text(encoding="utf-8")
     for marker in (
@@ -967,7 +975,7 @@ def main() -> None:
         "pub(crate) fn crumbling_layers_supported(",
         "pub(crate) fn end_sky_uv_supported(",
         "see_through_accepts_only_the_name_tag_overlay_without_hdr_or_oit",
-        "hand_materials_accept_only_supported_vanilla_entity_and_glint_overlays",
+        "hand_materials_accept_vanilla_hurt_white_flash_and_glint_overlays",
         "celestial_materials_accept_only_sky_body_overlay_and_known_tiers",
         "&& vertex.light == 0",
         "let invalid_light = horizon_client_render::mesher::Vertex { light: 0x0f0f, ..valid };",

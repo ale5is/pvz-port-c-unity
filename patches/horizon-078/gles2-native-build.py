@@ -503,7 +503,7 @@ pub(crate) fn see_through_layers_supported(
 /// material overlays whose depth/blend/texture behavior is already matched.
 /// HDR tier, OIT and reserved layer bits require independent passes.
 fn hand_layer_supported(layer: u32) -> bool {
-    matches!(layer & 0xffff, 0 | 7 | 8 | 32 | 33 | 36)
+    matches!(layer & 0xffff, 0 | 1 | 7 | 8 | 16..=31 | 32 | 33 | 36)
         && (layer & 0x01ff_0000) == 0
         && (layer & 0xfe00_0000) == 0
 }
@@ -1943,14 +1943,17 @@ mod entity_vertex_tests {
     }
 
     #[test]
-    fn hand_materials_accept_only_supported_vanilla_entity_and_glint_overlays() {
-        for overlay in [0u32, 7, 8, 32, 33, 36] {
+    fn hand_materials_accept_vanilla_hurt_white_flash_and_glint_overlays() {
+        for overlay in [0u32, 1, 7, 8, 16, 17, 23, 31, 32, 33, 36] {
             assert!(hand_layer_supported(overlay), "overlay {overlay}");
         }
-        for overlay in [2u32, 13, 14, 15, 35, 99] {
+        for overlay in 16..=31 {
+            assert!(hand_layer_supported(overlay), "white flash overlay {overlay}");
+        }
+        for overlay in [2u32, 5, 13, 14, 15, 35, 99] {
             assert!(!hand_layer_supported(overlay), "overlay {overlay}");
         }
-        assert!(!hand_layer_supported(7 | (1 << 16))); // HDR tier
+        assert!(!hand_layer_supported(1 | (1 << 16))); // HDR tier
         assert!(!hand_layer_supported(8 | (1 << 24))); // OIT tag
         assert!(!hand_layer_supported(36 | 0x0200_0000)); // reserved bits
         assert!(hand_layers_supported(&[]));
@@ -5530,7 +5533,7 @@ impl Runtime {
         } else if !super::gles2_native::celestial_layers_supported(frame.celestial) {
             Some("celestial vertices outside the vanilla sky-body overlay or supported HDR tiers")
         } else if !super::gles2_native::hand_layers_supported(frame.hand) {
-            Some("first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers")
+            Some("first-person hand materials outside vanilla hurt/white-flash/ordinary/glint overlays or using HDR/OIT tiers")
         } else if !frame.screen.is_empty() || !frame.post_effects.effects.is_empty()
             || frame.menu_blur.is_some()
         {

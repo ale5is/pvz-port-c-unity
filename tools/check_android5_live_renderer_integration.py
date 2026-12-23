@@ -814,7 +814,7 @@ else:
         "if has_energy_swirl && !self.renderer.supports_energy_swirl(",
         "&frame_entities, &[], &mut self.entity_scratch, &[34]",
         "EnergySwirlLayer is a separate unlit ONE/ONE pass",
-        "Some(\"first-person hand materials outside the supported vanilla entity/glint batches or HDR/OIT tiers\")",
+        "Some(\"first-person hand materials outside vanilla hurt/white-flash/ordinary/glint overlays or using HDR/OIT tiers\")",
         "Some(\"screen effects, post-processing, or menu blur\")",
         "Some(\"shader-pack water-plane reflection pass\")",
         "if let Some(pass) = unsupported",
@@ -2653,8 +2653,8 @@ else:
         blockers.append("Android native build.rs does not copy/compile the GLES2 entity-outline sources: " + ", ".join(missing_outline_build))
     hand_helpers = (
         "pub(crate) fn hand_layers_supported(",
-        "matches!(layer & 0xffff, 0 | 7 | 8 | 32 | 33 | 36)",
-        "hand_materials_accept_only_supported_vanilla_entity_and_glint_overlays",
+        "matches!(layer & 0xffff, 0 | 1 | 7 | 8 | 16..=31 | 32 | 33 | 36)",
+        "hand_materials_accept_vanilla_hurt_white_flash_and_glint_overlays",
         "pub(crate) fn celestial_layers_supported(",
         "celestial_materials_accept_only_sky_body_overlay_and_known_tiers",
         "&& vertex.light == 0",

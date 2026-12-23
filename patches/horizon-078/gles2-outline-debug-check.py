@@ -217,7 +217,7 @@ require(native_build, "self.renderer.prepare_entity_outline(&self.glowing_scratc
 require(native_build, "self.renderer.draw_entity_outline(&native_mvp)?;", "post-hand field-40 outline composite")
 require(native_build, "!super::gles2_native::entity_quad_metadata_is_valid(frame.hand)", "hand quad metadata preflight")
 require(native_build, "!super::gles2_native::hand_layers_supported(frame.hand)", "unsupported hand material preflight")
-require(native_build, "hand_materials_accept_only_supported_vanilla_entity_and_glint_overlays", "hand material regression tests")
+require(native_build, "hand_materials_accept_vanilla_hurt_white_flash_and_glint_overlays", "hand material regression tests")
 require(native_build, "decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)", "Frame v1 hand vertex decode")
 require(native_build, "let hand_mvp = (hand_projection * frame_bob * frame_view.view).to_cols_array();", "vanilla hand projection with bob")
 require(native_build, "self.renderer.clear_depth_for_hand()?;", "reversed-Z hand depth clear")

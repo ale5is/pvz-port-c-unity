@@ -231,8 +231,8 @@ for marker in (
     "pub(crate) fn hand_layers_supported(",
     "pub(crate) fn celestial_layers_supported(",
     "pub(crate) fn end_sky_uv_supported(",
-    "matches!(layer & 0xffff, 0 | 7 | 8 | 32 | 33 | 36)",
-    "hand_materials_accept_only_supported_vanilla_entity_and_glint_overlays",
+    "matches!(layer & 0xffff, 0 | 1 | 7 | 8 | 16..=31 | 32 | 33 | 36)",
+    "hand_materials_accept_vanilla_hurt_white_flash_and_glint_overlays",
     "celestial_materials_accept_only_sky_body_overlay_and_known_tiers",
     "end_sky_atlas_uv_must_be_a_finite_normalized_rectangle",
     "counts: [usize; 6]",
@@ -500,6 +500,16 @@ for marker in ("GL_OES_standard_derivatives", "PAVO_NO_STANDARD_DERIVATIVES", "d
     if marker not in renderer_cpp:
         raise SystemExit(f"FAIL: native LOD fade shader/runtime path missing {marker}")
 print("PASS: GLES2 LOD fade shader, optional-derivative fallback and 600 ms upload-to-draw clock")
+
+for marker in (
+    "if (overlay == 1.0 || overlay == 8.0)",
+    "if (overlay >= 16.0 && overlay < 32.0)",
+    "white_overlay_alpha(overlay - 16.0)",
+    "color.rgb = mix(overlay_color.rgb, color.rgb, overlay_color.a);",
+):
+    if marker not in renderer_cpp:
+        raise SystemExit(f"FAIL: native entity shader is missing vanilla hurt/white-flash overlay support: {marker}")
+print("PASS: GLES2 entity shader preserves vanilla hurt-red and white-flash overlay equations")
 
 renderer_cpp = (Path(__file__).resolve().parents[1] / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
 for marker in ("std::sort(visible.begin()", "fully orders distinct map keys", "if (a.is_lod != b.is_lod) return a.is_lod", "a.fade_level > b.fade_level"):
