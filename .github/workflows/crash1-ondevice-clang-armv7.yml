@@ -556,7 +556,8 @@ jobs:
           EOF
           adb -s emulator-5554 push "$RUNNER_TEMP/crash1-api22-smoke.cpp" "$REMOTE/smoke.cpp"
           set +e
-          COMPILE_OUTPUT="$(adb -s emulator-5554 shell "TMPDIR='$REMOTE/tmp' LD_LIBRARY_PATH='$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/toolchain/bin/clang++' --target=armv7a-linux-androideabi22 --sysroot='$REMOTE/toolchain/sysroot' -resource-dir='$REMOTE/toolchain/lib/clang/20' -stdlib=libc++ -B'$REMOTE/toolchain/bin' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi/22' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' -fuse-ld=lld -O0 '$REMOTE/smoke.cpp' -o '$REMOTE/smoke' 2>&1)"
+          COMPILE_CMD="TMPDIR='$REMOTE/tmp' LD_LIBRARY_PATH='$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/toolchain/bin/clang++' --target=armv7a-linux-androideabi22 --sysroot='$REMOTE/toolchain/sysroot' -resource-dir='$REMOTE/toolchain/lib/clang/20' -stdlib=libc++ -B'$REMOTE/toolchain/bin' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi/22' -L'$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' -fuse-ld=lld -O0 '$REMOTE/smoke.cpp' -o '$REMOTE/smoke'"
+          COMPILE_OUTPUT="$(adb -s emulator-5554 shell "$COMPILE_CMD" 2>&1)"
           COMPILE_STATUS=$?
           set -e
           printf 'CLANG_COMPILE_EXIT=%s\n%s\n' "$COMPILE_STATUS" "$COMPILE_OUTPUT"
@@ -566,7 +567,8 @@ jobs:
             exit "$COMPILE_STATUS"
           fi
           set +e
-          SMOKE_OUTPUT="$(adb -s emulator-5554 shell "TMPDIR='$REMOTE/tmp' LD_LIBRARY_PATH='$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/smoke'" 2>&1 | tr -d '\r')"
+          SMOKE_CMD="TMPDIR='$REMOTE/tmp' LD_LIBRARY_PATH='$REMOTE/toolchain/sysroot/usr/lib/arm-linux-androideabi' '$REMOTE/smoke'"
+          SMOKE_OUTPUT="$(adb -s emulator-5554 shell "$SMOKE_CMD" 2>&1 | tr -d '\r')"
           SMOKE_STATUS=$?
           set -e
           printf 'SMOKE_RUN_EXIT=%s\nSMOKE_RUN_OUTPUT=%s\n' "$SMOKE_STATUS" "$SMOKE_OUTPUT"
