@@ -5,7 +5,7 @@
   "preparatory_tools": [
     {
       "file": "tools/android5_patch.py",
-      "purpose": "API-22 source policy: API-26 DocumentsProvider removal, minSdk override, GLES2 diagnostic manifest, no-default-feature ARMv7 profile, getifaddrs dependency split and explicit narrator-unavailable fallback without an incompatible TTS backend."
+      "purpose": "API-22 source policy: API-26 DocumentsProvider removal, ARMv7 minSdk 22 override, GLES2-required manifest for the integrated native backend, no-default-feature ARMv7 profile, getifaddrs dependency split and explicit narrator-unavailable fallback without an incompatible TTS backend."
     },
     {
       "file": "tools/check_android5_platform_dependencies.py",

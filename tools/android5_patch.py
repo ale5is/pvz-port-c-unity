@@ -78,8 +78,8 @@ manifest = root / "packaging/android/AndroidManifest.xml"
 replace_once(
     manifest,
     '<uses-feature android:glEsVersion="0x00030000" android:required="true" />',
-    '<uses-feature android:glEsVersion="0x00020000" android:required="false" />',
-    "Allow installation on GLES2 for diagnostic only",
+    '<uses-feature android:glEsVersion="0x00020000" android:required="true" />',
+    "Require the GLES2 renderer actually integrated by the Android 5 port",
 )
 
 friends_manifest = root / "crates/horizon-friends/Cargo.toml"
@@ -127,4 +127,4 @@ replace_once(
 
 
 
-print("Applied Android 5 API-22 patch (SAF API 26 removed; OpenSL ES audio feature enabled; narrator explicitly unavailable; GLES2 install allowed; HUD atlas capped at 2048px; libc++ packaged; Android API-22 getifaddrs shim linked).")
+print("Applied Android 5 API-22 patch (SAF API 26 removed; OpenSL ES audio feature enabled; narrator explicitly unavailable; GLES2 required; HUD atlas capped at 2048px; libc++ packaged; Android API-22 getifaddrs shim linked).")

@@ -176,6 +176,12 @@ def main() -> None:
             "features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a'" in android_build,
             "API22 baseline patch must preserve the ARMv7 low-memory feature alongside OpenSL audio",
         )
+        android_manifest = (root / "packaging/android/AndroidManifest.xml").read_text(encoding="utf-8")
+        require(
+            '<uses-feature android:glEsVersion="0x00020000" android:required="true" />' in android_manifest
+            and 'android:glEsVersion="0x00030000"' not in android_manifest,
+            "API22 package must require the GLES2 backend it actually integrates, not advertise GLES3 or make GLES2 optional",
+        )
         split = subprocess.run(
             [sys.executable, str(DEPENDENCY_SPLIT), str(root)], text=True, capture_output=True
         )
