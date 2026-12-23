@@ -95,9 +95,12 @@ jobs:
         run: python3 tools/check_android5_frame_v1_abi.py
       - name: Test Rust Frame v1 patcher idempotence and conflict handling
         run: python3 tools/test_android5_frame_v1_abi_patcher.py
+      - name: Test pinned Mojang Android resource manifest patcher
+        run: python3 tools/test_android5_prepare_pinned_manifest_patcher.py
       - name: Check Android 5 patcher and audit Python syntax
         run: |
           python3 -m py_compile \
+            patches/horizon-078/android5-prepare-pinned-manifest.py \
             patches/horizon-078/renderer-frame-v1-abi.py \
             patches/horizon-078/gles2-native-build.py \
             patches/horizon-078/gles2-entity-overlay-textures.py \
@@ -314,6 +317,9 @@ jobs:
 
       - name: Apply limited Android 5 diagnostic patch
         run: python3 tools/android5_patch.py "$RUNNER_TEMP/horizon-078"
+
+      - name: Pin Mojang manifest used for Android resource preparation
+        run: python3 patches/horizon-078/android5-prepare-pinned-manifest.py "$RUNNER_TEMP/horizon-078"
 
       - name: Split GPU dependencies by target platform
         run: |
@@ -563,6 +569,10 @@ jobs:
           python3 tools/test_android5_gles2_game_backend_patcher.py
           python3 patches/horizon-078/renderer-gles2-game-backend.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-game-trait-object.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/renderer-frustum-api.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/renderer-frustum-followup.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/renderer-frustum-api.py "$RUNNER_TEMP/horizon-078"
+          python3 patches/horizon-078/renderer-frustum-followup.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-game-native-shadow.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-game-display-changed.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-game-native-slot.py "$RUNNER_TEMP/horizon-078"
@@ -589,10 +599,6 @@ jobs:
           python3 patches/horizon-078/renderer-game-desktop-wgpu-fallback.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_game_desktop_wgpu_fallback.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_game_desktop_wgpu_fallback_patcher.py
-          python3 patches/horizon-078/renderer-frustum-api.py "$RUNNER_TEMP/horizon-078"
-          python3 patches/horizon-078/renderer-frustum-followup.py "$RUNNER_TEMP/horizon-078"
-          python3 patches/horizon-078/renderer-frustum-api.py "$RUNNER_TEMP/horizon-078"
-          python3 patches/horizon-078/renderer-frustum-followup.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_renderer_frustum.py "$RUNNER_TEMP/horizon-078"
           rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-render-types/src/lib.rs" >/dev/null
           rustfmt --emit stdout --edition 2024 --config skip_children=true "$RUNNER_TEMP/horizon-078/crates/horizon-client/src/game.rs" >/dev/null
@@ -724,8 +730,15 @@ jobs:
         env:
           CARGO_BUILD_JOBS: 2
         run: |
-          cargo test -p horizon-client-render --lib frame_v1_player_camera_tests
-          cargo test -p horizon-client-render --lib distant_terrain_fog_culling_tests
+          python3 tools/run_android5_native_runtime_tests.py "$RUNNER_TEMP/horizon-078" --release
+
+      - name: Run vanilla block-entity and entity-material regressions
+        working-directory: ${{ runner.temp }}/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: |
+          cargo test -p horizon-client-render --lib block_entity_render::tests
+          cargo test -p horizon-client-render --lib gfx::entity_batch::tests
 
       - name: Check live GLES2 integration readiness (non-blocking for compile)
         id: live_renderer_gate

@@ -8,12 +8,24 @@
       "purpose": "API-22 source policy: API-26 DocumentsProvider removal, ARMv7 minSdk 22 override, GLES2-required manifest for the integrated native backend, no-default-feature ARMv7 profile, getifaddrs dependency split and explicit narrator-unavailable fallback without an incompatible TTS backend."
     },
     {
+      "file": "patches/horizon-078/android5-prepare-pinned-manifest.py",
+      "purpose": "Replaces the mutable Mojang version-catalog URL in android_prepare.py with the exact research-lock manifest SHA-1 URL, keeping the version JSON, client libraries, asset index and Rust importer on one pinned release manifest."
+    },
+    {
+      "file": "tools/test_android5_prepare_pinned_manifest_patcher.py",
+      "purpose": "Tests the exact pinned manifest URL/checksum, idempotence and fail-closed duplicate-anchor behavior."
+    },
+    {
       "file": "tools/check_android5_platform_dependencies.py",
       "purpose": "Checks Android target GPU isolation, explicit ARMv7 audio feature activation and the API-22 narrator-unavailable policy."
     },
     {
       "file": "tools/check_android5_opensl_audio.py",
       "purpose": "Replays the API-22 patch â†’ platform dependency split â†’ OpenSL patcher order, validates CPAL target gating and Cargo.lock, and optionally checks the actual patched source root supplied by the workflow."
+    },
+    {
+      "file": "tools/run_android5_native_runtime_tests.py",
+      "purpose": "Host-compiles the actual generated GLES2 native runtime module plus the source-extracted distant-terrain fog function/tests; checks named camera/fog cases and rejects zero-test cargo filters."
     },
     {
       "file": "tools/test_android5_game_resolution_scale_patcher.py",
@@ -32,6 +44,7 @@
     "renderer-frame-contract.py",
     "renderer-frame-v1-abi.py",
     "gles2-hud-adapter.py",
+    "android5-prepare-pinned-manifest.py",
     "platform-dependency-split.py",
     "gles2-egl-diagnostics.py",
     "gles2-native-build.py",
@@ -77,6 +90,8 @@
     "gles2-lightning-pass-check.py",
     "renderer-gles2-game-backend.py",
     "renderer-game-trait-object.py",
+    "renderer-frustum-api.py",
+    "renderer-frustum-followup.py",
     "renderer-game-native-shadow.py",
     "renderer-game-display-changed.py",
     "renderer-game-native-slot.py",
@@ -87,8 +102,6 @@
     "renderer-game-active-inventory-ui.py",
     "renderer-game-active-world-icon.py",
     "renderer-game-desktop-wgpu-fallback.py",
-    "renderer-frustum-api.py",
-    "renderer-frustum-followup.py",
     "renderer-loading-game-handoff.py",
     "renderer-game-resolution-scale.py",
     "renderer-game-menu-blur-capability.py",
@@ -104,6 +117,12 @@
     "renderer-game-android-split.py"
   ],
   "patchers": [
+    {
+      "file": "android5-prepare-pinned-manifest.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [],
+      "reason": "Pins the exact Mojang version JSON before platform/source patchers so client library paths and the Rust resource importer cannot diverge after a version-catalog republish."
+    },
     {
       "file": "gles2-egl-diagnostics.py",
       "status": "active-diagnostic-workflow",
@@ -383,7 +402,8 @@
       "depends_on": [
         "renderer-types-crate.py",
         "renderer-backend-api.py",
-        "renderer-gles2-game-backend.py"
+        "renderer-gles2-game-backend.py",
+        "renderer-game-trait-object.py"
       ],
       "reason": "Moves clip-plane math into GPU-free horizon-render-types and keeps the fixed-size camera matrix on the shared GameRendererBackend contract, so WGPU and event-thread GLES2 use the same CPU culling without adding a WGPU-only API method."
     },
@@ -686,15 +706,17 @@
         "renderer-game-object.py",
         "renderer-game-trait-object.py"
       ],
-      "reason": "Introduces a separate event-thread native backend slot and active-backend accessors while preserving the concrete WGPU renderer as a sidecar for desktop-only services; Loading ownership is unchanged until the native handoff is fully ready."
+      "reason": "Introduces a separate event-thread native backend slot and active-backend accessors while preserving the concrete WGPU renderer as a sidecar for desktop-only services; Loading ownership remains a separate concern handled later by renderer-loading-game-handoff.py."
     },
     {
       "file": "renderer-game-active-frame.py",
       "status": "active-diagnostic-workflow",
       "depends_on": [
-        "renderer-game-native-slot.py"
+        "renderer-game-native-slot.py",
+        "renderer-frustum-api.py",
+        "renderer-frustum-followup.py"
       ],
-      "reason": "Routes Game's six loading/world Frame submissions, display-change detection, framebuffer size, menu-blur cache/invalidation and cave-occlusion updates through the active backend slot. WGPU remains the first path; GLES2 can now own these Frame-level operations without exposing WGPU-only services."
+      "reason": "Routes Game's six loading/world Frame submissions, display-change detection, framebuffer size, menu-blur cache/invalidation and cave-occlusion updates through the active backend slot. It also computes the shared CPU entity/block-entity frustum through GameRendererBackend::camera_frustum using the active physical framebuffer aspect, preserving WGPU math and restoring Android off-screen culling."
     },
     {
       "file": "renderer-game-active-stream.py",
@@ -710,9 +732,10 @@
       "status": "active-diagnostic-workflow",
       "depends_on": [
         "renderer-game-native-slot.py",
-        "renderer-game-native-shadow.py"
+        "renderer-game-native-shadow.py",
+        "renderer-game-active-frame.py"
       ],
-      "reason": "Routes Game entity-shadow capability selection, vanilla/mod block-entity visibility/extraction, block-entity animation ticks and campfire particle extraction through the active backend. Preserves chunk-fade visibility, frustum/off-screen exceptions, culling, mod geometry, breaking overlays, allocation-free visitors and server ticker fallback when no backend exists."
+      "reason": "Routes Game entity-shadow capability selection, vanilla/mod block-entity visibility/extraction, block-entity animation ticks and campfire particle extraction through the active backend. Uses the active-frame patcher?s backend-neutral CPU frustum, preserving chunk-fade visibility, frustum/off-screen exceptions, culling, mod geometry, breaking overlays, allocation-free visitors and server ticker fallback when no backend exists."
     },
     {
       "file": "renderer-game-active-surface.py",
@@ -1077,12 +1100,12 @@
     {
       "file": "check_android5_game_active_frame.py",
       "runs_after": "renderer-game-active-frame.py",
-      "purpose": "Checks all loading/world Frame submissions and display/blur/occlusion operations use the active backend while no direct concrete WGPU access remains in Game::render."
+      "purpose": "Checks all loading/world Frame submissions, active-backend CPU frustum and physical GLES2 framebuffer aspect, plus display/blur/occlusion operations; no direct concrete WGPU access remains in Game::render."
     },
     {
       "file": "test_android5_game_active_frame_patcher.py",
       "runs_after": "renderer-game-active-frame.py",
-      "purpose": "TDD red/green, all six Frame submission paths, pending-entry borrow ordering, byte-idempotence and duplicate-dispatch rejection fixture for active Game frame routing."
+      "purpose": "TDD red/green, all six Frame submission paths, active CPU frustum replacement, pending-entry borrow ordering, byte-idempotence and duplicate-dispatch/frustum rejection fixture for active Game frame routing."
     },
     {
       "file": "check_android5_game_active_stream.py",

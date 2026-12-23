@@ -22,6 +22,42 @@ if start < 0 or end < 0:
     raise SystemExit("Could not isolate Game::render active-backend consumers")
 render = source[start:end]
 
+# Entity/block-entity extraction happens before backend submission. Keep the CPU
+# frustum active on Android too: GLES2's screen_size capability supplies the
+# real framebuffer aspect, while WGPU's adapter returns the same upstream math.
+frustum_old = """        self.view_frustum = self
+            .renderer
+            .as_ref()
+            .map(|r| r.camera_frustum(fov_degrees, yaw, pitch, bob * spin, depth_far));"""
+frustum_old_neutral = """        self.view_frustum = self
+            .renderer
+            .as_ref()
+            .map(|r| r.camera_frustum(fov_degrees, yaw, pitch, (bob * spin).to_cols_array_2d(), depth_far));"""
+frustum_new = """        self.view_frustum = self.game_backend().map(|renderer| {
+            GameRendererBackend::camera_frustum(
+                renderer,
+                fov_degrees,
+                yaw,
+                pitch,
+                (bob * spin).to_cols_array_2d(),
+                depth_far,
+            )
+        });"""
+if frustum_new not in render:
+    concrete_count = render.count(frustum_old) + render.count(frustum_old_neutral)
+    if concrete_count != 1:
+        raise SystemExit(
+            "Active Game frustum owner: expected one concrete WGPU callsite (legacy or neutral-array) "
+            "or one active-backend call, "
+            f"found legacy={render.count(frustum_old)}, neutral={render.count(frustum_old_neutral)}, "
+            f"active={render.count(frustum_new)}"
+        )
+    render = render.replace(frustum_old, frustum_new, 1) if frustum_old in render else render.replace(frustum_old_neutral, frustum_new, 1)
+elif frustum_old in render or frustum_old_neutral in render:
+    raise SystemExit("Game::render contains both concrete and active frustum owners")
+if render.count(frustum_new) != 1:
+    raise SystemExit("Game::render must calculate exactly one active-backend CPU frustum")
+
 already_active = render.replace(
     "Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend)", ""
 )
@@ -30,6 +66,7 @@ if (
     and render.count("renderer.render_game_frame(") == 6
     and "self.renderer" not in already_active
     and "self.game_backend()" in render
+    and render.count(frustum_new) == 1
 ):
     print("Game active frame dispatch is already installed; no changes needed.")
     raise SystemExit(0)
@@ -143,4 +180,4 @@ if updated != source:
         temporary_path = Path(temporary.name)
     os.replace(temporary_path, game_path)
 
-print("Game display-change, loading overlays, blur, occlusion and live Frame submission use the active backend.")
+print("Game display-change, CPU frustum culling, loading overlays, blur, occlusion and live Frame submission use the active backend.")

@@ -419,7 +419,7 @@
       "id": "frame-v1-full-consumer",
       "scope": "baseline",
       "state": "partial",
-      "blocker": "Frame fields 29–34 and 42/43 now have real Rust decoders/Runtime consumers and native C++ line/weather passes; field 44 dynamic block lights are decoded before clear and applied to entity vertices and per-vertex weather lightmap sampling. Field 45 colored lights are decoded before clear and consumed by the terrain shader plus the currently admitted lit entity batches, including dedicated overlay-14 entity shadows (this is not full entity material/opaque/cutout parity). Field 46 emissive layers now use a required-empty-legal, max-32 SLICE_U32X4 mapping: Rust and C++ validate count/stride/reserved words/15-bit IDs, the native setter validates exact atlas bounds and commits fixed storage atomically, and cached GLES2 vertex uniforms apply the mask to solid/cutout terrain before fog while translucent terrain remains unchanged. Other required Frame fields remain fail-closed or unconsumed; Game still does not own this Runtime.",
+      "blocker": "Frame fields 29?34 and 42/43 now have real Rust decoders/Runtime consumers and native C++ line/weather passes; field 44 dynamic block lights are decoded before clear and applied to entity vertices and per-vertex weather lightmap sampling. Field 45 colored lights are decoded before clear and consumed by the terrain shader plus the currently admitted lit entity batches, including dedicated overlay-14 entity shadows (this is not full entity material/opaque/cutout parity). Field 46 emissive layers use a required-empty-legal, max-32 SLICE_U32X4 mapping: Rust and C++ validate count/stride/reserved words/15-bit IDs, the native setter validates exact atlas bounds and commits fixed storage atomically, and cached GLES2 vertex uniforms apply the mask to solid/cutout terrain before fog while translucent terrain remains unchanged. The Loading-owned EGL Runtime is now preflighted and transferred exactly once into Game.native_backend after start_game returns; the Frame consumer remains partial because unsupported fields/pass families are still rejected before clear or not yet consumed.",
       "evidence": [
         "patches/horizon-078/gles2-native-build.py",
         "tools/check_android5_colored_light_pass.py",
@@ -454,7 +454,7 @@
       "id": "gles2-world-pass-graph",
       "scope": "baseline",
       "state": "partial",
-      "blocker": "Terrain/HUD, outline/debug lines, vanilla rain/snow weather, compact vanilla clouds, a constrained first-person hand/item pass, daytime Overworld sky/sun/moon, the End sky dome/flash celestial path and a bounded vanilla lightning additive pass exist. Frame v1 field 45 colored lights now reach the terrain shader and currently admitted lit entity batches, including the dedicated overlay-14 entity-shadow program; unsupported entity material groups, opaque/cutout policy and complete entity geometry parity remain incomplete. Cloud CPU geometry/source bitmap are retained across EGL context loss; Runtime invalidates cloud VBO residency by context generation, re-uploads unchanged mesh keys before drawing, and rejects draws without a current-generation upload. The GLES2 lightning path uses Frame v1 field 48, seeded vanilla geometry and the upstream additive depth/blend state, but is SDR-only and has no HDR alpha mark. Sky occlusion, complete entities/block entities, fluids, generic particles, remaining hand materials, screen effects and post ownership remain incomplete. Vanilla night stars (Frame v1 field 53) and the separate dark-disc pass (field 28) follow the upstream sky/celestial order.",
+      "blocker": "Terrain/HUD, outline/debug lines, vanilla rain/snow weather, compact vanilla clouds, a constrained first-person hand/item pass, daytime Overworld sky/sun/moon, End sky dome/flash, night stars/dark disc and bounded vanilla lightning are connected. Vanilla entity and block-entity geometry is extracted through the active Game backend into Frame field 39; the admitted overlay/material subset has dedicated ordered GLES2 draws. Remaining gaps include shader-pack entity_spans/shadow_only, OIT/HDR, unsupported entity/hand material variants, optional shader-pack water-plane reflection, post-processing/menu blur and any other unsupported Frame families. These inputs remain fail-closed before clear.",
       "evidence": [
         "patches/horizon-078/ANDROID5-GLES2-MASTER-REPLACEMENT-AUDIT.md",
         "patches/horizon-078/gles2-native-build.py",
@@ -492,7 +492,7 @@
       "id": "egl-single-owner-game-handoff",
       "scope": "baseline",
       "state": "partial",
-      "blocker": "GameRendererBackend extends NativeGameRenderBackend and has prepared WGPU/GLES2 adapters, but Game.renderer deliberately remains the concrete WGPU Renderer because the desktop split-screen compositor/session path and a few renderer-replacement lifecycle references still consume WGPU-owned state. Shader-pack and native-shader operations are already dispatched through GameRendererBackend; GLES2 reports the capability unsupported before WGPU pack inputs, atlas/queue work, native file polling/install or LabPBR reload. An earlier ARMv7/API-22 compile found 78 errors when the owner was prematurely boxed; that result is historical, and the active patcher restored the concrete owner. The new Android single-window Split adapter isolates the WGPU compositor and preserves the shared HUD, but the target-specific Game owner and Loading-to-Game handoff are not yet complete. Options/HDR/framebuffer, menu-blur/timing, overlay framebuffer queries, far-terrain distance policy, generation-aware cave occlusion, backend-neutral frame/GPU timing samples, sprite-layout compatibility, screenshot requests, CPU world-asset installation, local and remote section clears, remote dimension-error propagation, and all eight WGPU-only control-socket debug commands now dispatch through fallible backend capabilities where migrated. Native GLES2 explicitly rejects unsupported debug setters and queries; native screenshot capture still returns unsupported, and chat/control paths report or suppress that request. The ordinary no-pack lighting path and desktop WGPU behavior remain unchanged. Gles2GameBackend has a preparatory PackResources block-atlas initializer and retains SpriteAnimation clips; Runtime records sprite layers for resident and retiring section/LOD meshes, and the adapter updates active changed frames using Horizon's integer interpolation while preserving them for EGL recovery. The native initializer is not reached from Loading::finish: its explicit GLES2 guard rejects the handoff before consuming the loaded pack or GUI. Native forcefield/world-border assets and full HUD/GUI asset lifecycle parity remain missing. Loading::finish must remain fail-closed until the complete vanilla Frame pass graph and single-owner handoff are implemented and validated.",
+      "blocker": "Game.renderer remains a concrete WGPU Renderer sidecar for desktop-only services and the desktop split compositor; Android does not install or use that WGPU owner. The active Android path installs Game.native_backend, and Loading::finish preflights world assets in its existing EGL Runtime, calls start_game, then transfers that same Runtime exactly once into Gles2GameBackend. The Android single-window Split adapter delegates events to Game while preserving the desktop WGPU split path. Shader-pack/native-shader operations dispatch through GameRendererBackend; GLES2 rejects unsupported packs before WGPU pack inputs, atlas/queue work, native file polling/install or LabPBR reload. Remaining backend work is not the Loading handoff: it is complete Frame/material parity, unsupported screenshot capture, remaining resource/UI lifecycle coverage and any still-concrete WGPU-only consumers not yet gated or abstracted. Native GLES2 rejects unsupported debug setters/queries and reports screenshot capture unsupported; the ordinary no-pack lighting path and desktop WGPU behavior remain unchanged.",
       "evidence": [
         "patches/horizon-078/ANDROID5-EGL-LIFECYCLE-CONTRACT.md",
         "patches/horizon-078/renderer-loading-gles2.py",
@@ -520,7 +520,7 @@
       "id": "streaming-and-lod-policy",
       "scope": "baseline",
       "state": "partial",
-      "blocker": "Game's section queue merge, pending replacement, loaded-column filtering, nearest-first ordering, UploadBudget, desktop burst and source-mesh failure ownership are extracted into a backend-neutral helper. Runtime implements generation-checked section/LOD adapters, bounded retry queues, WGPU-compatible LOD cutout-column masking, retained retiring sections and the 600 ms fade/release path. It also retains sprite-layer metadata in the bounded recovery cache and exposes active layers across resident and fading meshes for exact block-animation updates. The GLES2 Game wrapper forwards native operations and queues cutout only after replacement/removal admission; Loading::finish still blocks live world entry until the complete Frame pass graph and asset handoff are ready.",
+      "blocker": "Game section queue merge, pending replacement, loaded-column filtering, nearest-first ordering, UploadBudget, desktop burst and source-mesh failure ownership are extracted into a backend-neutral helper. Runtime implements generation-checked section/LOD adapters, bounded retry queues, WGPU-compatible LOD cutout-column masking, retained retiring sections and the 600 ms fade/release path. It retains sprite-layer metadata in the bounded recovery cache and exposes active layers across resident/fading meshes for exact block-animation updates. The GLES2 Game wrapper forwards native operations and queues cutout only after replacement/removal admission. The same Loading-owned EGL Runtime is transferred into Game.native_backend; remaining world-entry rejection is per-frame fail-closed handling for unsupported Frame materials/passes, not a blanket Loading::finish handoff guard.",
       "evidence": [
         "patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md",
         "patches/horizon-078/game-stream-upload-drain.py",
@@ -664,7 +664,7 @@
       "id": "game-loop",
       "classification": "reuse",
       "scope": "baseline",
-      "migration_state": "partial-backend-neutral-operations; SetResolutionScale, menu blur and Game::idle detailed GPU timing use GameRendererBackend; the existing trait-object patcher already routes shader-pack dimension, active-state and cleanup operations. WGPU behavior is preserved and GLES2 rejects custom packs; Game still owns concrete WGPU Renderer and Loading::finish blocks live GLES2 handoff.",
+      "migration_state": "partial-backend-neutral-operations; SetResolutionScale, menu blur and Game::idle detailed GPU timing use GameRendererBackend; shader-pack dimension/active-state/cleanup operations also dispatch through the trait. Desktop retains the concrete WGPU Renderer; Android sets Game.renderer=None and installs Game.native_backend after transferring the Loading-owned EGL Runtime. Unsupported Frame/material families remain fail-closed; this is distinct from the completed single-owner Loading-to-Game Runtime handoff.",
       "coverage_scopes": [
         "android-game-entry",
         "game-feature-modules"
@@ -951,7 +951,7 @@
       "id": "entity-simulation",
       "classification": "reuse",
       "scope": "baseline",
-      "migration_state": "preserve-upstream",
+      "migration_state": "partial-vanilla-entity-and-block-entity-frame-geometry; Game::entity_geometry dispatches vanilla and mod block-entity enumeration through the active GameRendererBackend; the generated CPU vertices join Frame field 39 and GLES2 draws the admitted overlay/material groups in upstream order. Game entity/block-entity frustum culling now uses GameRendererBackend::camera_frustum and the active physical framebuffer aspect, preserving the WGPU math while restoring Android off-screen culling. Non-empty shader-pack EntitySpan/shadow-only inputs, OIT/HDR and remaining material/particle parity stay explicitly unsupported.",
       "coverage_scopes": [
         "game-feature-modules",
         "asset-domain-modules"
@@ -1002,7 +1002,14 @@
       ],
       "local_targets": [
         "patches/horizon-078/gles2-native-build.py",
-        "patches/horizon-078/renderer-game-dispatch.py"
+        "patches/horizon-078/renderer-game-dispatch.py",
+        "patches/horizon-078/renderer-game-native-slot.py",
+        "patches/horizon-078/renderer-game-active-entities.py",
+        "patches/horizon-078/renderer-game-native-shadow.py",
+        "tools/check_android5_game_active_entities.py",
+        "patches/horizon-078/renderer-game-active-frame.py",
+        "tools/check_android5_game_active_frame.py",
+        "tools/test_android5_game_active_frame_patcher.py"
       ],
       "dependencies": [
         "gles2-world-pass-graph",
@@ -1166,7 +1173,7 @@
       "id": "frame-v1",
       "classification": "adapt",
       "scope": "baseline",
-      "migration_state": "fields-29-34-outline-debug-42-43-weather-52-end-flash-and-54-55-hand-consumed-full-frame-and-game-handoff-incomplete",
+      "migration_state": "partial-frame-consumer; fields 29-34, 39 supported entity/block-entity geometry, 40 outline, 42-48 selected weather/lightning inputs, 52-58 selected sky/hand/screen/border inputs and 62 destroy-stage data have bounded decoders/consumers; other unsupported fields/material families remain fail-closed before clear. Loading-to-Game EGL Runtime handoff is integrated separately; full Frame transaction/pass parity remains incomplete.",
       "coverage_scopes": [
         "android-game-entry",
         "render-crate-modules"
@@ -1345,7 +1352,7 @@
       "id": "egl-lifecycle",
       "classification": "reimplement",
       "scope": "baseline",
-      "migration_state": "native-owner-prototype-not-game-integrated",
+      "migration_state": "native-owner-integrated-launcher-loading-game; Launcher owns the Runtime, Loading retains and preflights it, then transfers the same Runtime exactly once to Game.native_backend after start_game; Android Game.renderer remains None while desktop keeps its concrete WGPU Renderer. EGL context generations and lifecycle remain subject to the existing API-22 integration/device acceptance gates.",
       "coverage_scopes": [
         "android-native-entry",
         "android-client-modules",
@@ -1392,7 +1399,17 @@
         "patches/horizon-078/gles2-native-build.py",
         "patches/horizon-078/renderer-gles2-event-thread.py",
         "patches/horizon-078/renderer-game-lifecycle.py",
-        "patches/horizon-078/renderer-loading-gles2.py"
+        "patches/horizon-078/renderer-loading-gles2.py",
+        "patches/horizon-078/renderer-game-native-slot.py",
+        "patches/horizon-078/renderer-game-active-frame.py",
+        "patches/horizon-078/renderer-game-active-stream.py",
+        "patches/horizon-078/renderer-game-active-entities.py",
+        "patches/horizon-078/renderer-game-android-split.py",
+        "patches/horizon-078/renderer-gles2-game-backend.py",
+        "patches/horizon-078/renderer-loading-game-handoff.py",
+        "tools/check_android5_loading_game_handoff.py",
+        "tools/check_android5_game_active_entities.py",
+        "patches/horizon-078/renderer-game-native-shadow.py"
       ],
       "missing_symbols": [
         {

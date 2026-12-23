@@ -95,9 +95,9 @@ REQUIRED_EVIDENCE = [
     VENDOR_MANIFEST["upstream_git_tree"],
     "ordinary tracked working snapshot with port overlays, not a gitlink",
     "GameRendererDiagnostics",
-    "native LOD absence is not reported as zero",
+    "leaves unavailable GLES2 values null",
     "Shader-pack support is explicit (WGPU true, GLES2 false)",
-    "picked unsupported pack returns before section-lighting mutation",
+    "unsupported packs reject before WGPU pack work",
     "closure is not declared",
     "shader migration ledger",
     "shader source inventory",
@@ -166,6 +166,8 @@ REQUIRED_EVIDENCE = [
 
 REQUIRED_FILES = [
     "patches/horizon-078/android5-audit/README.md",
+    "patches/horizon-078/android5-prepare-pinned-manifest.py",
+    "tools/test_android5_prepare_pinned_manifest_patcher.py",
     "patches/horizon-078/renderer-game-dispatch.py",
     "patches/horizon-078/renderer-game-lifecycle.py",
     "patches/horizon-078/gles2-screen-pass.py",
@@ -179,6 +181,7 @@ REQUIRED_FILES = [
     "tools/check_android5_wgsl_core_interface.py",
     "tools/check_android5_frame_contract.py",
     "tools/check_android5_live_renderer_integration.py",
+    "tools/run_android5_native_runtime_tests.py",
     "tools/check_android5_loading_guard.py",
     "tools/check_android5_loading_game_handoff.py",
     "tools/test_android5_loading_game_handoff_patcher.py",
@@ -578,6 +581,41 @@ def check_source_map(pinned_source_root: Path | None = None) -> tuple[int, int, 
         fail("duplicate dependency IDs in source map")
     dependency_set = set(dependency_ids)
     dependency_by_id = {item["id"]: item for item in dependency_items}
+    handoff = dependency_by_id.get("egl-single-owner-game-handoff", {}).get("blocker", "")
+    frame = dependency_by_id.get("frame-v1-full-consumer", {}).get("blocker", "")
+    streaming = dependency_by_id.get("streaming-and-lod-policy", {}).get("blocker", "")
+    if not all(("transfers that same Runtime" in handoff,
+                "Game.native_backend" in handoff,
+                "transferred exactly once" in frame,
+                "not a blanket Loading::finish handoff guard" in streaming)):
+        fail("source-map handoff state must distinguish the integrated Loading->Game Runtime transfer from incomplete Frame/pass parity")
+    stale_handoff_claims = (
+        "Game still does not own this Runtime",
+        "target-specific Game owner and Loading-to-Game handoff are not yet complete",
+        "native initializer is not reached from Loading::finish",
+        "Loading::finish must remain fail-closed",
+        "Loading::finish still blocks live world entry",
+    )
+    for did in ("frame-v1-full-consumer", "egl-single-owner-game-handoff", "streaming-and-lod-policy"):
+        blocker = dependency_by_id[did].get("blocker", "")
+        for stale in stale_handoff_claims:
+            if stale in blocker:
+                fail(f"source-map dependency {did} contains stale handoff claim: {stale}")
+    lifecycle = subsystem_by_id.get("egl-lifecycle", {})
+    lifecycle_targets = set(lifecycle.get("local_targets", []))
+    required_handoff_targets = {
+        "patches/horizon-078/renderer-game-native-slot.py",
+        "patches/horizon-078/renderer-game-active-frame.py",
+        "patches/horizon-078/renderer-game-active-stream.py",
+        "patches/horizon-078/renderer-game-active-entities.py",
+        "patches/horizon-078/renderer-game-android-split.py",
+        "patches/horizon-078/renderer-loading-game-handoff.py",
+    }
+    if not required_handoff_targets.issubset(lifecycle_targets):
+        fail("EGL lifecycle source map omits active Game backend or Loading handoff patchers")
+    entity_targets = set(subsystem_by_id.get("entity-simulation", {}).get("local_targets", []))
+    if "patches/horizon-078/renderer-game-active-entities.py" not in entity_targets:
+        fail("entity simulation source map omits active-backend vanilla/mod block-entity dispatch")
     if dependency_by_id.get("android-audio-output", {}).get("state") != "partial":
         fail("Android audio output dependency must remain partial until ARMv7 build and device acceptance")
     if dependency_by_id.get("android-narrator-tts", {}).get("state") != "unsupported-explicitly":
@@ -848,6 +886,15 @@ def check_migration_sequence() -> int:
                 fail(f"migration step {sid} has unresolved dependency {dependency}")
             if order[dependency] >= order[sid]:
                 fail(f"migration sequence is not topological: {sid} precedes dependency {dependency}")
+    handoff_progress = " ".join(
+        item for sid in ("hud-loading", "game-launcher-handoff")
+        for item in next((step.get("progress", []) for step in steps if step.get("id") == sid), [])
+    )
+    if "transfers that same EGL Runtime exactly once" not in handoff_progress:
+        fail("migration sequence must record the completed Loading-owned EGL Runtime transfer")
+    for stale in ("Loading::finish remains fail-closed", "world handoff stays fail-closed", "blocks live GLES2 handoff"):
+        if stale in handoff_progress:
+            fail("migration sequence contains stale Loading handoff blocker: " + stale)
     if not any("hotbar" in item.lower() for item in data.get("invariants", [])):
         fail("migration sequence lost the explicit hotbar exclusion")
     if steps[-2].get("state") not in {"authorization-required", "authorized"} or steps[-1].get("state") != "authorization-required":

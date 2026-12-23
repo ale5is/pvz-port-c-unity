@@ -8,6 +8,7 @@ if len(sys.argv) != 2:
 
 game = (Path(sys.argv[1]).resolve() / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
 root = Path(sys.argv[1]).resolve()
+repo = Path(__file__).resolve().parents[1]
 block_entity_anims = (root / "crates/horizon-client/src/game/block_entity_anims.rs").read_text(encoding="utf-8")
 render_tick = (root / "crates/horizon-client/src/game/render_tick.rs").read_text(encoding="utf-8")
 start = game.index("    fn entity_geometry(")
@@ -33,7 +34,6 @@ for marker in (
     '"minecraft:end_gateway"',
     '"minecraft:structure_block"',
     '"minecraft:test_instance_block"',
-    "v.intersects(o - glam::Vec3::ONE, o + glam::Vec3::splat(2.0))",
     "let visible =",
     "self.res.block_entity_render().renders(*state)",
     "self.mark_block_entity(start, block.1);",
@@ -54,6 +54,14 @@ for marker in (
 ):
     if marker not in method:
         raise SystemExit("Block-entity extraction lost existing vanilla/mod behavior: " + marker)
+if not any(
+    marker in method
+    for marker in (
+        "v.intersects(o - glam::Vec3::ONE, o + glam::Vec3::splat(2.0))",
+        "v.intersects((o - glam::Vec3::ONE).to_array(), (o + glam::Vec3::splat(2.0)).to_array())",
+    )
+):
+    raise SystemExit("Block-entity extraction lost its CPU frustum intersection")
 scene_pos = method.find("let scene = horizon_client::block_entity_render::Scene {")
 view_pos = method.find("let view = self.view_frustum;")
 visible_pos = method.find("let visible =")
@@ -114,5 +122,13 @@ for marker in (
 ):
     if marker not in backend:
         raise SystemExit("GLES2 Game backend lost resident block-entity forwarding: " + marker)
+
+workflow = (repo / ".github/workflows/pavohorizon-078-android22-diagnostic.yml").read_text(encoding="utf-8")
+for test_command in (
+    "cargo test -p horizon-client-render --lib block_entity_render::tests",
+    "cargo test -p horizon-client-render --lib gfx::entity_batch::tests",
+):
+    if workflow.count(test_command) != 1:
+        raise SystemExit("The Android API-22 workflow must execute the vanilla block-entity/material regression: " + test_command)
 
 print("Game entity shadow and vanilla/mod block-entity active-backend dispatch: PASS")

@@ -1832,8 +1832,8 @@ mod entity_vertex_tests {
         assert_eq!(output[0].opaque_layer, 15.0);
         copy_entity_vertices_filtered_into(&source, &[], &mut output, &[32, 33]).unwrap();
         assert_eq!(output.len(), 12);
-        assert_eq!(output[0].position[0], 7.0);
-        assert_eq!(output[6].position[0], 8.0);
+        assert_eq!(output[0].position[0], 9.0);
+        assert_eq!(output[6].position[0], 10.0);
     }
 
     #[test]

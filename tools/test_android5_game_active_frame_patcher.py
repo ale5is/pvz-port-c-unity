@@ -44,6 +44,12 @@ def main() -> None:
         run(sys.executable, str(PATCHER), str(root))
         run(sys.executable, str(CHECKER), str(root))
         migrated = game_path.read_text(encoding="utf-8")
+        if (
+            migrated.count("GameRendererBackend::camera_frustum(") != 1
+            or "self.renderer.as_ref().map(|r| r.camera_frustum(" in migrated
+            or "(bob * spin).to_cols_array_2d()" not in migrated
+        ):
+            raise SystemExit("Active Game frustum patch must replace the concrete WGPU call with one fixed-size active-backend matrix")
         run(sys.executable, str(PATCHER), str(root))
         if game_path.read_text(encoding="utf-8") != migrated:
             raise SystemExit("Active Game frame patcher is not byte-idempotent")
@@ -56,7 +62,14 @@ def main() -> None:
             "GameRendererBackend::display_changed(renderer)\n                    || GameRendererBackend::display_changed(renderer)", 1), encoding="utf-8")
         run(sys.executable, str(PATCHER), str(conflict), success=False)
 
-    print("Game active-frame patcher TDD, WGPU fallback dispatch, idempotence and conflict rejection: PASS")
+        frustum_conflict = root / "frustum-conflict"
+        frustum_game = frustum_conflict / "crates/horizon-client/src/game.rs"
+        frustum_game.parent.mkdir(parents=True, exist_ok=True)
+        frustum_call = "GameRendererBackend::camera_frustum("
+        frustum_game.write_text(migrated.replace(frustum_call, frustum_call + "\n            GameRendererBackend::camera_frustum(", 1), encoding="utf-8")
+        run(sys.executable, str(PATCHER), str(frustum_conflict), success=False)
+
+    print("Game active-frame patcher TDD, WGPU fallback dispatch, active CPU frustum, idempotence and conflict rejection: PASS")
 
 
 if __name__ == "__main__":

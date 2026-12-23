@@ -8,6 +8,7 @@ from android5_workflow_contract import workflow_contract_blockers
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
+PINNED_MANIFEST_PATCHER = ROOT / "patches/horizon-078/android5-prepare-pinned-manifest.py"
 DIAGNOSTIC_GATE = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
 
 
@@ -42,6 +43,21 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("Upload the ARMv7 API-22 native library artifact", self.workflow)
         self.assertNotIn("Build API-22 ARMv7 diagnostic APK", self.workflow)
         self.assertFalse(any("Diagnostic APK workflow" in item for item in workflow_contract_blockers(self.workflow)))
+
+    def test_android_runtime_cpu_tests_are_not_silently_filtered_to_zero(self):
+        self.assertIn("run_android5_native_runtime_tests.py", self.workflow)
+        self.assertNotIn("cargo test -p horizon-client-render --lib frame_v1_player_camera_tests", self.workflow)
+        self.assertNotIn("cargo test -p horizon-client-render --lib distant_terrain_fog_culling_tests", self.workflow)
+        self.assertIn("Run vanilla block-entity and entity-material regressions", self.workflow)
+        self.assertIn("cargo test -p horizon-client-render --lib block_entity_render::tests", self.workflow)
+        self.assertIn("cargo test -p horizon-client-render --lib gfx::entity_batch::tests", self.workflow)
+
+    def test_android_resource_preparation_uses_the_exact_pinned_mojang_manifest(self):
+        self.assertIn("Pin Mojang manifest used for Android resource preparation", self.workflow)
+        self.assertIn("android5-prepare-pinned-manifest.py", self.workflow)
+        patcher = PINNED_MANIFEST_PATCHER.read_text(encoding="utf-8")
+        self.assertIn("pins['manifest_sha1']", patcher)
+        self.assertIn("piston-meta.mojang.com/v1/packages/", patcher)
 
     def test_partial_diagnostic_apk_sequence_is_rejected(self):
         broken = self.workflow + "\n      - name: Upload API-22 ARMv7 diagnostic APK\n        uses: actions/upload-artifact@v4\n"

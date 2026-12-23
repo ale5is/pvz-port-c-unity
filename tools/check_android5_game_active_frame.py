@@ -15,6 +15,12 @@ without_active_slot_access = render.replace(
 )
 if "self.renderer" in without_active_slot_access:
     raise SystemExit("Game::render still calls the concrete WGPU owner")
+if render.count("GameRendererBackend::camera_frustum(") != 1:
+    raise SystemExit("Entity/block-entity CPU frustum must be computed exactly once through the active backend")
+if "self.game_backend().map(|renderer| {" not in render or "bob * spin" not in render:
+    raise SystemExit("Active CPU frustum must preserve the upstream bob/spin transform")
+if "self.renderer.as_ref().map(|r| r.camera_frustum(" in render:
+    raise SystemExit("Android Game frustum still depends on the optional concrete WGPU renderer")
 for marker in (
     "Self::game_backend_mut_from(&mut self.renderer, &mut self.native_backend)",
     "GameRendererBackend::display_changed(renderer)",
@@ -34,5 +40,12 @@ if "&self.gui.atlas,\n                    loader.progress.line(),\n             
     raise SystemExit("Pending-entry progress must be copied before the active backend is mutably borrowed")
 if "self.renderer.as_mut().is_some_and(|r| r.display_changed())" in render:
     raise SystemExit("Game display-change still dispatches directly to WGPU")
+if "horizon_client_render::gfx::camera_frustum_for_screen(" not in game or "let [width, height] = self.screen_size();" not in game:
+    raise SystemExit("GameRendererBackend default frustum must use the active backend's physical framebuffer aspect")
+backend_path = Path(sys.argv[1]).resolve() / "crates/horizon-client/src/android/gles2_game_backend.rs"
+if backend_path.is_file():
+    backend = backend_path.read_text(encoding="utf-8")
+    if "let size = self.window.inner_size();" not in backend or "[size.width.max(1), size.height.max(1)]" not in backend:
+        raise SystemExit("GLES2 frustum aspect must use the current non-zero native window dimensions")
 
-print("Game active Frame submission, loading overlays, blur and occlusion dispatch: PASS")
+print("Game active Frame submission, CPU frustum culling, loading overlays, blur and occlusion dispatch: PASS")

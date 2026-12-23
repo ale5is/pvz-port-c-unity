@@ -48,7 +48,7 @@ The generation is a monotonically increasing unsigned integer. Increment it when
 
 A surface-only recreation may retain the context and GL resources only if the EGL implementation and context lifecycle permit it. If context loss is reported, rebuild every GL object from CPU-owned source data; never assume texture or buffer names survive.
 
-The native owner exposes a context-generation counter through `pavo_egl_context_generation`. It increments when `pavo_egl_resume` has to recreate an `EGL_CONTEXT_LOST` context. The Rust `Runtime::resume` compares this value: unchanged means surface-only resume and existing resources remain valid; changed means the old GLES2 backend is replaced and `is_initialized()` becomes false. Separately, the runtime now owns a `WindowGenerationClock`: initial attachment is generation 1 and every successful surface resume advances it, even when the GL context survives. Initialization, suspend/resume, frame begin, section upload/removal/clear, draw, present, lightmap and animated-atlas update methods require the caller's expected `WindowGeneration` and reject stale generations before any EGL/GL operation. This is an enforced runtime API boundary, but it is not yet called by Horizon's live Game/Launcher loop because the runtime itself is still not integrated there. The runtime now retains the initial sprite-atlas pixels, lightmap pixels, and uploaded section vertex/range payloads in CPU memory. Texture recovery storage is independently capped at 32 MiB (terrain recovery storage has its own 32 MiB cap); atlas/lightmap dimensions and byte counts are validated before allocating retained copies. Horizon's lightmap contract is exactly 16×16 RGBA because live lightmap updates upload a fixed 16×16 texture. Animated atlas updates must address an existing source layer and provide exactly one sprite's RGBA pixels. On a changed context generation it creates a fresh GLES2 backend, reinitializes textures, replays every cached section, and only then marks itself initialized. `remove_column` and `clear_sections` keep the CPU cache in sync. This closes the prototype runtime's mesh/texture-loss gap; animated atlas updates and live Game call-site wiring are still not connected. This counter tracks GL context validity, not native-window generations.
+The native owner exposes a context-generation counter through `pavo_egl_context_generation`. It increments when `pavo_egl_resume` has to recreate an `EGL_CONTEXT_LOST` context. The Rust `Runtime::resume` compares this value: unchanged means surface-only resume and existing resources remain valid; changed means the old GLES2 backend is replaced and `is_initialized()` becomes false. Separately, the runtime now owns a `WindowGenerationClock`: initial attachment is generation 1 and every successful surface resume advances it, even when the GL context survives. Initialization, suspend/resume, frame begin, section upload/removal/clear, draw, present, lightmap and animated-atlas update methods require the caller's expected `WindowGeneration` and reject stale generations before any EGL/GL operation. This is an enforced runtime API boundary and is now called by the live Launcher/Loading/Game chain: Loading preflights world assets on its existing Runtime, starts Game, and transfers that same owner exactly once into `Game.native_backend`; Game frame/stream operations dispatch through `GameRendererBackend` on the event thread. This is source-level integration, not physical-device proof of suspend/resume or context-loss recovery. The runtime now retains the initial sprite-atlas pixels, lightmap pixels, and uploaded section vertex/range payloads in CPU memory. Texture recovery storage is independently capped at 32 MiB (terrain recovery storage has its own 32 MiB cap); atlas/lightmap dimensions and byte counts are validated before allocating retained copies. Horizon's lightmap contract is exactly 16×16 RGBA because live lightmap updates upload a fixed 16×16 texture. Animated atlas updates must address an existing source layer and provide exactly one sprite's RGBA pixels. On a changed context generation it creates a fresh GLES2 backend, reinitializes textures, replays every cached section, and only then marks itself initialized. `remove_column` and `clear_sections` keep the CPU cache in sync. This closes the prototype runtime's mesh/texture-loss gap; animated atlas updates are forwarded through the active Game backend and retained for EGL recovery. Physical context-loss replay still requires target-device validation. This counter tracks GL context validity, not native-window generations.
 
 ## Event mapping
 
@@ -104,27 +104,29 @@ The pinned source was re-opened at `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`. T
 1. Replace the concrete renderer ownership in Android Launcher, Loading and Game with one event-thread-owned Android renderer owner. Transfer ownership explicitly between launcher/loading/game; never create two EGL owners for one native window.
 2. Add a real frame adapter at the Game render boundary. It must consume the live `Frame` and referenced CPU data, not reconstruct a partial frame from global state. It must preserve frame ordering and report unsupported features rather than silently dropping them.
 3. Wire resource creation and updates: block/sprite atlas, GUI atlas, glyph patches, glint/end-portal resources, lightmap, animated sprite updates, section meshes, LOD meshes and eviction. Keep CPU copies for context-loss recovery and avoid duplicate full-atlas allocations on the 1 GiB target.
-4. Implement and sequence the remaining scene passes: sky/panorama, opaque terrain, cutout/translucent terrain and fluids, block entities, complete entities/name tags, weather/particles, remaining first-person hand/material parity, outlines/debug overlays, HUD, and the applicable fog/lighting/screen effects. A constrained hand/item pass now exists for supported vanilla entity/glint overlays; unsupported hand overlays/HDR/OIT still fail closed. Shader-pack-only inputs need an explicit unsupported/disabled policy on GLES2; they must not make the normal vanilla frame fail.
-5. Route resize/suspend/resume/window replacement/shutdown through the same EGL owner on the winit event thread. Keep the existing generation checks and ensure context loss rebuilds every GPU object from CPU-owned data.
-6. Add source-level integration audits for both Launcher and Game call sites, plus device validation on the actual API-22 GLES2 implementation. A native probe or blue-screen diagnostic APK is not a gameplay validation.
+4. Complete the remaining scene/material passes: shader-pack entity spans/shadow-only, OIT/HDR, unsupported entity/hand variants, optional water reflection, full particle parity, post effects and complete GUI screens. Vanilla block-entity geometry, admitted entity overlays, selected particle/item/text/shadow/crumbling paths, weather, clouds, sky, outlines, world border and HUD are already connected; unsupported families fail closed before clear.
+5. Continue validating resize/suspend/resume/window replacement/shutdown through the same EGL owner on the winit event thread. Generation checks and CPU recovery caches are implemented; context-loss replay still needs physical-device exercise.
+6. Source-level integration audits now cover Launcher and Game call sites and the ARMv7/API-22 native library has been built in CI. Physical API-22 gameplay, APK installation and performance acceptance remain outstanding. A native probe or blue-screen diagnostic APK is not gameplay validation.
 
-### Current completion status
+### Current completion status (2026-12-23)
 
 - [x] Native EGL owner, ES2 context creation, context-loss reporting and lifecycle generation guards.
-- [x] Native GLES2 terrain and HUD primitives, with CPU-side cache/recovery scaffolding.
-- [x] HUD batch/atlas conversion helper and terrain mesh conversion helper.
-- [x] One EGL Runtime is transferred from Launcher into Loading on the event thread and reattached to the resumed window.
-- [ ] Loading-to-Game transfer into a Runtime-backed `GameRendererBackend`.
-- [ ] Live Game `Frame` conversion and frame submission call site.
-- [ ] Full vanilla scene pass coverage and correct ordering.
-- [ ] Live texture/lightmap/animation/mesh update call sites.
-- [ ] End-to-end suspend/resume and context-loss exercise through the actual game loop.
-- [ ] Playable game validation on Android 5.1 / Mali-450.
+- [x] Native GLES2 terrain/HUD primitives and bounded CPU cache/recovery scaffolding.
+- [x] HUD batch/atlas conversion and terrain/entity vertex conversion helpers.
+- [x] One EGL Runtime transfers from Launcher into Loading on the event thread and reattaches to the resumed window.
+- [x] Loading preflights assets, starts Game and transfers the same Runtime exactly once into the Android `GameRendererBackend` slot.
+- [x] Live Game Frame submission and active entity/block-entity/stream/surface/UI dispatch call sites are installed in the clean-source patcher chain.
+- [ ] Full vanilla Frame/material pass parity and complete GUI screen coverage.
+- [x] Live terrain mesh, lightmap, sprite animation and selected HUD/atlas update call sites are connected to the Runtime.
+- [ ] Physical end-to-end suspend/resume and context-loss exercise through the actual API-22 game loop.
+- [ ] Playable game validation and sustained 60 FPS on Android 5.1 / Mali-450.
 
-The pinned-source patcher chain and static integration gate were executed. No
-Rust/C++ compilation, ARMv7/API-22 build or APK generation was performed.
+GitHub Actions run #2031 passed host audit/contract, Android API-22 source
+integration, the live GLES2 readiness gate and the ARMv7/API-22 native-library
+build. No APK packaging, installation or physical-device gameplay test is
+claimed by that run.
 
-## Build gate hardening (2026-12-02)
+## Build gate hardening (2026-12-02; historical checkpoint superseded by 2026-12-23)
 
 - Added `tools/check_android5_live_renderer_integration.py`. It fails closed while Game or Launcher still owns a concrete wgpu renderer, while the live Game frame has no GLES2 terrain/HUD submission call sites, or while the Android renderer lacks the required frame-pass inputs.
 - Moved the two backend API `cargo test` steps behind this gate in the manually dispatched workflow. Therefore a validation run cannot compile the API, native renderer, Android library, or APK while the live renderer integration gate is unsatisfied.
@@ -140,7 +142,7 @@ The renderer preparation path is a second, distinct ownership boundary that must
 - The current renderer-gles2-event-thread.py guard returns before this handoff for GL. This is correct: removing it without replacing the worker path would either move EGL/GL ownership to the wrong thread or contend with the old wgpu surface.
 - Loading::finish (around lines 20818–20940) activates a prepared renderer or reuses/builds the loading renderer, then assigns the result to game.renderer. This is the natural event-thread transfer point, but it currently transfers a concrete wgpu Renderer.
 
-Therefore the implementation must split renderer preparation into CPU-only worker preparation and event-thread GPU owner activation. The worker may produce owned CPU buffers and immutable asset data; it must not construct EGL/GL objects, own a Window surface, or carry the GLES2 runtime. On the event thread, Loading::finish must activate the one shared Android owner and transfer its handle to Game. The same owner must remain usable for the Launcher while the loading UI is displayed. Do not solve this by changing BackendContext to non-Send alone: the existing unconditional thread::spawn closure captures the context, so the whole GL worker branch must be redesigned before a thread-affine payload can type-check.
+The active clean-source chain now applies this separation: WGPU background preparation remains desktop-only, while Android keeps the existing EGL Runtime on the winit owner thread. `Loading::finish` initializes that Runtime in place before consuming Loading state, calls `start_game`, then transfers the same owner into `Game.native_backend` exactly once. The GLES2 Runtime is never moved through the WGPU `BackendContext + Send` replacement worker. The Launcher retains the same Runtime when game startup returns or fails before Loading takes ownership.
 
 The live integration gate was tightened in commit ba14592584c54b8d5e9f1de6859842553983eab4 and corrected in c3ee5d7395a6d543996276b07c63d39952497f4a: terrain/HUD/launcher checks now require member-call syntax after comment removal, instead of accepting a method declaration, comment or TODO containing the same substring. This makes the gate harder to satisfy accidentally; it does not claim the integration is complete.
 
@@ -162,20 +164,23 @@ The EGL suspend path must check the result of detaching the current context befo
 
 The check_gles2_egl_suspend_context_loss.py source audit is part of the manual diagnostic workflow. It verifies the error branches and resource-release ordering; it is not a substitute for exercising suspend/resume on the API-22 device.
 
-## Current integration state (2026-12-13)
+## Current integration state (2026-12-23)
 
-The native EGL Runtime is now connected to the Launcher and Loading UI. The
-diagnostic workflow invokes `renderer-loading-gles2.py`,
-`renderer-game-object.py`, `launcher-gles2-ui.py` and
-`launcher-gles2-runtime-handoff.py`. Launcher OpenGL selection creates the
-Runtime on the event thread; on game startup it suspends the surface and passes
-the exact Runtime through `game_launch` into `Loading`. Loading reattaches that
-same owner to its resumed winit window. If startup fails before Loading takes
-ownership, the Runtime is resumed back into Launcher.
+The active clean-source chain installs one event-thread EGL Runtime across
+Launcher, Loading and Game. Launcher creates it; game startup suspends the
+surface and passes the exact Runtime through `game_launch` into Loading; Loading
+reattaches that same owner to its resumed winit window. `Loading::finish`
+preflights world assets on the existing Runtime, calls `start_game`, then
+transfers that same Runtime exactly once into `Game.native_backend`. Android
+keeps `Game.renderer = None`; desktop continues to own its concrete WGPU
+renderer and split compositor.
 
-Game now has an object-safe backend slot, but only WGPU implements the complete
-`GameRendererBackend`. The native Runtime still lacks the complete Frame pass
-graph and therefore `Loading::finish` rejects the Loading-to-Game transition
-before consuming its state. This is an intentional safety barrier, not a
-playable-game path. The static live-renderer gate passes source integration and
-fail-closed checks; no physical lifecycle test was run in this audit.
+`GameRendererBackend` is implemented by both the WGPU adapter and
+`Gles2GameBackend`. Game frame, stream, entity/block-entity, surface, inventory
+UI and world-icon operations use the active backend where migrated. Entity and
+block-entity CPU frustum culling uses the shared backend-neutral
+`camera_frustum_for_screen` calculation with the active framebuffer aspect.
+Unsupported Frame families, OIT/HDR and shader-pack stages still fail closed
+before framebuffer clear. GitHub Actions run #2031 passed source integration,
+live readiness and the ARMv7/API-22 native-library build; APK, visual gameplay,
+physical lifecycle and performance validation remain outstanding.

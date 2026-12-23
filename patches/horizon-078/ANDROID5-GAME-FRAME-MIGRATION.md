@@ -1,25 +1,27 @@
 # Android 5 GLES2: complete Game frame migration
 
 Status as of 2026-12-23: **partial Frame v1 implementation, not yet playable or
-device-validated**. Native GLES2 consumers now cover terrain/LOD, sky/background,
+device-validated**. Native GLES2 consumers cover terrain/LOD, sky/background,
 six-face title panorama, End sky, sun/moon, stars/dark disc, weather/clouds/
-lightning, world border, selection/glowing outlines, a constrained entity/hand
-material subset, screen quads and HUD. The clean-source chain installs the
-single-owner Launcher → Loading → Game EGL Runtime handoff. GitHub #1991 passed
-host audit/contract (28/28), Android integration (79/79), live GLES2 readiness
-and ARMv7/API-22 native-library build. #1995 also completed its Android job
-(79/79) and uploaded artifact `17616447350`; its separate host job exposed a
-source-matcher defect corrected in #1999. #1999 then passed host audit/contract
-(28/28), Android integration/build (79/79), live readiness and uploaded
-artifact `17617243407`. None of these results establishes complete Frame parity,
-APK installation, device playability or 60 FPS.
+lightning, world border, selection/glowing outlines, supported entity/block-entity
+material groups, selected particles/hand materials, screen quads and HUD. The
+clean-source chain installs the single-owner Launcher ? Loading ? Game EGL
+Runtime handoff. GitHub Actions run #2031 on `b653e048de1105fb4022015b135f7471ecd609e0`
+passed host audit/contract (28/28), Android API-22 source integration (79/79),
+the live GLES2 readiness gate and the ARMv7/API-22 native-library build; artifact
+`17668959619` was uploaded. This is not complete Frame parity, APK installation,
+device playability or a 60 FPS result. Earlier runs #1991/#1995/#1999 are historical.
 
 The blanket Android `Loading::finish` rejection is no longer active. Loading
 initializes the existing Runtime and world assets in place, retains it through
 `start_game`, and transfers that same event-thread owner to Game exactly once.
 Unsupported Frame families/settings still fail closed before framebuffer
 clear. Desktop retains its concrete WGPU renderer/sidecar and split compositor;
-Android uses the separate native GLES2 Game backend slot.
+Android uses the separate native GLES2 Game backend slot. Game entity and
+block-entity extraction now shares the active backend, and the CPU frustum is
+computed through `GameRendererBackend::camera_frustum` using the active physical
+framebuffer aspect; this restores off-screen entity culling on Android while
+preserving the same WGPU frustum math.
 
 ## Backend-neutral Game diagnostics (2026-12-19)
 

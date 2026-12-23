@@ -1,5 +1,16 @@
 # Android 5.1 GLES2 migration status
 
+## Local PC validation (2026-12-23; development APK only)
+
+- Replayed the pinned Horizon 0.7.8 source integration on a clean temporary checkout at `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`, then compiled `libhorizon_android.so` on this PC for `armv7-linux-androideabi`, NDK `27.2.12479018`, Android API 22, Rust `1.95.0`, profile `fast`, with the GLES2/OpenSL Android feature path. ELF inspection confirms ELF32 ARM/EABI5; the packaged shared C++ runtime is `libc++_shared.so`.
+- Prepared the pinned Minecraft 26.3 resource tables using Mojang's official client/server inputs and Java 25. This exposed an upstream `tools/android_prepare.py` mismatch: the mutable version catalog had republished library paths while Horizon's `research-lock.json` pinned an earlier manifest. The new `android5-prepare-pinned-manifest.py` patcher makes the preparation script download the exact `manifest_sha1` URL; its fixture covers checksum use, idempotence and duplicate-anchor rejection.
+- Built and signed a local debug APK with Gradle 8.14 / AGP 8.11.1. `aapt dump badging` confirms package `dev.horizon.android.dev`, `minSdk 22`, `targetSdk 35` and only `armeabi-v7a`; `apksigner verify` passed v1 and v2. Consolidated output: `Downloads/trabajo/android5-api22-armv7-build-20261223/PavoHorizon-Android5-API22-ARMv7-debug.apk`, 15,310,896 bytes, SHA-256 `56a17357d8b7d343f2b68c1f3d7b6420b87fd6bd950c588d42be8a59816ac182`.
+- The nested APK payload scan found one personal build-path string in `lib/armeabi-v7a/libhorizon_android.so`. This is another reason the fast/debug APK is strictly local-only; a release build must use the release-candidate path remapping and pass the full public payload audit before distribution.
+- Host test evidence: 19 Game stream-upload tests, 154 renderer/camera/entity/fog tests and 51 generated native GLES2 runtime tests passed (224 total executions). These are CPU/host tests, not visual-render acceptance.
+- Emulator installation was attempted. The only running API-22 AVD is x86 and reports no ARM native bridge; `adb install` correctly returned `INSTALL_FAILED_NO_MATCHING_ABIS`. The current Android Emulator 37 QEMU2 frontend refuses ARMv7 AVDs, and its direct QEMU2 ARM binary rejects the old API-22 kernel. No emulator game launch, physical-device run, Mali-450 visual test or 60 FPS measurement is claimed.
+- This APK is a **private debug diagnostic**, signed with the local debug key; it is not a public/release APK and has not passed the release payload audit. Keep the Loading/Game fail-closed gate and the migration readiness state open until ARMv7 runtime and remaining Frame/pass parity are validated.
+- Temporary build-only inputs/caches (downloaded Minecraft install tree, Mojang JDK, cloned Bedrock source, prepared engine tables, Gradle staging/intermediates, Cargo host cache, downloaded Gradle distribution, temporary Horizon checkout and clean audit worktree) were removed after packaging. The consolidated APK, ARMv7 `.so`, C++ runtime, build metadata, SHA-256 list and test report remain in `Downloads/trabajo/android5-api22-armv7-build-20261223` on the build PC.
+
 ## Target and pinned source
 
 - Repository: `ale5is/pvz-port-c-unity`

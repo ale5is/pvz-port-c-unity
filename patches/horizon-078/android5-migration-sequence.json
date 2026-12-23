@@ -34,7 +34,10 @@
         "target-specific Cargo dependency closure",
         "ARMv7 native runtime packaging"
       ],
-      "acceptance": "minSdk 22; armeabi-v7a; final GLES2 uses-feature required=true; no unguarded API-23+/API-26 calls; target dependency checker and ELF/native library checks pass."
+      "acceptance": "minSdk 22; armeabi-v7a; final GLES2 uses-feature required=true; no unguarded API-23+/API-26 calls; target dependency checker and ELF/native library checks pass.",
+      "progress": [
+        "2026-12-23 local PC validation: ARMv7/API-22 native cdylib compiled and ELF-checked; a private debug APK was packaged and apksigner-verified. Android 5.1 x86 emulator rejected the ARM-only APK with INSTALL_FAILED_NO_MATCHING_ABIS; the installed QEMU2 emulator cannot boot its API-22 ARM image. Physical ARMv7/Mali-450 runtime remains unverified."
+      ]
     },
     {
       "id": "frame-cpu-contract",
@@ -109,7 +112,13 @@
         "block-entity renderer",
         "particles and text batches"
       ],
-      "acceptance": "Preserve overlay IDs, HDR tier, OIT flags, glint, depth/write/blend/cull/offset ordering, EntitySpan shader-pack ownership, model transforms, animation and lighting; unsupported features fail closed."
+      "acceptance": "Preserve overlay IDs, HDR tier, OIT flags, glint, depth/write/blend/cull/offset ordering, EntitySpan shader-pack ownership, model transforms, animation and lighting; unsupported features fail closed.",
+      "progress": [
+        "Game::entity_geometry now enumerates vanilla and mod block entities through Self::game_backend_from(&self.renderer, &self.native_backend), retaining chunk-fade visibility, model animation, off-screen exceptions and destroy-stage order; the generated geometry is submitted in Frame field 39.",
+        "The GLES2 Runtime draws the admitted vanilla entity/block-entity overlay groups with the shared atlas and ordered depth/blend/cull state. Non-empty Frame field 41 EntitySpan and field 51 shadow_only remain rejected before clear because shader-pack ownership is not implemented.",
+        "Game entity and block-entity CPU frustum culling now uses GameRendererBackend::camera_frustum and the active backend physical screen size; WGPU keeps the same camera_frustum_for_screen math while Android no longer skips off-screen culling when Game.renderer is None.",
+        "GitHub API-22 workflow now runs horizon-client-render block_entity_render::tests and gfx::entity_batch::tests alongside the active Game entity/block-entity dispatch checker. Static patcher fixtures cover active-backend routing and idempotence; target-device visual parity remains unverified."
+      ]
     },
     {
       "id": "world-effects",
@@ -146,7 +155,7 @@
       ],
       "progress": [
         "Android Loading::draw submits the HUD batch through the single EGL Runtime and presents it; GLES2 draw/present errors propagate as fatal Loading errors.",
-        "Shader-pack/native-shader operations already dispatch through GameRendererBackend and GLES2 rejects them before WGPU work. The WGPU split compositor is now isolated behind an Android single-window Split adapter that delegates events to Game and reuses the shared HUD; desktop split behavior remains unchanged.  Full field-35 HUD text, animation, scissor and blur capability coverage remains open; the world handoff stays fail-closed."
+        "Shader-pack/native-shader operations dispatch through GameRendererBackend and GLES2 rejects unsupported packs before WGPU work. The Android single-window Split adapter delegates events to Game and reuses the shared HUD; desktop WGPU split behavior remains unchanged. Loading now preflights its existing EGL Runtime and transfers that same owner into Game.native_backend after start_game returns. Full field-35 HUD text, animation, scissor and blur capability coverage remains open; unsupported Frame families still fail closed before clear."
       ],
       "acceptance": "Frame field 35 and all HUD runs/patches/text/sprites/animations are rendered with correct framebuffer scaling; unsupported blur/custom shaders reject before clear; launcher/loading UI is not left on an unowned WGPU surface."
     },
@@ -198,7 +207,7 @@
       ],
       "progress": [
         "Launcher ? Loading transfers one event-thread EGL Runtime and passes static lifecycle/handoff checks.",
-        "The Android single-window Split adapter is installed and the desktop WGPU split compositor remains unchanged. Shader-pack/native-shader calls dispatch through GameRendererBackend and GLES2 rejects unsupported packs before WGPU work. Game.renderer remains the concrete WGPU owner until remaining direct WGPU consumers are migrated or desktop-gated. The first Android boxed-owner attempt produced 389 ARMv7 compile errors across Game/UI/diagnostics/pack consumers and has been removed from the active patcher chain. Loading::finish remains fail-closed; do not reattempt owner replacement until the full consumer inventory compiles."
+        "The Android single-window Split adapter is installed and the desktop WGPU split compositor remains unchanged. Shader-pack/native-shader calls dispatch through GameRendererBackend and GLES2 rejects unsupported packs before WGPU work. Game.renderer remains the concrete WGPU sidecar for desktop; Android receives Game.native_backend and keeps Game.renderer=None. Loading::finish initializes the existing Loading-owned Runtime before consuming Loading state, calls start_game, then transfers that same EGL Runtime exactly once. The historical boxed-owner experiment that produced 389 compile errors remains reverted; the current dual-owner design preserves desktop WGPU. Remaining work is full Frame/material parity and migration of any remaining WGPU-only consumers, not a blanket Loading handoff guard."
       ],
       "acceptance": "Launcher, Loading and Game use one explicit owner; WGPU background replacement worker never captures EGL; Game's render/upload/query/metrics/resource/lifecycle call sites are neutralized or capability-gated; desktop remains unchanged."
     },
@@ -242,7 +251,7 @@
       "deliverables": [
         "source integration gates and full source/callsite consistency"
       ],
-      "last_static_verification": "2026-12-20: GitHub CI #1829 passed host audit, source-integration patchers, Frame v1 ABI/HUD/budget tests, Game WGPU-consumer host compile, section-upload tests and cloud VBO EGL-generation tests. The Android split, weather/HUD bridge, sky/stars/lightning, world-border field58, audio, low-memory sprite policy, and Game consumer boundary all passed. The ARMv7/API-22 library build reduced from 389 errors in CI #1827 to 8 in #1829; all remaining errors are two existing queue_lods methods using horizon_client::Result<T> instead of std::result::Result<(), GameLodQueueFailure>. The LOD patcher now normalizes existing methods without duplicate insertion and its local fixture/checker pass. Game.renderer remains concrete WGPU; the boxed-owner attempt stays reverted. Loading::finish remains fail-closed; no APK/device/60 FPS result is claimed.",
+      "last_static_verification": "2026-12-23: GitHub Actions run #2031 on b653e048de1105fb4022015b135f7471ecd609e0 passed the host audit/contract job (28/28) and Android API-22 source integration (79/79; one expected skip for the non-blocking incomplete-integration report). The run passed the live GLES2 source gate and built/linked the ARMv7 API-22 release native library with audio,android5-low-memory; artifact 17668959619 was uploaded (3,718,859 bytes; ZIP SHA-256 fd15681b2fa5e5914ebccdb75e0eadd01b247526f67a9ef337664eb4d13e6857). The run does not prove APK packaging, gameplay or device performance: apk_built=false and device_tested=false. Frame/material parity remains open, including shader-pack spans/shadow-only, OIT/HDR, unsupported material variants, post-processing and optional shader-pack water reflection.",
       "acceptance": "No concrete WGPU-only dependency remains on Android GLES2 paths; every Frame field/pass and resource has a consumer or explicit fail-closed rule; all patcher dependencies and source-map references validate."
     },
     {
