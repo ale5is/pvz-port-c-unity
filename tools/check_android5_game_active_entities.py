@@ -71,7 +71,7 @@ while (position := method.find(crack_marker, cursor)) >= 0:
     crack_positions.append(position)
     cursor = position + len(crack_marker)
 block_break_pos = method.find("render_breaking(&scene, pos, state.0, stage, &mut out)")
-experience_pos = method.find("// Experience orbs (ExperienceOrbRenderer).")
+experience_pos = method.find("// Experience orbs (ExperienceOrbRenderer):")
 particles_pos = method.find('self.mark_stage(out.len(), "PARTICLES");')
 if (
     min(scene_pos, view_pos, visible_pos, mods_pos, block_break_pos, experience_pos, particles_pos) < 0
