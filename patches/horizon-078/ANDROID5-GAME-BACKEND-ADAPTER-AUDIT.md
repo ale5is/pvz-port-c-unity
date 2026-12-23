@@ -843,3 +843,7 @@ The non-blocking live-renderer readiness step returned `BLOCKED` in #1982 solely
 ## GitHub Actions #1983 — readiness contract corrected (2026-12-23)
 
 Commit `516695c01231a63d57b2d882a9c79c28a371ef66` completed run [#1983](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51204764114): host audit/contract 28/28 and Android API-22 source integration 79/79. The clean-upstream generated-source live GLES2 readiness checker passed at step 66; the former missing-heading blocker is closed. The run used `VALIDATION_MODE=static-only`, so the ARMv7 build and artifact upload steps were skipped. No APK or device result is implied.
+
+## GitHub Actions #1990 — platform dependency split validation (2026-12-23)
+
+Commit 4102293d14a31279e369b014c75a8e2eb4379e36 passed the host audit/contract job and the full configured Android API-22 source integration sequence. The workflow was static-only; its ARMv7 build steps were skipped, and it produced no artifact. The next commit explicitly requests a fresh ARMv7/API-22 native-library build. This remains a native library validation, not APK packaging or device testing.
