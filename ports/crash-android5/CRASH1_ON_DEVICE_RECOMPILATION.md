@@ -281,6 +281,19 @@ repository; no upstream source was copied into this public repository).
    actual Philips QM152E. Measure peak RAM, storage, compile time, thermals,
    audio, controls and GLES2 rendering before claiming playability.
 
+### Recovery when Android kills the app during a build
+
+`BootstrapActivity` writes an app-private `BUILD-IN-PROGRESS.txt` marker before
+each expensive phase (disc analysis/recompilation, compiler extraction, and
+native module compilation). If Android kills the process, the marker and the
+last flushed analyzer/recompiler/compiler output remain in private storage.
+On the next launch the app detects the unfinished phase, opens a copyable
+failure report, and offers export to Downloads before retrying. It does not
+silently restart the expensive phase before the user can inspect the report.
+This recovers diagnostics after process death; it cannot intercept a native
+SIGKILL or kernel OOM event while the process is already dead. Such a report
+identifies the last active phase but does not replace device logcat/tombstones.
+
 
 A command-line tool packaged as an Android executable may be simpler than a
 JNI wrapper for the first analyzer/recompiler milestone, but execution of

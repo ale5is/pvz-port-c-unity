@@ -62,6 +62,7 @@ public final class BootstrapActivity extends Activity {
     private File discDirectory;
     private File toolsDirectory;
     private File compilerDirectory;
+    private File operationStateFile;
     private boolean pickerActive;
     private String pendingLogText;
     private String pendingLogName;
@@ -73,6 +74,7 @@ public final class BootstrapActivity extends Activity {
         discDirectory = new File(gameRoot, "disc");
         toolsDirectory = new File(getFilesDir(), "crash1-tools");
         compilerDirectory = new File(getFilesDir(), "crash1-compiler");
+        operationStateFile = new File(gameRoot, "BUILD-IN-PROGRESS.txt");
         installCrashHandler();
         if (!gameRoot.isDirectory() && !gameRoot.mkdirs()) {
             showFatal("Could not create private Crash 1 storage.");
@@ -82,7 +84,30 @@ public final class BootstrapActivity extends Activity {
             showFatal("The ARMv7 analyzer/recompiler tools are missing or could not be prepared.");
             return;
         }
+        if (operationStateFile.isFile()) {
+            String interruptedStage = readOperationState();
+            showFailure("Previous build was interrupted", "Interrupted operation: " + interruptedStage,
+                "Android closed the app while it was working. The saved logs are shown below. "
+                    + "Copy the report or save it to Downloads before retrying. The imported disc and "
+                    + "completed generated files are preserved.",
+                () -> { clearOperationState(); continueBootstrap(); }, true);
+            return;
+        }
         continueBootstrap();
+    }
+
+    private void setOperationState(String stage) throws Exception {
+        writeTextAtomically(operationStateFile,
+            stage + "\nStarted: " + new java.util.Date().toString() + "\n");
+    }
+
+    private void clearOperationState() {
+        if (operationStateFile != null && operationStateFile.exists()) operationStateFile.delete();
+    }
+
+    private String readOperationState() {
+        try { return readText(operationStateFile).trim(); }
+        catch (Exception ignored) { return "Build was running; stage details could not be read."; }
     }
 
     private boolean stageTools() {
@@ -375,14 +400,17 @@ public final class BootstrapActivity extends Activity {
         @Override protected String doInBackground(Void... ignored) {
             try {
                 if (!generatedReady()) {
+                    setOperationState("Analyzing BIN and generating C++");
                     publishProgress("Analyzing the disc and generating C++ on this phone…");
                     String error = runOnDeviceRecompiler();
                     if (error != null) return error;
                 }
                 if (gameModuleReady()) return null;
+                setOperationState("Extracting ARMv7 compiler toolchain");
                 publishProgress("Preparing the ARMv7 C++ compiler (first run may take a few minutes)…");
                 String error = stageCompilerToolchain();
                 if (error != null) return error;
+                setOperationState("Compiling and linking native Crash 1 game module");
                 publishProgress("Compiling and linking the native Crash 1 module on this phone…");
                 return compileGameModule();
             }
@@ -397,6 +425,7 @@ public final class BootstrapActivity extends Activity {
 
         @Override protected void onPostExecute(String error) {
             if (progress != null) progress.dismiss();
+            clearOperationState();
             if (error != null) {
                 showFailure("On-device build failed", "Disc analysis / C++ compilation", error,
                     () -> new RecompileTask().execute(), true);
@@ -1337,6 +1366,10 @@ public final class BootstrapActivity extends Activity {
             .append("ABI: ").append(Build.CPU_ABI).append('\n')
             .append("App: com.pavo.crash1\n\n")
             .append("ERROR\n------\n").append(message).append("\n\n");
+        if (operationStateFile != null && operationStateFile.isFile()) {
+            report.append("Last operation state\n--------------------\n")
+                .append(readOperationState()).append('\n');
+        }
         appendLogFile(report, "Analyzer output", new File(new File(gameRoot, "generated"), "analyzer.log"));
         appendLogFile(report, "Analyzer output (current attempt)",
             new File(new File(gameRoot, "generated.importing"), "analyzer.log"));
