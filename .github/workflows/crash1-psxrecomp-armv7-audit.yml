@@ -168,6 +168,14 @@ jobs:
             build/ps1-recomp/ps1Runtime/src/main_host.cpp
           grep -q 'config_path = "game.toml"' \
             build/ps1-recomp/ps1Runtime/src/main_host.cpp
+          grep -q 'std::make_unique<ps1::Memory>()' \
+            build/ps1-recomp/ps1Runtime/src/main_host.cpp
+          grep -q 'std::make_unique<ps1::spu::SPU>()' \
+            build/ps1-recomp/ps1Runtime/src/main_host.cpp
+          grep -q 'std::make_unique<ps1::input::InputController>()' \
+            build/ps1-recomp/ps1Runtime/src/main_host.cpp
+          grep -q 'Crash1-runtime.log' build/ps1-recomp/ps1Runtime/src/main_host.cpp
+          grep -q 'RUNTIME-IN-PROGRESS.txt' build/ps1-recomp/ps1Runtime/src/main_host.cpp
           grep -q 'enable_language(C)' build/ps1-recomp/CMakeLists.txt
           grep -q 'SDL_VULKAN OFF' build/ps1-recomp/CMakeLists.txt
           if grep -q 'SDL_GL_GetCurrentWindow' build/ps1-recomp/ps1Runtime/src/main_host.cpp; then

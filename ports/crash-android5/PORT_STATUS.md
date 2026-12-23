@@ -8,7 +8,7 @@ Target: Philips QM152E class device, Android 5.1/API 22, `armeabi-v7a`, Mali-450
 - Work branch: `port/crash-trilogy-android5-armv7`.
 - Current work is isolated from `main`; do not merge or rebase this branch into the Horizon/PvZ project without a deliberate repository split.
 - No retail disc, BIOS, generated game C/C++, extracted assets, audio, or proprietary build cache is committed.
-- Build evidence is limited to the exact CI gates listed below. No physical-device result is implied.
+- A physical wireless-ADB smoke test was performed on a Motorola moto g(20), Android 11/API30. The Android 5.1/API22 Mali-450 target remains unverified; no gameplay result is implied.
 
 ## Crash 2 — Android package build PASS
 
@@ -73,6 +73,12 @@ Pinned upstream: [PS1Recomp/ps1-recomp](https://github.com/PS1Recomp/ps1-recomp)
 - Gradle `:app:assembleDebug` passed on the PC. The current install-first bootstrap APK is 108,765,261 bytes, SHA-256 `d503ec8046d8f4149ba09925f391dc6a982654cb6207bb9899468f6caee16851`, saved locally under `artifacts/crash1-bootstrap/Crash1-Android5-API22-ARMv7-bootstrap-debug.apk`. `aapt` reports package `com.pavo.crash1`, minSdk 22, targetSdk 28, `armeabi-v7a`, and GLES 2.0. The embedded compiler ZIP SHA-256 matches its packaged checksum; analyzer/recompiler are ELF32/ARM; APK v1/v2 signature verification passed.
 - The APK contains the on-device analyzer, recompiler, Clang/LLD archive, runtime headers and shared libraries, and no BIN/CUE, boot EXE or generated game C++. This is the install-first bootstrap, not a playable precompiled game. Android 5.1 compiler execution and physical-device gameplay remain unverified.
 
+**Wireless ADB debug (2026-12-22; Motorola moto g(20), Android 11/API30):**
+- The first install exposed a native stack overflow at `SDL_main+24` (`SIGSEGV` on `SDLThread`). Moving the large PS1 `Memory`, `SPU`, and `InputController` objects to the heap reduced the ARMv7 `SDL_main` stack frame from about 3.7 MiB to about 297 KiB. The initial native crash no longer reproduced.
+- Native runtime output is now captured to `Crash1-runtime.log`; `RUNTIME-IN-PROGRESS.txt` survives process death. `BootstrapActivity` now finds both files in the SDL internal files root, builds a report, and saves it to Downloads.
+- Verified on the device: on-phone Clang completed and produced `libcrash1game.so` (1,414,616 bytes); SDL2 GLES2/audio initialized, the disc mounted, and module ABI v1 loaded. A forced stop/relaunch displayed the recovery dialog and exported a 14,288-byte report containing native runtime output.
+- **Remaining blocker:** the game display stayed black after 6,000 frame samples. SurfaceFlinger logged a stale SurfaceView buffer mismatch (`1469x670` versus active `1550x720`). This Android 11 smoke test does not validate the Android 5.1/Mali-450 target or playable gameplay. APK `Crash1-Android5-API22-ARMv7-native-log-recovery-debug.apk`, SHA-256 `48f888a3a6f7f952d31fcb26c8bebc2f1f58e5bea57eb22e42c2f01dd46118cf`, is retained locally; no private disc/generated game source was included in GitHub.
+
 **Latest bootstrap CI state (2026-12-22; compiler runtime archives being added):**
 
 - Run [#51172199469](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51172199469) passed build-tools and cached compiler verification and successfully booted Android 5.1 ARMv7. The USTAR workaround failed because the Lollipop image does not provide `tar`; the remote `command -v tar` guard stopped extraction, and old `adb shell` behavior did not surface that remote nonzero status as the host step failure. The following `ls`/`chmod` checks exposed the missing files.
@@ -88,7 +94,7 @@ Pinned upstream: [PS1Recomp/ps1-recomp](https://github.com/PS1Recomp/ps1-recomp)
 - Compiler and analyzer/recompiler artifacts are uploaded before emulator smoke, so a smoke failure does not discard the completed expensive builds. App-side cache markers include SHA-256 fingerprints for generated C++/config, runtime libraries, wrapper inputs and the compiled game module.
 - An earlier local Windows bootstrap APK was built and verified as documented above, but it predates the latest `TMPDIR` app fix and is not the current release candidate. The updated GitHub Actions APK artifact remains pending; the older runtime-only APK from run #51025755981 lacks self-hosted Clang/LLD and is not the requested product.
 
-**Not yet verified:** the updated APK packaging after the corrected smoke assertion; first-launch SAF import; analyzer/recompiler and compiler execution from app-private storage on the actual Philips device; generated module loading; Crash 1 boot/gameplay; audio, controls, saves, frame pacing, memory use, thermals or Mali-450 rendering. CI emulator success is not a physical-device result.
+**Not yet verified on the target Philips Android 5.1/Mali-450 device:** compiler peak RSS/time/free-space under its 1-GiB limit; Crash 1 boot/gameplay; audio, controls, saves, frame pacing, memory use, thermals and GLES2 presentation. The separate moto g(20) Android 11 test did compile and load the private module, but its screen stayed black and is not evidence of target-device compatibility.
 
 **Earlier build attempts:**
 - The first full Clang/LLD attempt was not just slow: run [#51027594917](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51027594917) reached 2,815/2,874 Ninja tasks in about 71 minutes, then failed in `lld/MachO/Arch/ARM64.cpp` because Ubuntu lacks Apple's `mach-o/compact_unwind_encoding.h`.

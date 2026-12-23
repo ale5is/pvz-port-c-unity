@@ -93,6 +93,19 @@ public final class BootstrapActivity extends Activity {
                 () -> { clearOperationState(); continueBootstrap(); }, true);
             return;
         }
+        // SDL2 on Android returns the app's files directory from SDL_GetPrefPath;
+        // native runtime diagnostics therefore live beside files/Pavo/Crash1,
+        // not inside gameRoot. Keep the lookup aligned with that actual path.
+        File runtimeStateFile = new File(getFilesDir(), "RUNTIME-IN-PROGRESS.txt");
+        if (runtimeStateFile.isFile()) {
+            String runtimeState = readTail(runtimeStateFile);
+            showFailure("Previous game session was interrupted", "Native Crash 1 runtime",
+                "The previous native game session did not shut down normally. Its saved runtime log "
+                    + "is included below. Copy the report or save it to Downloads before restarting.\n\n"
+                    + runtimeState,
+                () -> { deleteTree(runtimeStateFile); startGame(); }, true);
+            return;
+        }
         continueBootstrap();
     }
 
@@ -1370,6 +1383,14 @@ public final class BootstrapActivity extends Activity {
             report.append("Last operation state\n--------------------\n")
                 .append(readOperationState()).append('\n');
         }
+        appendLogFile(report, "Native runtime state",
+            new File(getFilesDir(), "RUNTIME-IN-PROGRESS.txt"));
+        appendLogFile(report, "Native runtime output",
+            new File(getFilesDir(), "Crash1-runtime.log"));
+        // Include these paths too for compatibility with builds that explicitly
+        // selected the Pavo/Crash1 directory as their native working directory.
+        appendLogFile(report, "Native runtime output (game storage)",
+            new File(gameRoot, "Crash1-runtime.log"));
         appendLogFile(report, "Analyzer output", new File(new File(gameRoot, "generated"), "analyzer.log"));
         appendLogFile(report, "Analyzer output (current attempt)",
             new File(new File(gameRoot, "generated.importing"), "analyzer.log"));

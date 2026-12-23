@@ -340,7 +340,7 @@ index 44ee631..142f648 100644
                           .c_str());
 +#endif
  }
-@@ -490,2 +492,23 @@ static uint32_t nsCategory(ps1::Memory &mem, uint32_t obj) {
+@@ -490,2 +492,45 @@ static uint32_t nsCategory(ps1::Memory &mem, uint32_t obj) {
  int main(int argc, char *argv[]) {
 +#if defined(__ANDROID__)
 +  // SDLActivity loads libmain.so from the read-only nativeLibraryDir. All
@@ -360,14 +360,36 @@ index 44ee631..142f648 100644
 +               storageError.message());
 +    return 1;
 +  }
++
++  // Persist native output: fmt/stdout/stderr are not captured by the Java
++  // compiler log or Android's SDL log tag. Flush each line for crash recovery.
++  std::freopen("Crash1-runtime.log", "a", stdout);
++  std::freopen("Crash1-runtime.log", "a", stderr);
++  std::setvbuf(stdout, nullptr, _IOLBF, 0);
++  std::setvbuf(stderr, nullptr, _IONBF, 0);
++  std::cout.setf(std::ios::unitbuf);
++  std::cerr.setf(std::ios::unitbuf);
++
++  {
++    std::ofstream marker("RUNTIME-IN-PROGRESS.txt", std::ios::trunc);
++    marker << "SDL_main entered; native runtime session is active.\n";
++    marker.flush();
++  }
++  struct RuntimeMarkerCleanup {
++    ~RuntimeMarkerCleanup() {
++      std::error_code ec;
++      std::filesystem::remove("RUNTIME-IN-PROGRESS.txt", ec);
++    }
++  } runtimeMarkerCleanup;
++  fmt::print("[Runtime] Native Crash 1 session started; log=Crash1-runtime.log\n");
 +#endif
 +
 +#if !defined(__ANDROID__)
    if (argc < 2) {
-@@ -496,1 +519,2 @@ int main(int argc, char *argv[]) {
+@@ -496,1 +541,2 @@ int main(int argc, char *argv[]) {
    }
 +#endif
-@@ -504,2 +528,8 @@ int main(int argc, char *argv[]) {
+@@ -504,2 +550,8 @@ int main(int argc, char *argv[]) {
    std::string config_path;
 +#if defined(__ANDROID__)
 +  // SDLActivity launches SDL_main without desktop command-line arguments.
@@ -376,7 +398,36 @@ index 44ee631..142f648 100644
 +  config_path = "game.toml";
 +#endif
    for (int i = 1; i < argc; i++) {
-@@ -1463,3 +1493,5 @@ int main(int argc, char *argv[]) {
+@@ -527,11 +579,28 @@ int main(int argc, char *argv[]) {
+   // Core
++#if defined(__ANDROID__)
++  // Keep multi-megabyte emulated RAM/audio/card arrays off SDLThread's small
++  // default stack. Desktop allocation and behavior remain unchanged.
++  auto memoryStorage = std::make_unique<ps1::Memory>();
++  auto &memory = *memoryStorage;
++#else
+   ps1::Memory memory;
++#endif
+   ps1::gpu::GPU gpu;
++#if defined(__ANDROID__)
++  auto spuStorage = std::make_unique<ps1::spu::SPU>();
++  auto &spu = *spuStorage;
++#else
+   ps1::spu::SPU spu;
++#endif
+   ps1::DMA dma;
+   ps1::InterruptController irqCtrl;
+   ps1::Timers timers;
++#if defined(__ANDROID__)
++  auto inputStorage = std::make_unique<ps1::input::InputController>();
++  auto &input = *inputStorage;
++#else
+   ps1::input::InputController input;
++#endif
+   ps1::mdec::MDEC mdec;
+   ps1::cdrom::CdromController cdromCtrl;
+   ps1::cdrom::VirtualFs fs;
+@@ -1463,3 +1532,5 @@ int main(int argc, char *argv[]) {
            fmt::print("[Input] GameController disconnected\n");
 +#if !defined(__ANDROID__)
            SDL_SetWindowTitle(SDL_GL_GetCurrentWindow(), "ps1Recomp");
