@@ -1,5 +1,5 @@
 name: Crash 1 install-first Android 5.1 bootstrap APK
-# Keep the parent workflow path in the push filter when changing either reusable compiler or tools workflow.
+# Keep this parent path in the push filter when changing reusable compiler, tools, or their smoke diagnostics.
 
 on:
   push:
