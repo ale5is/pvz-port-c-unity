@@ -770,13 +770,17 @@ public final class BootstrapActivity extends Activity {
         File stagedClang = new File(staging, "bin/clang");
         File stagedLinker = new File(staging, "bin/ld.lld");
         File stagedBuiltins = new File(staging, "lib/clang/20/lib/linux/arm/libclang_rt.builtins-arm-android.a");
+        File stagedTargetBuiltins = new File(staging,
+                "lib/clang/20/lib/armv7a-unknown-linux-android22/libclang_rt.builtins.a");
+        File stagedUnwind = new File(staging, "lib/clang/20/lib/linux/arm/libunwind.a");
         File stagedCrt = new File(staging, "sysroot/usr/lib/arm-linux-androideabi/22/crtbegin_so.o");
         File stagedCxx = new File(staging, "sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so");
         if (!stagedCompiler.isFile() || !stagedClang.isFile() || !stagedLinker.isFile()
                 || !new File(staging, "BUILD-INFO.txt").isFile()
                 || !new File(staging, "sysroot/usr/include/c++/v1/vector").isFile()
                 || !new File(staging, "lib/clang/20/include/stdint.h").isFile()
-                || !stagedBuiltins.isFile() || !stagedCrt.isFile() || !stagedCxx.isFile()
+                || !stagedBuiltins.isFile() || !stagedTargetBuiltins.isFile()
+                || !stagedUnwind.isFile() || !stagedCrt.isFile() || !stagedCxx.isFile()
                 || !readText(new File(staging, "BUILD-INFO.txt")).contains("llvmorg-20.1.8")) {
             deleteTree(staging);
             return "The compiler archive is incomplete or has an unexpected layout.";
