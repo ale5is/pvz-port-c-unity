@@ -85,6 +85,11 @@ def main() -> None:
     require("begin_mesh_drain" in save and "end_mesh_drain" in save
             and "Some(Done::Meshed" in save and "self.free(vec![(key, mesh)])" in save
             and "world.dirty_sections.insert(key);" in save
+            and "Done::Decorated(x, z, region, finals, writes)" in save
+            and "Done::Saved(protos) => self.receive_saved(protos)" in save
+            and "Done::Generated(chunk) => self.receive_generated(chunk, world)" in save
+            and "Done::LightView(x, z, proto, view) => self.receive_light_view(x, z, proto, view)" in save
+            and "Done::MeshRejected(x, sy, z, bytes, seq)" in save
             and save.count("Done::MeshDeferred(x, sy, z, seq)") == 2
             and save.count("Done::Meshed(x, sy, z, mesh, seq)") == 2,
             "blocking saves must release completed results, restore deferred dirty sections and resume the mailbox on return")
@@ -93,10 +98,17 @@ def main() -> None:
             and poll.count("Done::MeshDeferred") == 2
             and poll.count("Done::Meshed") == 2
             and "world.dirty_sections.insert(key);" in poll
+            and "Done::Decorated(x, z, region, finals, writes)" in poll
+            and "Done::Saved(protos) => self.receive_saved(protos)" in poll
+            and "Done::Generated(chunk) => self.receive_generated(chunk, world)" in poll
+            and "Done::LightView(x, z, proto, view) => self.receive_light_view(x, z, proto, view)" in poll
+            and "Done::MeshRejected(x, sy, z, bytes, seq)" in poll
             and "if complete {\n            self.shared.done.end_mesh_drain();\n        }" in poll,
-            "incremental saves must drain completed meshes during the save and resume producers only after all writes finish")
+            "incremental saves must drain deferred completions, completed meshes and rejected results, then resume producers only after all writes finish")
     require("begin_mesh_drain" in drop and "Some(Done::Meshed" in drop,
             "Streaming drop must wake producers and release completed meshes while waiting for saves")
+    require("Done::Saved(_) => self.saving -= 1" in drop,
+            "Streaming drop must account for Saved results already held in the deferred queue")
     wake_at = drop.index("self.shared.done.wake_mesh_waiters();")
     require('#[cfg(target_os = "android")]' in drop[max(0, wake_at - 80):wake_at],
             "desktop Streaming drop must retain its original worker lifecycle")

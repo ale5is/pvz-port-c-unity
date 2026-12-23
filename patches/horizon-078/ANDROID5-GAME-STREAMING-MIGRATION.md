@@ -267,6 +267,14 @@ Android while leaving desktop WGPU's asynchronous `Job::Free` path unchanged:
   owning Streaming. World/resource reset paths return pending meshes through
   the old Streaming before replacing it, or release them after a same-Streaming
   world close; no old mesh is ever sent to a replacement Streaming instance.
+- Deferred non-mesh completions are not discarded when a save starts: the
+  blocking and incremental drain paths dispatch `Decorated`, `Generated`,
+  `Saved` and `LightView` through their existing receive handlers, and process
+  terminal `MeshRejected` results. This is essential because `wait()` and
+  `update()` can already have moved a `Saved` completion into `deferred`; failing
+  to decrement that completion would leave `saving` nonzero until timeout.
+  `Streaming::drop` likewise decrements `saving` for deferred `Saved` results
+  before waiting on the mailbox.
 - The ordinary `Streaming::update` and Game frame paths remain nonblocking on
   the event thread. The mailbox byte ledger is separate from the Android
   16 MiB reusable `MeshPool` cap; combined retained completed-result and pool

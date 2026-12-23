@@ -93,6 +93,21 @@ def main() -> None:
                 f"found MeshDeferred={poll_source.count('Done::MeshDeferred(x, sy, z, seq)')}, "
                 f"Meshed={poll_source.count('Done::Meshed(x, sy, z, mesh, seq)')}"
             )
+        for label, source in (("blocking save", streaming[streaming.index("pub fn save("):poll_start]),
+                              ("incremental save", poll_source)):
+            for marker in (
+                "Done::Decorated(x, z, region, finals, writes)",
+                "Done::Saved(protos) => self.receive_saved(protos)",
+                "Done::Generated(chunk) => self.receive_generated(chunk, world)",
+                "Done::LightView(x, z, proto, view) => self.receive_light_view(x, z, proto, view)",
+                "Done::MeshRejected(x, sy, z, bytes, seq)",
+            ):
+                if marker not in source:
+                    raise AssertionError(f"{label} must process deferred completion {marker}")
+        drop_start = streaming.index("impl Drop for Streaming")
+        drop_end = streaming.index("/// The queued jobs", drop_start)
+        if "Done::Saved(_) => self.saving -= 1" not in streaming[drop_start:drop_end]:
+            raise AssertionError("Streaming drop must count deferred Saved completions before waiting for workers")
         save_start = streaming.index("pub fn save(")
         save_end = streaming.index("pub fn poll_save(", save_start)
         save_source = streaming[save_start:save_end]

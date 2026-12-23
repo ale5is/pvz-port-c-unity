@@ -380,6 +380,19 @@ save_drain = """        #[cfg(target_os = "android")]
             let deferred = std::mem::take(&mut self.deferred);
             for done in deferred {
                 match done {
+                    Done::Decorated(x, z, region, finals, writes) => {
+                        self.receive_decorated(x, z, *region, finals, writes, world)
+                    }
+                    Done::Generated(chunk) => self.receive_generated(chunk, world),
+                    Done::Saved(protos) => self.receive_saved(protos),
+                    Done::LightView(x, z, proto, view) => self.receive_light_view(x, z, proto, view),
+                    Done::MeshRejected(x, sy, z, bytes, seq) => {
+                        let key = (x, sy, z);
+                        if self.meshing.get(&key) == Some(&seq) {
+                            self.meshing.remove(&key);
+                            log::error!("Horizon: section {key:?} mesh output used {bytes} bytes; Android producer cap is 16 MiB, automatic retry disabled");
+                        }
+                    }
                     Done::Meshed(x, sy, z, mesh, seq) => {
                         let key = (x, sy, z);
                         if self.meshing.get(&key) == Some(&seq) {
@@ -413,6 +426,14 @@ if save_drain not in save_slice:
     text = text[:save_start] + save_slice + text[save_end_index:]
 
 save_mesh_arm = """                #[cfg(target_os = "android")]
+                Some(Done::MeshRejected(x, sy, z, bytes, seq)) => {
+                    let key = (x, sy, z);
+                    if self.meshing.get(&key) == Some(&seq) {
+                        self.meshing.remove(&key);
+                        log::error!("Horizon: section {key:?} mesh output used {bytes} bytes; Android producer cap is 16 MiB, automatic retry disabled");
+                    }
+                }
+                #[cfg(target_os = "android")]
                 Some(Done::Meshed(x, sy, z, mesh, seq)) => {
                     let key = (x, sy, z);
                     if self.meshing.get(&key) == Some(&seq) {
@@ -458,6 +479,19 @@ poll_drain = """        #[cfg(target_os = "android")]
             let deferred = std::mem::take(&mut self.deferred);
             for done in deferred {
                 match done {
+                    Done::Decorated(x, z, region, finals, writes) => {
+                        self.receive_decorated(x, z, *region, finals, writes, world)
+                    }
+                    Done::Generated(chunk) => self.receive_generated(chunk, world),
+                    Done::Saved(protos) => self.receive_saved(protos),
+                    Done::LightView(x, z, proto, view) => self.receive_light_view(x, z, proto, view),
+                    Done::MeshRejected(x, sy, z, bytes, seq) => {
+                        let key = (x, sy, z);
+                        if self.meshing.get(&key) == Some(&seq) {
+                            self.meshing.remove(&key);
+                            log::error!("Horizon: section {key:?} mesh output used {bytes} bytes; Android producer cap is 16 MiB, automatic retry disabled");
+                        }
+                    }
                     Done::Meshed(x, sy, z, mesh, seq) => {
                         let key = (x, sy, z);
                         if self.meshing.get(&key) == Some(&seq) {
@@ -487,6 +521,14 @@ if poll_drain not in text:
     text = text.replace(poll_anchor, poll_drain + poll_anchor, 1)
 
 poll_mesh_arms = """                #[cfg(target_os = "android")]
+                Done::MeshRejected(x, sy, z, bytes, seq) => {
+                    let key = (x, sy, z);
+                    if self.meshing.get(&key) == Some(&seq) {
+                        self.meshing.remove(&key);
+                        log::error!("Horizon: section {key:?} mesh output used {bytes} bytes; Android producer cap is 16 MiB, automatic retry disabled");
+                    }
+                }
+                #[cfg(target_os = "android")]
                 Done::Meshed(x, sy, z, mesh, seq) => {
                     let key = (x, sy, z);
                     if self.meshing.get(&key) == Some(&seq) {
@@ -550,8 +592,12 @@ drop_drain = """        #[cfg(target_os = "android")]
             self.shared.done.begin_mesh_drain();
             let deferred = std::mem::take(&mut self.deferred);
             for done in deferred {
-                if let Done::Meshed(x, sy, z, mesh, _) = done {
-                    self.free(vec![((x, sy, z), mesh)]);
+                match done {
+                    Done::Saved(_) => self.saving -= 1,
+                    Done::Meshed(x, sy, z, mesh, _) => {
+                        self.free(vec![((x, sy, z), mesh)]);
+                    }
+                    _ => {}
                 }
             }
         }
