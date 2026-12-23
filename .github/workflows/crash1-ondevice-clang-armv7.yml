@@ -571,7 +571,7 @@ jobs:
             volatile unsigned long long divisor = 7;
             volatile unsigned long long quotient = numerator / divisor;
             if (quotient == 0) return 2;
-            std::printf("%zu\n", values.size());
+            std::printf("CRASH1_SMOKE_RESULT=%zu\n", values.size());
             return 0;
           }
           EOF
@@ -594,7 +594,8 @@ jobs:
           set -e
           printf 'SMOKE_RUN_EXIT=%s\nSMOKE_RUN_OUTPUT=%s\n' "$SMOKE_STATUS" "$SMOKE_OUTPUT"
           test "$SMOKE_STATUS" -eq 0
-          test "$SMOKE_OUTPUT" = 3
+          SMOKE_RESULT="$(printf '%s\n' "$SMOKE_OUTPUT" | grep -E '^CRASH1_SMOKE_RESULT=3$' || true)"
+          test "$SMOKE_RESULT" = 'CRASH1_SMOKE_RESULT=3'
           adb -s emulator-5554 pull "$REMOTE/smoke" "$RUNNER_TEMP/crash1-api22-smoke"
           READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf"
           "$READELF" -h "$RUNNER_TEMP/crash1-api22-smoke" | grep -q 'Class:.*ELF32'

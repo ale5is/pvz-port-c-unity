@@ -1,10 +1,10 @@
 # Crash 1: on-device recompilation design and feasibility
 
-Updated 2026-12-22. This document tracks the install-first, select-disc,
+Updated 2026-12-23. This document tracks the install-first, select-disc,
 compile-on-phone product. The earlier private precompiled APK is not this
 product and must not be presented as such.
 
-## Latest validation snapshot (2026-12-22; ARMv7 compiler runtime archive correction pending)
+## Latest validation snapshot (2026-12-23; emulator C++ smoke passed, verifier correction pending)
 
 - Bootstrap run [#51164933266](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51164933266), source commit `db8697d`, passed the ARMv7 analyzer/recompiler build and cached Clang/LLD artifact verification. The emulator booted Android 5.1 ARMv7, but smoke failed because `/system/bin/sh` has no `unzip` command; the compiler was not invoked and APK packaging was skipped.
 - The ZIP-to-PAX-TAR attempt in [#51168941546](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51168941546) transferred the archive but did not leave `toolchain/bin/clang` at the expected location. The USTAR attempt in [#51172199469](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51172199469) booted Android 5.1 and transferred the archive but also failed to leave the expected compiler path. [AOSP's Lollipop utility inventory omits `tar`, while the Marshmallow Toybox inventory includes it](https://chromium.googlesource.com/aosp/platform/system/core/+/upstream/shell_and_utilities/); the API22 emulator confirmed `command -v tar` fails. The workflow now uses a DEX helper and `java.util.zip.ZipInputStream` on the device, matching the app's own compiler extraction path.
@@ -12,7 +12,8 @@ product and must not be presented as such.
 - Runs [#51179718802](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51179718802) and [#51179911153](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51179911153) proved ZIP extraction on Android 5.1: both extracted all 3,062 entries and found executable `bin/clang` (71,523,252 bytes); the latter uses the exact `ZipInputStream` API used by the app. The direct Clang run [#51183440583](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51183440583) then failed with `Illegal instruction`. ELF attributes and disassembly identify NEON instructions in Clang's startup code. NDK r28 enables NEON by default for ARMv7; the QEMU1 AVD's default CPU does not expose it. Run [#51187314265](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51187314265) tried explicit `-cpu cortex-a8`, but the guest remained ADB-offline. Run [#51189297899](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51189297899) renamed the API22 kernel to `kernel-qemu-armv7` but the emulator still selected QEMU2 and rejected the pre-3.10 kernel. Run [#51190593081](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51190593081) confirmed Emulator 30's archive omits its QEMU1 ARM binary. The next run added `emulator64-arm` from SDK Tools 25.2.5 and selected `-engine classic`; it reached QEMU1 but aborted because the Qt5 runtime was missing. The current workflow also extracts the old `tools/lib64` runtime and prepends its Qt5 library directory; the rerun is pending.
 - Run [#51193500566](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51193500566) passed the Android 5.1 ARMv7/NEON boot, extracted all 3,062 compiler archive entries and successfully invoked Clang to report its resource directory. The subsequent C++ compile failed with `clang++: error: unable to make temporary file: No such file or directory`, because the API22 shell environment did not supply a writable default temporary directory. The current revision explicitly creates `$REMOTE/tmp` and exports `TMPDIR` in the CI smoke. The same fix is applied to `BootstrapActivity.runCompilerSmokeTest()` so the app's first-launch smoke compile and runtime inherit an app-private temporary directory; the game-module compile already had its own `gameRoot/tmp` and `TMPDIR`.
 - Run [#51197111152](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51197111152) passed Android 5.1 ARMv7/NEON boot, ZIP extraction (3,062 entries), Clang startup and resource-directory selection after the `TMPDIR` correction. C++ compilation reached LLD but failed because the archive omitted Clang 20's target-triple `libclang_rt.builtins.a` path and `libunwind.a`. The current workflow adds the NDK ARMv7 builtins archive under `lib/clang/20/lib/armv7a-unknown-linux-android22/`, copies NDK `libunwind.a` into `lib/clang/20/lib/linux/arm/`, verifies both, and repairs the existing cached ZIP in place so LLVM/Clang does not need to be rebuilt.
-- Run [#51204551929](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51204551929) exposed a nested-shell-quoting error in the diagnostic command before C++ compilation; run [#51204658598](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51204658598) repeated the same older revision. The smoke compile/run commands are now assigned to separate variables, and their shell syntax passed local `bash -n` validation. Run [#51207271474](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51207271474) passed build-tools and cached compiler verification but timed out downloading the API22 ARMv7 Google APIs image in `sdkmanager`, before emulator boot. The current workflow retries SDK package installation up to four times and checks both system and ramdisk images. A successful C++ compile/run and updated APK artifact are still pending.
+- Run [#51204551929](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51204551929) exposed a nested-shell-quoting error in the diagnostic command before C++ compilation; run [#51204658598](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51204658598) repeated the same older revision. Run [#51207271474](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51207271474) passed build-tools and cached compiler verification but timed out downloading the API22 ARMv7 Google APIs image in `sdkmanager`, before emulator boot. The current workflow retries SDK package installation up to four times and checks both system and ramdisk images.
+- Run [#51208679492](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51208679492) successfully booted Android 5.1/API22 ARMv7, extracted all 3,065 compiler ZIP entries using the API22 Java helper, queried Clang's resource directory, compiled and linked the C++ smoke program (`CLANG_COMPILE_EXIT=0`), and ran it (`SMOKE_RUN_EXIT=0`, output `3`). The job failed only because the assertion compared all captured output to `3`; Android 5.1 linker warnings were included. The smoke source now emits `CRASH1_SMOKE_RESULT=3` and the verifier checks that exact line while tolerating linker warnings. Local `bash -n` and warning-tolerant output-filter checks pass. A new run must confirm the assertion and complete APK packaging.
 - Run [#51191466243](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51191466243) proved that QEMU1 launches with the API22 kernel and loads the legacy Qt5 runtime; it exposed the unsupported `swiftshader_indirect` setting, which was replaced with QEMU1's supported `swiftshader` mode.
 - An earlier Windows PC build was completed from pinned PS1Recomp source `49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1` with the three Android/ARMv7/module patches. That APK is 108,765,261 bytes, SHA-256 `d503ec8046d8f4149ba09925f391dc6a982654cb6207bb9899468f6caee16851`, at `artifacts/crash1-bootstrap/Crash1-Android5-API22-ARMv7-bootstrap-debug.apk`; it predates the latest `TMPDIR` app fix and must not be treated as the updated candidate. Its earlier `aapt`, checksum and v1/v2 signature checks passed. The current updated APK is pending CI packaging.
 - Earlier compiler run [#51144437063](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51144437063) passed Clang/LLD configuration and the reduced Ninja graph check, and is building the 2,684-task compiler graph. Its build-tools job passed. This run can seed the compiler cache, but its app source predates the newest generated-output hash checks.
@@ -20,9 +21,9 @@ product and must not be presented as such.
 - The emulator failure in [#51096297912](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51096297912) was QEMU2 rejecting the ARM guest (`CPU Architecture 'arm' is not supported by the QEMU2 emulator`). The attempted Linux legacy-emulator download was also invalid; the workflow now builds on Ubuntu and moves the API22 ARMv7 emulator smoke test to a separate `macos-15-intel` job using Google's legacy Darwin Emulator 30.0.26 package. This new smoke path has not passed yet.
 - The compiler ZIP is cached and uploaded before the emulator smoke test. A failure to boot the emulator should therefore no longer discard the finished compiler package or require another full LLVM build.
 - App-side cache integrity was hardened: generated C++ and config hashes are stored in the generation marker; compiler staging checks the packaged archive SHA-256; compiler smoke markers include runtime-library fingerprints; and module markers include runtime libraries, source/config/wrapper inputs, and the output DSO SHA-256.
-- A locally built and structurally verified install-first debug APK now exists. The GitHub Actions bootstrap artifact is still pending because the Android 5.1 compiler smoke gate has not passed. The earlier runtime-only APK from [#51025755981](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51025755981) lacks the self-hosted Clang/LLD package and is not the requested product.
+- A locally built and structurally verified install-first debug APK exists, but predates the latest `TMPDIR` app fix. The GitHub Actions bootstrap artifact remains pending until the corrected smoke assertion passes and packaging completes. The earlier runtime-only APK from [#51025755981](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51025755981) lacks the self-hosted Clang/LLD package and is not the requested product.
 
-**Not verified:** packaged Clang/LLD execution on Android 5.1, GitHub Actions APK artifact assembly, first-launch SAF import, analyzer/recompiler/compiler execution from app-private storage on the actual Philips device, generated DSO loading, Crash 1 boot/gameplay, audio, controls, save/load, frame pacing, memory, thermals or Mali-450 rendering. CI evidence is not physical-device evidence.
+**Not verified:** the corrected smoke assertion and updated GitHub Actions APK artifact assembly; first-launch SAF import; analyzer/recompiler/compiler execution from app-private storage on the actual Philips device; generated DSO loading; Crash 1 boot/gameplay; audio, controls, save/load, frame pacing, memory, thermals or Mali-450 rendering. CI emulator evidence is not physical-device evidence.
 
 ## LLVM/LLD cross-build correction (2026-12-22)
 
@@ -104,8 +105,9 @@ until the packaged Clang/LLD compile/link/run smoke test succeeds.
 
 Generating C++ and compiling C++ are separate stages. The ARMv7 analyzer and
 recompiler are built as command-line tools. CI has compiled the runtime/module
-ABI and the header-only fmt link fixture; the self-hosted compiler still needs
-to finish its API22 ARMv7 execution test and the complete bootstrap APK build.
+ABI and header-only fmt fixture. The packaged self-hosted compiler has now
+compiled, linked and executed a C++ smoke program inside an Android 5.1/API22
+ARMv7 emulator; the output assertion and complete bootstrap APK build remain.
 
 The APK must carry an ARMv7 Android C++ compiler, linker, target headers,
 libc++ and runtime libraries. The build workflow cross-compiles this toolchain
@@ -117,9 +119,8 @@ on-device build.
 
 Do not claim the game is playable until all of these gates pass:
 
-1. Finish the API22 ARMv7 self-hosted Clang/LLD build and pass the Android 5.1
-   emulator compile/link/run smoke test.
-2. Finish the install-first APK workflow and verify the manifest, minSdk 22,
+1. Pass the corrected API22 ARMv7 smoke assertion and finish the install-first
+   APK workflow; verify the manifest, minSdk 22,
    ARMv7 ABI, GLES2 dependencies, bundled tools/compiler/runtime, and absence
    of private game data.
 3. Install on the actual Android 5.1 device; measure compiler peak memory,
@@ -243,8 +244,8 @@ repository; no upstream source was copied into this public repository).
    `libc++_shared.so` with the versioned ABI. Cache markers now bind the
    generated source/config, runtime libraries, wrapper and output module
    hashes; a mismatched or corrupted module must be rebuilt.
-6. Remaining gates are: successful legacy-emulator API22 ARMv7 compiler
-   smoke, completed bootstrap APK artifact verification, then installation
+6. Remaining gates are: corrected legacy-emulator API22 ARMv7 smoke assertion,
+   completed bootstrap APK artifact verification, then installation
    and full BIN/CUE analysis/compile/module-load/gameplay testing on the
    actual Philips QM152E. Measure peak RAM, storage, compile time, thermals,
    audio, controls and GLES2 rendering before claiming playability.
