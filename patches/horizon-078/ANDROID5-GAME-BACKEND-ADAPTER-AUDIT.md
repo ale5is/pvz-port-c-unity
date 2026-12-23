@@ -1,6 +1,6 @@
 # Android 5 Game backend adapter audit
 
-Status (2026-12-22): **the Loading-to-Game Runtime transfer is active and passed clean-upstream source/ownership checks plus ARMv7/API-22 native-library compilation in GitHub Actions #1982**. The independent live-renderer readiness report is still blocked by this audit's missing `Explicitly not done` section; that is a documentation/contract failure, not a failed ARMv7 compile. This audit retains historical design notes below; they must not be read as the current owner state. Full device gameplay, Mali-450 visual parity, APK packaging and performance acceptance are still unverified.
+Status (2026-12-23): **the active clean-source Loading-to-Game Runtime transfer, live-renderer readiness gate, host/API-22 integration and ARMv7/API-22 native-library build all passed GitHub Actions #1991**. The artifact is a native library plus C++ runtime and metadata, not an APK. Full device gameplay, Mali-450 visual parity, APK packaging and performance acceptance are still unverified.
 
 ## Historical implementation checkpoints (superseded where they conflict with the current state below)
 
@@ -13,7 +13,7 @@ Status (2026-12-22): **the Loading-to-Game Runtime transfer is active and passed
 - Shader-pack and native-shader operations dispatch through `GameRendererBackend`; GLES2 rejects them before WGPU pack work. The WGPU split-window compositor remains desktop-only. The Android single-window `Split` adapter preserves the shared HUD and delegates events to `Game`. Game retains a concrete WGPU sidecar for desktop-only services and a separate event-thread native backend slot for Android; the premature boxed-owner experiment that produced 389 ARMv7 compile errors remains reverted. The desktop WGPU factories/fallback are cfg-gated away from Android.
 - At this historical checkpoint, the active 67-patcher clean-source chain excluded the Loading-to-Game transfer. This was superseded by the active handoff patcher and passing clean-source workflow #1979; source/host checks still do not prove runtime compatibility on the Philips/Mali-450 hardware.
 
-Historical audit notes below describe earlier checkpoints and are superseded where they conflict with the current 2026-12-22 state. The active clean-source workflow now runs `renderer-loading-game-handoff.py`; #1979 passed its ownership/order checks and the static live-renderer integration gate.
+Historical audit notes below describe earlier checkpoints and are superseded where they conflict with the current 2026-12-23 state. The active clean-source workflow runs `renderer-loading-game-handoff.py`; #1991 passed its ownership/order checks and live-renderer integration gate, plus the fresh ARMv7/API-22 native-library build.
 
 ## Existing abstraction is not yet an adapter for Runtime
 
@@ -847,3 +847,8 @@ Commit `516695c01231a63d57b2d882a9c79c28a371ef66` completed run [#1983](https://
 ## GitHub Actions #1990 — platform dependency split validation (2026-12-23)
 
 Commit 4102293d14a31279e369b014c75a8e2eb4379e36 passed the host audit/contract job and the full configured Android API-22 source integration sequence. The workflow was static-only; its ARMv7 build steps were skipped, and it produced no artifact. The next commit explicitly requests a fresh ARMv7/API-22 native-library build. This remains a native library validation, not APK packaging or device testing.
+
+
+## GitHub Actions #1991 — active Game consumers and ARMv7/API-22 artifact (2026-12-23)
+
+Commit `64e35c76e853ef6f507fd4486d70627b90369507` passed host audit/contract (28/28) and Android API-22 integration plus ARMv7 native-library job (79/79). The live GLES2 readiness gate and latest Game consumer checks passed, including entity/block-entity dispatch, animated block-entity ticks, allocation-free campfire particle visitation, surface lifecycle and UI sizing. Artifact [17614607536](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51216664943/artifacts/17614607536) contains the ARMv7/API-22 native library, C++ runtime, checksums and build metadata; ZIP SHA-256: `a40e0c16f2704315e0641a54a0b73c9e1d8c409e7b2b0c03d767cde98d4d5590`. `BUILD-INFO.txt` records `apk_built=false` and `device_tested=false`. This does not establish APK packaging or device gameplay.

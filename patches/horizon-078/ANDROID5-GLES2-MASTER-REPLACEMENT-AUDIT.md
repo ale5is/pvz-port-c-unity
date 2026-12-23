@@ -1,6 +1,6 @@
 # Android 5.1 GLES2 — master replacement audit
 
-Status (2026-12-23): **the active clean-source patcher chain installs the single-owner Loading-to-Game EGL Runtime transfer, passes the live GLES2 integration readiness gate, and successfully cross-compiles the ARMv7/API-22 native library in CI #1984**. This is not a claim of complete Horizon feature parity or physical-device acceptance; unsupported optional render modes remain fail-closed, and APK/device validation has not been performed.
+Status (2026-12-23): **the active clean-source patcher chain installs the single-owner Loading-to-Game EGL Runtime transfer, passes the live GLES2 integration readiness gate, and successfully cross-compiles the ARMv7/API-22 native library in CI #1991**. Run #1991 also passed the latest active Game consumer source checks, including block-entity visibility, animated block-entity tick dispatch and allocation-free campfire particle extraction. This is not a claim of complete Horizon feature parity or physical-device acceptance; unsupported optional render modes remain fail-closed, and APK/device validation has not been performed.
 This document is the authoritative replacement map for the Android 5.1 / API 22 / ARMv7 / GLES 2.0 port. It records both implemented partial GLES2 passes and remaining replacement work; an individual pass does not establish a complete Game backend.
 
 ## Fixed scope and upstream
@@ -16,7 +16,7 @@ This document is the authoritative replacement map for the Android 5.1 / API 22 
 
 The audit cross-checked the pinned upstream Game owner and render call sites (`game.rs`, `game/render_tick.rs`, Android `launcher.rs`), the WGPU renderer and its full `Frame` contract (`horizon-client-render/src/gfx.rs`), streaming (`streaming.rs`), sprite animation (`sprites.rs`), HUD/atlas (`hud.rs`), and the existing Android patchers, native EGL/GLES2 owner, contracts and static checkers in this repository.
 
-The native C++ renderer and Rust Runtime are now connected to Game through the active clean-source Loading-to-Game handoff. GitHub Actions #1979 passed the static integration gate and ARMv7/API-22 native-library compile. These are source/host/compile proofs only; they do not establish full Frame feature parity, Mali-450 rendering, or gameplay correctness on hardware.
+The native C++ renderer and Rust Runtime are connected to Game through the active clean-source Loading-to-Game handoff. GitHub Actions #1991 passed the live integration readiness gate, host audit/contract (28/28), Android API-22 integration (79/79), and a fresh ARMv7/API-22 native-library compile with artifact checksum/upload. These are source/host/compile proofs only; they do not establish full Frame feature parity, Mali-450 rendering, or gameplay correctness on hardware.
 
 ## Global replacement rule
 
@@ -97,7 +97,7 @@ These components still require full call-site integration and feature parity. Ex
 
 ## Remaining work at the 2026-12-23 checkpoint
 
-The current clean-source chain installs the event-thread GLES2 Game backend and transfers the same EGL Runtime from Loading to Game after `start_game`; the live-renderer readiness checker passed in #1983 and again in ARMv7-tagged #1984. Game retains its concrete WGPU sidecar for desktop-only services; Android has no WGPU fallback. Run #1984 also passed the desktop WGPU consumer-boundary compile, section-upload tests, cloud VBO context-generation tests, Frame fields 44/45/46 terrain bridge checks, and ARMv7/API-22 native-library cross-compilation. These checks validate generated source, host contracts and target compilation, not physical gameplay.
+The current clean-source chain installs the event-thread GLES2 Game backend and transfers the same EGL Runtime from Loading to Game after `start_game`; the live-renderer readiness checker passed in #1991. Game retains its concrete WGPU sidecar for desktop-only services; Android has no WGPU fallback. Run #1991 also passed the current Game consumer checks, including active backend routing for entity/block-entity extraction, animated block-entity ticks, campfire particle visitation, surface lifecycle and UI sizing, plus the fresh ARMv7/API-22 native-library cross-compilation. These checks validate generated source, host contracts and target compilation, not physical gameplay.
 
 Frame coverage remains partial. Native consumers include the terrain/entity/weather/cloud/water-mask/outline/hand/HUD subset, field-44 dynamic lights, field-45 colored lights, field-46 emissive terrain layers, field-48 vanilla lightning, field-53 stars, field-56 screen quads, field-58 world border, field-60 game time and field-61 End portal/gateway sprites, plus EnergySwirl overlay 34 and Beacon overlay 6. Generic vanilla particles are wired through `ParticleEngine` into the shared entity vertex/span stream; shader-pack `entity_spans`/`shadow_only`, HDR/OIT, post-processing, optional shader-pack water-plane reflection, remaining entity/hand material parity and other unsupported Frame families remain fail-closed before framebuffer clear. The 71-field ABI schema being validated does not imply that every field or render stage has a native consumer.
 
