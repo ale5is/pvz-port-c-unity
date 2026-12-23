@@ -142,6 +142,9 @@ require("struct FrameArenaWriter" in generated
         and "bytes.chunks(size_of::<AlignedBytes>())" in generated
         and "destination[..source.len()].copy_from_slice(source)" in generated,
         "FrameArenaWriter must reserve the descriptor/final aligned arena once and copy each field into its preflighted span")
+require("fn new_with_storage_gate<F>(" in generated
+        and "before_payload_storage();" in generated,
+        "the direct writer must expose a test-only-observable gate after budget validation and before final arena reservation")
 require("fn push_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8])" in generated
         and "fn write_field_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8])" in generated,
         "the live FrameArenaWriter must accept borrowed field bytes without first constructing OwnedFrameField")
@@ -239,6 +242,17 @@ require("OwnedFrameField::new(\n            41, span_count" in budget_test,
         "budget test must construct a separately valid span payload")
 require("assert!(!reached_payload_storage" in budget_test,
         "budget test must prove rejection precedes storage allocation/copy")
+
+boundary_start = generated.index(
+    "fn frame_arena_writer_accepts_largest_aligned_budget_and_rejects_next_unit_before_storage()"
+)
+boundary_end = generated.index("#[test]", boundary_start)
+boundary_test = generated[boundary_start:boundary_end]
+require("largest_storage" in boundary_test
+        and "largest_aggregate + size_of::<AlignedBytes>()" in boundary_test
+        and "assert!(accepted_storage_started)" in boundary_test
+        and "assert!(!rejected_storage_started)" in boundary_test,
+        "direct-writer budget test must accept the largest aligned aggregate and reject the next unit before storage reservation")
 
 incremental_test_start = generated.index("fn encode_frame_preflights_field_41_before_field_42_or_later_encoding()")
 incremental_test_end = generated.index("#[test]", incremental_test_start)
