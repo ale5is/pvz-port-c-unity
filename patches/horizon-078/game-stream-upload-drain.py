@@ -200,6 +200,14 @@ if start >= 0 and end >= 0:
                     },
                 )
             });
+            #[cfg(target_os = "android")]
+            {
+                let dropped_reservation_bytes = stream_upload::section_mesh_dropped_capacity_bytes(
+                    outcome.dropped_bytes,
+                    outcome.dropped_count,
+                ).expect("queue byte accounting includes one inline header per dropped mesh");
+                self.streaming.release_mesh_bytes(dropped_reservation_bytes);
+            }
             self.streaming.free(outcome.free);
             if let Some(error) = outcome.error {
                 log::warn!("Horizon: terrain upload deferred after backend error: {error}");
@@ -247,6 +255,24 @@ if retry_capture not in game_text:
 
 if game_text.count("stream_upload::drain(") != 1:
     raise SystemExit("Game section upload helper call is missing or duplicated")
+released_mesh_bytes = """            #[cfg(target_os = "android")]
+            {
+                let dropped_reservation_bytes = stream_upload::section_mesh_dropped_capacity_bytes(
+                    outcome.dropped_bytes,
+                    outcome.dropped_count,
+                ).expect("queue byte accounting includes one inline header per dropped mesh");
+                self.streaming.release_mesh_bytes(dropped_reservation_bytes);
+            }
+            self.streaming.free(outcome.free);
+"""
+if released_mesh_bytes not in game_text:
+    if game_text.count("            self.streaming.free(outcome.free);\n") != 1:
+        raise SystemExit("Game must release dropped producer bytes and recycle successful uploads through Streaming")
+    game_text = game_text.replace(
+        "            self.streaming.free(outcome.free);\n",
+        released_mesh_bytes,
+        1,
+    )
 if "let budget = (!fast_path).then(|| {" in game_text:
     game_text = game_text.replace("let budget = (!fast_path).then(|| {", "let mut budget = (!fast_path).then(|| {", 1)
 elif "let mut budget = (!fast_path).then(|| {" not in game_text:

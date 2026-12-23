@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Exercise the Android worker-result mesh budget patcher and its reset paths."""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+UPSTREAM = ROOT / "upstream/horizon-078"
+PATCHER = ROOT / "patches/horizon-078/android5-streaming-mailbox-budget.py"
+FILES = (
+    "crates/horizon-client-render/src/streaming.rs",
+    "crates/horizon-client/src/game.rs",
+    "crates/horizon-client/src/game/remote.rs",
+    "crates/horizon-client/src/game/packs.rs",
+    "crates/horizon-client/src/game/saving.rs",
+)
+
+
+def main() -> None:
+    with tempfile.TemporaryDirectory(prefix="android5-streaming-mailbox-") as temporary:
+        fixture = Path(temporary)
+        for relative in FILES:
+            source = UPSTREAM / relative
+            target = fixture / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+
+        command = [sys.executable, str(PATCHER), str(fixture)]
+        subprocess.run(command, check=True)
+        first = {relative: (fixture / relative).read_bytes() for relative in FILES}
+        subprocess.run(command, check=True)
+        for relative, content in first.items():
+            if (fixture / relative).read_bytes() != content:
+                raise AssertionError(f"mailbox budget patcher is not idempotent: {relative}")
+
+        streaming = (fixture / FILES[0]).read_text(encoding="utf-8")
+        for marker in (
+            "ANDROID_MESH_RESULT_RESERVATION_BYTES: usize = 16 << 20",
+            "ANDROID_MESH_RESULT_BUDGET_BYTES: usize = 32 << 20",
+            "mesh_bytes: Mutex<usize>",
+            "mesh_space: Condvar",
+            "mesh_draining: AtomicBool",
+            "meshes.reserve_exact(Self::COUNT);",
+            "fn reserve_mesh_bytes<'a>(",
+            "fn release_mesh_bytes(&self, bytes: usize)",
+            "pub fn release_mesh_bytes(&self, bytes: usize)",
+            "fn begin_mesh_drain(&self)",
+            "fn end_mesh_drain(&self)",
+            "struct MeshReservation<'a>",
+            "fn commit(mut self, actual_bytes: usize) -> bool",
+            "Done::MeshRejected(x, sy, z, mesh_bytes, seq)",
+            "MeshRejected(i32, i32, i32, usize, u64)",
+            "MeshDeferred(i32, i32, i32, u64)",
+            "ANDROID_MESH_RESULT_RESERVATION_BYTES,",
+            "mailbox_reservations_block_at_the_exact_byte_budget_and_wake_on_release",
+            "mailbox_commit_transfers_only_actual_mesh_capacity_to_streaming_release",
+            "mailbox_rejects_mesh_larger_than_the_reservation_without_leaking_bytes",
+            "mailbox_mesh_drain_wakes_blocked_producers_and_restores_admission_after_save",
+            "self.shared.done.wake_mesh_waiters();",
+            "self.shared.done.begin_mesh_drain();",
+            "fn end_mesh_drain(&self)",
+            "mailbox.end_mesh_drain();",
+            "Err(TryLockError::WouldBlock) => Some(mesh)",
+            "self.shared.done.release_mesh_bytes(released_bytes);",
+            '#[cfg(not(target_os = "android"))]',
+            "self.submit(None, 0, Job::Free(meshes));",
+        ):
+            if marker not in streaming:
+                raise AssertionError(f"generated Streaming source is missing {marker}")
+        worker_start = streaming.index("Job::Mesh(x, sy, z, region, seq, settings) => {")
+        worker_end = streaming.index("shared.done.send(done);", worker_start)
+        worker_source = streaming[worker_start:worker_end]
+        if worker_source.index("reserve_mesh_bytes(") > worker_source.index("mesher.mesh_reusing("):
+            raise AssertionError("worker must reserve before mesher output allocation")
+        if "self.submit(None, 0, Job::Free(meshes));" not in streaming:
+            raise AssertionError("desktop worker-owned mesh recycling path must remain intact")
+
+        game = (fixture / FILES[1]).read_text(encoding="utf-8")
+        remote = (fixture / FILES[2]).read_text(encoding="utf-8")
+        packs = (fixture / FILES[3]).read_text(encoding="utf-8")
+        if game.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 3:
+            raise AssertionError("same-Streaming Game resets and blocking dimension save must release pending result queues")
+        if remote.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 1:
+            raise AssertionError("remote reset must release the old queue only before Streaming replacement")
+        if packs.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 1:
+            raise AssertionError("resource reload must release old pending meshes before clearing the queue")
+        saving = (fixture / FILES[4]).read_text(encoding="utf-8")
+        if "self.streaming.free(std::mem::take(&mut self.pending_uploads));" not in saving or saving.index(
+            "self.streaming.free(std::mem::take(&mut self.pending_uploads));"
+        ) > saving.index("self.streaming.poll_save(&mut self.world)"):
+            raise AssertionError("incremental close-save must release Game pending meshes before polling worker saves")
+
+        reset_call = "self.streaming.free(std::mem::take(&mut self.pending_uploads));"
+        for source, label in ((game, "Game"), (remote, "remote"), (packs, "resource packs"), (saving, "close-save")):
+            offset = 0
+            while True:
+                found = source.find(reset_call, offset)
+                if found < 0:
+                    break
+                line_start = source.rfind("\n", 0, found) + 1
+                previous_start = source.rfind("\n", 0, line_start - 1) + 1
+                if source[previous_start:line_start].strip() != '#[cfg(target_os = "android")]':
+                    raise AssertionError(f"{label}: reset-only reservation release must not change desktop WGPU cleanup")
+                offset = found + len(reset_call)
+
+        def assert_replacement_clear_does_not_release(source: str, assignment: str, label: str) -> None:
+            offset = 0
+            while True:
+                assigned = source.find(assignment, offset)
+                if assigned < 0:
+                    break
+                clear = source.find("self.pending_uploads.clear();", assigned)
+                if clear < 0:
+                    raise AssertionError(f"{label}: replacement Streaming has no matching pending queue clear")
+                if "self.streaming.free(std::mem::take(&mut self.pending_uploads));" in source[assigned:clear]:
+                    raise AssertionError(f"{label}: old meshes must not be released against replacement Streaming")
+                offset = clear + 1
+
+        assert_replacement_clear_does_not_release(game, "self.streaming = streaming;", "switch_level")
+        assert_replacement_clear_does_not_release(remote, "self.streaming = Streaming::new(", "remote Streaming replacement")
+
+    print("PASS: Android producer mesh budget patcher applies idempotently and preserves queue ownership across resets.")
+
+
+if __name__ == "__main__":
+    main()

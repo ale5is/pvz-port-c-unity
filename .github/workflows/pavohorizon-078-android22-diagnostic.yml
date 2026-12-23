@@ -686,6 +686,14 @@ jobs:
           python3 patches/horizon-078/android5-sprite-policy.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_sprite_memory.py "$RUNNER_TEMP/horizon-078"
 
+      - name: Bound Android completed section-mesh results across worker and Game ownership
+        run: |
+          python3 patches/horizon-078/android5-streaming-mailbox-budget.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/test_android5_streaming_mailbox_budget_patcher.py
+          python3 tools/check_android5_streaming_mailbox_budget.py "$RUNNER_TEMP/horizon-078"
+          cd "$RUNNER_TEMP/horizon-078"
+          cargo test -p horizon-client-render --lib streaming::tests::mailbox_
+
       - name: Route Android display scaling through GameRendererBackend
         run: |
           python3 tools/test_android5_display_backend_patcher.py "$RUNNER_TEMP/horizon-078"

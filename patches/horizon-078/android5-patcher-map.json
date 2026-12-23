@@ -99,6 +99,7 @@
     "android-api22-input.py",
     "android-opensl-audio.py",
     "android5-sprite-policy.py",
+    "android5-streaming-mailbox-budget.py",
     "renderer-display-backend.py",
     "renderer-game-android-split.py"
   ],
@@ -271,6 +272,15 @@
         "android-opensl-audio.py"
       ],
       "reason": "Installs the explicit API22 ARMv7 per-load sprite policy: 2 MiB finished block array, 2 MiB combined PNG decode scratch, 8 MiB native-frame budget, 4 MiB resampled-frame-copy budget, disabled cache/LabPBR/native and external shader packs, and fail-closed resource-pack reload before staging. Accepts both pristine and tools/android5_patch.py API22 feature-selection anchors, adding android5-low-memory only to armeabi-v7a while preserving the audio-only legacy selection for x86."
+    },
+    {
+      "file": "android5-streaming-mailbox-budget.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [
+        "game-stream-upload-drain.py",
+        "android5-sprite-policy.py"
+      ],
+      "reason": "Reserves 16 MiB per Android mesh job before output allocation against a 32 MiB producer-result/deferred/Game-pending cap, rejects one oversized result without retry loops, releases exact bytes for Game upload-queue discards and returns successful meshes through nonblocking event-thread MeshPool reuse. Save/close drains wake blocked workers and keep new mesh jobs deferred until the old Streaming instance is dropped/replaced. Desktop keeps its original asynchronous WGPU worker pool path."
     },
     {
       "file": "renderer-display-backend.py",
@@ -508,7 +518,7 @@
         "gles2-hud-adapter.py",
         "renderer-native-game-backend.py"
       ],
-      "reason": "Connects Android Loading to the event-thread EGL Runtime for HUD/lifecycle and prevents WGPU replacement preparation while that Runtime is owned by Loading. The Loading-to-Game transfer remains deferred until the complete native Frame pass graph and Game backend consumer inventory are validated."
+      "reason": "Connects Android Loading to the event-thread EGL Runtime for HUD/lifecycle and prevents WGPU replacement preparation while that Runtime is owned by Loading. The single-owner Loading-to-Game transfer is now installed for the supported baseline; unsupported Frame families remain fail-closed."
     },
     {
       "file": "renderer-lod-api.py",
@@ -963,6 +973,16 @@
       "file": "check_android5_sprite_memory.py",
       "runs_after": "android5-sprite-policy.py",
       "purpose": "Checks PNG header preflight before allocations, checked dimensions/frame arithmetic, under/exact/over/overflow Rust tests, per-load policy propagation, cache/LabPBR disablement and pre-stage reload rejection."
+    },
+    {
+      "file": "test_android5_streaming_mailbox_budget_patcher.py",
+      "runs_after": "android5-streaming-mailbox-budget.py",
+      "purpose": "Copies the pinned Streaming and Game sources, applies the producer-result reservation patcher twice, verifies exact 16/32 MiB ownership and nonblocking release, and proves reset paths never release old meshes through a replacement Streaming."
+    },
+    {
+      "file": "check_android5_streaming_mailbox_budget.py",
+      "runs_after": "android5-streaming-mailbox-budget.py",
+      "purpose": "Checks reservation before meshing, bounded bytes retained through deferred/Game queues, terminal oversize handling, shutdown wakeups, nonblocking Android pool return and unchanged desktop asynchronous recycling."
     },
     {
       "file": "test_android5_display_backend_patcher.py",

@@ -144,8 +144,17 @@ with tempfile.TemporaryDirectory(prefix="android5-game-stream-upload-") as temp:
         "const MAX_PENDING_SECTION_UPLOAD_BYTES: u64 = 32 * 1024 * 1024;",
         "used.checked_add(bytes)",
         "total.checked_add(next_largest)",
-        "pending.retain(|(key, _)| loaded(*key));",
+        "while index < pending.len()",
+        "let stale = pending.swap_remove(index);",
+        "let mut removed_stale = false;",
+        "if had_fresh || removed_stale || pending.len() <= 64",
         "drop(item);",
+        "pub(super) dropped_bytes: u64",
+        "pub(super) dropped_count: usize",
+        "dropped_bytes.checked_add(bytes)",
+        "section_mesh_dropped_capacity_bytes",
+        "queue_bytes.checked_sub(inline_headers)",
+        "dropped_mesh_capacity_subtracts_exact_inline_section_headers",
         "free_bytes.checked_add(replaced_bytes)",
         "free_bytes.checked_add(pending_bytes)",
         "section_queue_caps_retained_keys_at_512_and_preserves_existing_work",
@@ -173,6 +182,12 @@ with tempfile.TemporaryDirectory(prefix="android5-game-stream-upload-") as temp:
         raise SystemExit("Game WGPU adapter did not use the fallible backend upload method")
     if "stream_upload::section_mesh_capacity_bytes(mesh)" not in game or "outcome.queue_full" not in game:
         raise SystemExit("Game must account mesh vector capacities and report fail-closed section queue saturation")
+    if "self.streaming.release_mesh_bytes(" not in game or "self.streaming.free(outcome.free);" not in game:
+        raise SystemExit("Game must release discarded producer bytes and recycle successfully uploaded meshes")
+    if "stream_upload::section_mesh_dropped_capacity_bytes(" not in game:
+        raise SystemExit("Game must subtract inline SectionMesh metadata before releasing vector-capacity reservations")
+    if '#[cfg(target_os = "android")]' not in game[game.index("stream_upload::section_mesh_dropped_capacity_bytes(") - 200:game.index("stream_upload::section_mesh_dropped_capacity_bytes(")]:
+        raise SystemExit("Dropped producer-byte accounting must not change the desktop WGPU path")
     if "let mut budget = (!fast_path).then(|| {" not in game:
         raise SystemExit("UploadBudget must be mutable before the optional budget is borrowed for drain")
     if game.count("deferred_upload_retries: Vec::new(),") != 1:

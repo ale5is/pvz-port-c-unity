@@ -39,6 +39,8 @@ for marker in (
     "16 MiB source upload cap",
     "automatic retry disabled",
     "renderer.upload_wait()",
+    "self.streaming.release_mesh_bytes(",
+    "stream_upload::section_mesh_dropped_capacity_bytes(",
     "self.streaming.free(outcome.free);",
 ):
     if marker not in game:
@@ -63,7 +65,10 @@ for marker in (
     if marker not in gfx:
         raise SystemExit(f"BLOCKED: WGPU stream adapter is missing {marker}")
 for marker in (
-    "pending.retain(|(key, _)| loaded(*key));",
+    "while index < pending.len()",
+    "let stale = pending.swap_remove(index);",
+    "let mut removed_stale = false;",
+    "if had_fresh || removed_stale || pending.len() <= 64",
     "pending.sort_unstable_by_key(|(key, _)| std::cmp::Reverse(distance(key)))",
     "budget.allows(bytes, started.elapsed())",
     "budget.record(bytes)",
@@ -85,9 +90,14 @@ for marker in (
     "queue_full: bool",
     "pub(super) fn capacity_bytes<T>(values: &Vec<T>) -> u64",
     "pub(super) fn section_mesh_capacity_bytes(mesh: &horizon_client::mesher::SectionMesh) -> u64",
+    "section_mesh_dropped_capacity_bytes",
+    "queue_bytes.checked_sub(inline_headers)",
     "Duration::from_millis(2)",
     "pending.push((key, mesh));",
     "pub(super) free: Vec<(SectionKey, Mesh)>",
+    "pub(super) dropped_bytes: u64",
+    "pub(super) dropped_count: usize",
+    "dropped_bytes.checked_add(bytes)",
     "automatic_desktop_queue_keeps_its_two_millisecond_slice",
     "failed_upload_retains_source_mesh_and_unvisited_queue",
     "over_budget_same_key_replacement_preserves_old_pending_mesh_for_retry",

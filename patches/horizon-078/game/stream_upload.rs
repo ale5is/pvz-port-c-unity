@@ -75,9 +75,29 @@ pub(super) fn section_mesh_capacity_bytes(mesh: &horizon_client::mesher::Section
     .unwrap_or(u64::MAX)
 }
 
+/// Convert the queue's conservative byte total into the vector-capacity bytes
+/// tracked by Streaming::Mailbox (which excludes each inline SectionMesh header).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(super) fn section_mesh_dropped_capacity_bytes(
+    queue_bytes: u64,
+    dropped_count: usize,
+) -> Option<usize> {
+    let inline_headers = (dropped_count as u64)
+        .checked_mul(std::mem::size_of::<horizon_client::mesher::SectionMesh>() as u64)?;
+    usize::try_from(queue_bytes.checked_sub(inline_headers)?).ok()
+}
+
 pub(super) struct DrainOutcome<Mesh, Error> {
-    /// Meshes successfully uploaded or deliberately discarded as stale/unloaded.
+    /// Meshes successfully uploaded and safe to recycle after the frame upload.
     pub(super) free: Vec<(SectionKey, Mesh)>,
+    /// Conservative queue bytes of rejected, replaced or unloaded meshes
+    /// dropped here, including one inline SectionMesh header per value.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub(super) dropped_bytes: u64,
+    /// Number of dropped SectionMesh values; queue bytes include each inline
+    /// struct header while Streaming's reservation counts only vector capacity.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub(super) dropped_count: usize,
     /// An upload failure leaves that mesh and all unvisited meshes pending.
     pub(super) error: Option<Error>,
     /// One or more incoming meshes were rejected by queue admission.
@@ -128,6 +148,8 @@ pub(super) fn drain<Mesh, Error>(
     mut upload: impl FnMut(SectionKey, &Mesh) -> Result<(), Error>,
 ) -> DrainOutcome<Mesh, Error> {
     let mut free = Vec::new();
+    let mut dropped_bytes = 0u64;
+    let mut dropped_count = 0usize;
 
     // Preserve the original small desktop fast path: no queueing, sorting or timer.
     if fast_path {
@@ -136,33 +158,50 @@ pub(super) fn drain<Mesh, Error>(
             if let Err(error) = upload(key, &mesh) {
                 pending.push((key, mesh));
                 pending.extend(remaining);
-                return DrainOutcome { free, error: Some(error), queue_full: false, retry: Vec::new(), oversized: Vec::new() };
+                return DrainOutcome { free, dropped_bytes, dropped_count, error: Some(error), queue_full: false, retry: Vec::new(), oversized: Vec::new() };
             }
             free.push((key, mesh));
         }
-        return DrainOutcome { free, error: None, queue_full: false, retry: Vec::new(), oversized: Vec::new() };
+        return DrainOutcome { free, dropped_bytes, dropped_count, error: None, queue_full: false, retry: Vec::new(), oversized: Vec::new() };
     }
 
     // Work for columns that have left the world is deliberately discarded.
     // Keep an existing same-key pending mesh until its replacement has passed
     // the byte/count preflight; a rejected new mesh must not erase retry work.
     let had_fresh = !uploads.is_empty();
-    // Unloaded work is obsolete; drop it instead of retaining it in the pool
-    // while a saturated queue is trying to make room for live sections.
-    pending.retain(|(key, _)| loaded(*key));
-    let mut queue_full = false;
-    // `free` contains only successfully uploaded source meshes. Rejected,
-    // replaced and unloaded meshes are dropped immediately; counting them as
-    // retained pool buffers here can prevent a full queue from ever draining.
+    // Unloaded work is obsolete. Drop it here, but report its exact capacity
+    // so Game releases the producer reservation through the originating mailbox.
     let mut free_bytes = 0u64;
+    let mut removed_stale = false;
+    let mut index = 0;
+    while index < pending.len() {
+        if !loaded(pending[index].0) {
+            let stale = pending.swap_remove(index);
+            removed_stale = true;
+            dropped_bytes = dropped_bytes
+                .checked_add(size_bytes(&stale.1))
+                .unwrap_or(u64::MAX);
+            dropped_count = dropped_count.saturating_add(1);
+            drop(stale);
+        } else {
+            index += 1;
+        }
+    }
+    let mut queue_full = false;
+    // `free_bytes` accounts only for successful uploads still held in `free`;
+    // discarded source buffers are dropped immediately and reported separately.
     let mut pending_bytes = match pending.iter().try_fold(0u64, |total, (_, mesh)| {
         total.checked_add(size_bytes(mesh))
     }) {
         Some(bytes) => bytes,
         None => {
             let (retry, oversized) = rejected_keys(&uploads, &mut loaded, &mut size_bytes);
+            dropped_bytes = uploads.iter().try_fold(dropped_bytes, |total, (_, mesh)| {
+                total.checked_add(size_bytes(mesh))
+            }).unwrap_or(u64::MAX);
+            dropped_count = dropped_count.saturating_add(uploads.len());
             drop(uploads);
-            return DrainOutcome { free, error: None, queue_full: true, retry, oversized };
+            return DrainOutcome { free, dropped_bytes, dropped_count, error: None, queue_full: true, retry, oversized };
         }
     };
     let mut retry = Vec::new();
@@ -170,8 +209,8 @@ pub(super) fn drain<Mesh, Error>(
     let mut retry_seen = HashSet::new();
     let mut oversized_seen = HashSet::new();
     for item @ (key, _) in uploads {
+        let bytes = size_bytes(&item.1);
         if loaded(key) {
-            let bytes = size_bytes(&item.1);
             let replaced = pending.iter().position(|(queued_key, _)| *queued_key == key);
             let replaced_bytes = replaced.map(|index| size_bytes(&pending[index].1)).unwrap_or(0);
             let next_bytes = pending_bytes.checked_sub(replaced_bytes)
@@ -194,6 +233,8 @@ pub(super) fn drain<Mesh, Error>(
                     retry_seen.remove(&key);
                     oversized.push(key);
                 }
+                dropped_bytes = dropped_bytes.checked_add(bytes).unwrap_or(u64::MAX);
+                dropped_count = dropped_count.saturating_add(1);
                 drop(item);
                 queue_full = true;
             } else if
@@ -204,22 +245,31 @@ pub(super) fn drain<Mesh, Error>(
                 }
                 // Keep the key for an idle-only remesh, but release the
                 // rejected source mesh now so it cannot starve old pending work.
+                dropped_bytes = dropped_bytes.checked_add(bytes).unwrap_or(u64::MAX);
+                dropped_count = dropped_count.saturating_add(1);
                 drop(item);
                 queue_full = true;
             } else {
                 if let Some(index) = replaced {
-                    drop(pending.remove(index));
+                    let replaced_mesh = pending.remove(index);
+                    dropped_bytes = dropped_bytes
+                        .checked_add(replaced_bytes)
+                        .unwrap_or(u64::MAX);
+                    dropped_count = dropped_count.saturating_add(1);
+                    drop(replaced_mesh);
                 }
                 pending.push(item);
                 pending_bytes = next_bytes.expect("validated section queue byte total");
             }
         } else {
+            dropped_bytes = dropped_bytes.checked_add(bytes).unwrap_or(u64::MAX);
+            dropped_count = dropped_count.saturating_add(1);
             drop(item);
         }
     }
 
     // Sort far-to-near because the queue is popped from its end.
-    if had_fresh || pending.len() <= 64 {
+    if had_fresh || removed_stale || pending.len() <= 64 {
         let distance = |key: &SectionKey| {
             (key.0 - center.0).pow(2) + (key.2 - center.1).pow(2)
         };
@@ -248,7 +298,7 @@ pub(super) fn drain<Mesh, Error>(
         let (key, mesh) = pending.pop().expect("checked above");
         if let Err(error) = upload(key, &mesh) {
             pending.push((key, mesh));
-            return DrainOutcome { free, error: Some(error), queue_full, retry, oversized };
+            return DrainOutcome { free, dropped_bytes, dropped_count, error: Some(error), queue_full, retry, oversized };
         }
         uploaded = true;
         budget.record(bytes);
@@ -258,7 +308,7 @@ pub(super) fn drain<Mesh, Error>(
             .expect("section queue free-byte accounting is bounded by the in-flight peak preflight");
         free.push((key, mesh));
     }
-    DrainOutcome { free, error: None, queue_full, retry, oversized }
+    DrainOutcome { free, dropped_bytes, dropped_count, error: None, queue_full, retry, oversized }
 }
 
 #[cfg(test)]
@@ -270,6 +320,14 @@ mod tests {
         horizon_client::gfx::upload_budget::UploadBudget::new(0, 0, false)
     }
     fn loaded(_: SectionKey) -> bool { true }
+
+    #[test]
+    fn dropped_mesh_capacity_subtracts_exact_inline_section_headers() {
+        let header = std::mem::size_of::<horizon_client::mesher::SectionMesh>() as u64;
+        assert_eq!(section_mesh_dropped_capacity_bytes(header + 123, 1), Some(123));
+        assert_eq!(section_mesh_dropped_capacity_bytes(header - 1, 1), None);
+        assert_eq!(section_mesh_dropped_capacity_bytes(0, 0), Some(0));
+    }
 
     #[test]
     fn budgeted_queue_uploads_nearest_first() {
@@ -293,6 +351,8 @@ mod tests {
         assert!(result.free.contains(&(key, 2)));
         assert!(result.free.contains(&((8, 0, 0), 8)));
         assert!(!result.free.contains(&(key, 1)));
+        assert_eq!(result.dropped_bytes, 1);
+        assert_eq!(result.dropped_count, 1);
         assert!(!pending.iter().any(|(pending_key, _)| *pending_key == key));
     }
 
@@ -305,6 +365,8 @@ mod tests {
             |_| 1, |key, _| { uploaded.push(key.0); Ok::<_, ()>(()) });
         assert!(!result.free.contains(&((7, 0, 0), 7)));
         assert!(!result.free.contains(&((8, 0, 0), 8)));
+        assert_eq!(result.dropped_bytes, 2);
+        assert_eq!(result.dropped_count, 2);
         assert!(result.free.contains(&((2, 0, 0), 2)));
         assert_eq!(uploaded, [2]);
         assert!(pending.is_empty());
@@ -353,6 +415,8 @@ mod tests {
         assert!(!attempted);
         assert!(pending.is_empty());
         assert!(result.free.is_empty());
+        assert_eq!(result.dropped_bytes, MAX_SECTION_UPLOAD_SOURCE_BYTES + 1);
+        assert_eq!(result.dropped_count, 1);
     }
 
     #[test]
@@ -369,6 +433,8 @@ mod tests {
         assert_eq!(uploaded, [1]);
         assert!(pending.is_empty(), "rejected source memory must not starve the saturated queue");
         assert_eq!(result.free, vec![mesh(1)]);
+        assert_eq!(result.dropped_bytes, 1);
+        assert_eq!(result.dropped_count, 1);
     }
 
     #[test]
@@ -389,6 +455,8 @@ mod tests {
         assert!(result.queue_full);
         assert_eq!(pending.len(), 512);
         assert!(result.free.is_empty());
+        assert_eq!(result.dropped_bytes, 1);
+        assert_eq!(result.dropped_count, 1);
         assert_eq!(result.retry, vec![(600, 0, 0)]);
     }
 
@@ -405,6 +473,8 @@ mod tests {
         assert_eq!(result.error, Some("retry old"));
         assert_eq!(pending, vec![old]);
         assert!(result.free.is_empty());
+        assert_eq!(result.dropped_bytes, 12 * 1024 * 1024);
+        assert_eq!(result.dropped_count, 1);
         assert_eq!(result.retry, vec![(7, 0, 0)]);
         assert!(result.oversized.is_empty());
     }
@@ -435,6 +505,8 @@ mod tests {
         assert!(!result.free.contains(&rejected));
         assert!(!result.free.contains(&unloaded));
         assert_eq!(result.free.len(), 512);
+        assert_eq!(result.dropped_bytes, 2);
+        assert_eq!(result.dropped_count, 2);
     }
 
     #[test]
@@ -451,6 +523,8 @@ mod tests {
         assert_eq!(result.oversized, vec![(33, 0, 0)]);
         assert!(pending.is_empty());
         assert!(result.free.is_empty());
+        assert_eq!(result.dropped_bytes, MAX_SECTION_UPLOAD_SOURCE_BYTES + 1);
+        assert_eq!(result.dropped_count, 1);
     }
 
     #[test]

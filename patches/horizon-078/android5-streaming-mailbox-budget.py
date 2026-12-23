@@ -1,0 +1,662 @@
+#!/usr/bin/env python3
+"""Bound Android completed section-mesh ownership from worker to Game release."""
+import argparse
+from pathlib import Path
+
+parser = argparse.ArgumentParser()
+parser.add_argument("source", type=Path)
+root = parser.parse_args().source.resolve()
+streaming = root / "crates/horizon-client-render/src/streaming.rs"
+if not streaming.is_file():
+    raise SystemExit(f"Missing pinned Streaming source: {streaming}")
+text = streaming.read_text(encoding="utf-8")
+
+mailbox_start = "#[derive(Default)]\nstruct Mailbox {\n"
+mailbox_end = "}\npub struct Streaming {\n"
+start = text.find(mailbox_start)
+end = text.find(mailbox_end, start)
+if start >= 0 and end >= 0:
+    current_mailbox = text[start:end + 2]
+elif "struct MeshReservation<'a>" in text and "reserve_mesh_bytes(" in text:
+    current_mailbox = None
+else:
+    raise SystemExit("Could not locate the unique upstream Mailbox implementation")
+mailbox = r'''struct Mailbox {
+    done: Mutex<VecDeque<Done>>,
+    arrived: Condvar,
+    mesh_bytes: Mutex<usize>,
+    mesh_space: Condvar,
+    mesh_draining: AtomicBool,
+    mesh_budget: usize,
+}
+impl Default for Mailbox {
+    fn default() -> Self {
+        Self::with_mesh_budget(if cfg!(target_os = "android") {
+            ANDROID_MESH_RESULT_BUDGET_BYTES
+        } else {
+            usize::MAX
+        })
+    }
+}
+impl Mailbox {
+    fn with_mesh_budget(mesh_budget: usize) -> Self {
+        Self {
+            done: Mutex::new(VecDeque::new()),
+            arrived: Condvar::new(),
+            mesh_bytes: Mutex::new(0),
+            mesh_space: Condvar::new(),
+            mesh_draining: AtomicBool::new(false),
+            mesh_budget,
+        }
+    }
+    fn reserve_mesh_bytes<'a>(
+        &'a self,
+        stop: &AtomicBool,
+        bytes: usize,
+    ) -> Option<MeshReservation<'a>> {
+        if self.mesh_budget == usize::MAX || bytes == 0 {
+            return Some(MeshReservation { mailbox: self, bytes: 0 });
+        }
+        if bytes > self.mesh_budget {
+            return None;
+        }
+        let mut used = self.mesh_bytes.lock().unwrap();
+        while used
+            .checked_add(bytes)
+            .map_or(true, |next| next > self.mesh_budget)
+            && !stop.load(Ordering::Relaxed)
+            && !self.mesh_draining.load(Ordering::Relaxed)
+        {
+            used = self.mesh_space.wait(used).unwrap();
+        }
+        if stop.load(Ordering::Relaxed) || self.mesh_draining.load(Ordering::Relaxed) {
+            return None;
+        }
+        *used = used.checked_add(bytes)?;
+        Some(MeshReservation { mailbox: self, bytes })
+    }
+    fn release_mesh_bytes(&self, bytes: usize) {
+        if bytes == 0 {
+            return;
+        }
+        let mut used = self.mesh_bytes.lock().unwrap();
+        *used = used
+            .checked_sub(bytes)
+            .expect("Android section mesh reservation underflow");
+        drop(used);
+        self.mesh_space.notify_all();
+    }
+    #[cfg(test)]
+    fn reserved_mesh_bytes(&self) -> usize {
+        *self.mesh_bytes.lock().unwrap()
+    }
+    fn wake_mesh_waiters(&self) {
+        let _used = self.mesh_bytes.lock().unwrap();
+        self.mesh_space.notify_all();
+    }
+    fn begin_mesh_drain(&self) {
+        let _used = self.mesh_bytes.lock().unwrap();
+        self.mesh_draining.store(true, Ordering::Relaxed);
+        self.mesh_space.notify_all();
+    }
+    #[cfg(test)]
+    fn end_mesh_drain(&self) {
+        let _used = self.mesh_bytes.lock().unwrap();
+        self.mesh_draining.store(false, Ordering::Relaxed);
+        self.mesh_space.notify_all();
+    }
+    fn send(&self, done: Done) {
+        self.done.lock().unwrap().push_back(done);
+        self.arrived.notify_one();
+    }
+    fn try_lock(&self) -> Option<MutexGuard<'_, VecDeque<Done>>> {
+        match self.done.try_lock() {
+            Ok(done) => Some(done),
+            Err(TryLockError::WouldBlock) => None,
+            Err(TryLockError::Poisoned(e)) => panic!("{e}"),
+        }
+    }
+    /// Every finished job, or none while a worker is sending.
+    fn take(&self) -> VecDeque<Done> {
+        self.try_lock()
+            .map(|mut done| std::mem::take(&mut *done))
+            .unwrap_or_default()
+    }
+    fn try_recv(&self) -> Option<Done> {
+        self.try_lock()?.pop_front()
+    }
+    fn recv_timeout(&self, timeout: std::time::Duration) -> Option<Done> {
+        let done = self.done.lock().unwrap();
+        let (mut done, _) = self
+            .arrived
+            .wait_timeout_while(done, timeout, |done| done.is_empty())
+            .unwrap();
+        done.pop_front()
+    }
+}
+struct MeshReservation<'a> {
+    mailbox: &'a Mailbox,
+    /// Non-zero while this guard owns an uncommitted reservation. `commit`
+    /// transfers the retained bytes to Streaming::free's ownership ledger.
+    bytes: usize,
+}
+impl MeshReservation<'_> {
+    fn commit(mut self, actual_bytes: usize) -> bool {
+        if self.bytes == 0 {
+            return true;
+        }
+        if actual_bytes > self.bytes {
+            return false;
+        }
+        self.mailbox.release_mesh_bytes(self.bytes - actual_bytes);
+        self.bytes = 0;
+        true
+    }
+}
+impl Drop for MeshReservation<'_> {
+    fn drop(&mut self) {
+        self.mailbox.release_mesh_bytes(self.bytes);
+    }
+}
+'''
+if current_mailbox is not None and current_mailbox != mailbox:
+    if "struct MeshReservation<'a>" in text or "reserve_mesh_bytes(" in text:
+        raise SystemExit("Mailbox already has a different mesh reservation implementation")
+    text = text[:start] + mailbox + text[end + 2:]
+elif text.count("struct Mailbox {") != 1:
+    raise SystemExit("Duplicate Mailbox declaration")
+
+old_pool_comment = """    /// Only workers use this pool; frames never wait for its lock. Retaining
+    /// cleared buffers avoids racing the renderer for the process heap.
+"""
+new_pool_comment = """    /// Workers take reusable buffers; Android's event thread may return a
+    /// released buffer only through `try_lock`, never waiting during a frame.
+    /// Retaining cleared buffers avoids racing the renderer for the process heap.
+"""
+if new_pool_comment not in text:
+    if text.count(old_pool_comment) != 1:
+        raise SystemExit("Could not update the MeshPool ownership comment")
+    text = text.replace(old_pool_comment, new_pool_comment, 1)
+
+pool_default_anchor = """#[derive(Default)]
+struct MeshPool {
+    meshes: Vec<SectionMesh>,
+    bytes: usize,
+}
+"""
+pool_default_replacement = """struct MeshPool {
+    meshes: Vec<SectionMesh>,
+    bytes: usize,
+}
+impl Default for MeshPool {
+    fn default() -> Self {
+        let mut meshes = Vec::new();
+        // `Streaming::free` may opportunistically return buffers on the event
+        // thread. Preallocate the bounded slots at world creation so that a
+        // successful try_lock never grows the pool during a frame.
+        #[cfg(target_os = "android")]
+        meshes.reserve_exact(Self::COUNT);
+        Self { meshes, bytes: 0 }
+    }
+}
+"""
+if pool_default_replacement not in text:
+    if text.count(pool_default_anchor) != 1:
+        raise SystemExit("Could not locate the MeshPool default implementation")
+    text = text.replace(pool_default_anchor, pool_default_replacement, 1)
+
+constants = "const ANDROID_MESH_RESULT_RESERVATION_BYTES: usize = 16 << 20;\nconst ANDROID_MESH_RESULT_BUDGET_BYTES: usize = 32 << 20;\n\n"
+anchor = "/// Finished jobs, from the workers to the game thread, in the order they\n"
+if constants not in text:
+    if text.count(anchor) != 1:
+        raise SystemExit("Could not locate the completed-worker-result documentation")
+    text = text.replace(anchor, constants + anchor, 1)
+
+done_variant = "    /// A section mesh exceeded Android's bounded producer-result budget.\n    MeshRejected(i32, i32, i32, usize, u64),\n"
+done_anchor = "    Meshed(i32, i32, i32, SectionMesh, u64),\n"
+if done_variant not in text:
+    if text.count(done_anchor) != 1:
+        raise SystemExit("Could not locate Done::Meshed")
+    text = text.replace(done_anchor, done_anchor + done_variant, 1)
+
+deferred_variant = "    /// Saving is draining completed meshes; this section must be scheduled again later.\n    MeshDeferred(i32, i32, i32, u64),\n"
+if deferred_variant not in text:
+    rejected_anchor = "    MeshRejected(i32, i32, i32, usize, u64),\n"
+    if text.count(rejected_anchor) != 1:
+        raise SystemExit("Could not locate Done::MeshRejected for save-drain result")
+    text = text.replace(rejected_anchor, rejected_anchor + deferred_variant, 1)
+
+mesh_arm_anchor = """                                Job::Mesh(x, sy, z, region, seq, settings) => {
+                                    let context = shared.context.read().unwrap().clone();
+"""
+mesh_arm_replacement = """                                Job::Mesh(x, sy, z, region, seq, settings) => {
+                                    // Reserve the maximum accepted Android result before the
+                                    // mesher allocates its output. A blocked worker owns no
+                                    // completed mesh and the event thread never waits here.
+                                    let mesh_reservation = shared.done.reserve_mesh_bytes(
+                                        &shared.stop,
+                                        ANDROID_MESH_RESULT_RESERVATION_BYTES,
+                                    );
+                                    if let Some(mesh_reservation) = mesh_reservation {
+                                    let context = shared.context.read().unwrap().clone();
+"""
+if mesh_arm_replacement not in text:
+    if text.count(mesh_arm_anchor) != 1:
+        raise SystemExit("Could not uniquely locate the worker's Job::Mesh arm")
+    text = text.replace(mesh_arm_anchor, mesh_arm_replacement, 1)
+
+mesh_done_anchor = """                                    mesh.sort_solid();
+                                    faces = Some((context.tables.clone(), mesher.visibility));
+                                    Done::Meshed(x, sy, z, mesh, seq)
+"""
+mesh_done_replacement = """                                    mesh.sort_solid();
+                                    faces = Some((context.tables.clone(), mesher.visibility));
+                                    let mesh_bytes = mesh.capacity_bytes();
+                                    if cfg!(target_os = "android")
+                                        && mesh_bytes > ANDROID_MESH_RESULT_RESERVATION_BYTES
+                                    {
+                                        drop(mesh);
+                                        drop(mesh_reservation);
+                                        Done::MeshRejected(x, sy, z, mesh_bytes, seq)
+                                    } else if mesh_reservation.commit(mesh_bytes) {
+                                        Done::Meshed(x, sy, z, mesh, seq)
+                                    } else {
+                                        drop(mesh);
+                                        Done::MeshRejected(x, sy, z, mesh_bytes, seq)
+                                    }
+                                    } else if shared.stop.load(Ordering::Relaxed) {
+                                        return;
+                                    } else {
+                                        Done::MeshDeferred(x, sy, z, seq)
+                                    }
+"""
+if mesh_done_replacement not in text:
+    if text.count(mesh_done_anchor) != 1:
+        raise SystemExit("Could not uniquely locate worker mesh completion")
+    text = text.replace(mesh_done_anchor, mesh_done_replacement, 1)
+
+rejected_match = """                Done::MeshRejected(x, sy, z, bytes, seq) => {
+                    let key = (x, sy, z);
+                    if self.meshing.get(&key) == Some(&seq) {
+                        self.meshing.remove(&key);
+                        log::error!("Horizon: section {key:?} mesh output used {bytes} bytes; Android producer cap is 16 MiB, automatic retry disabled");
+                    }
+                }
+"""
+deferred_match = """                Done::MeshDeferred(x, sy, z, seq) => {
+                    let key = (x, sy, z);
+                    if self.meshing.get(&key) == Some(&seq) {
+                        self.meshing.remove(&key);
+                    }
+                }
+"""
+mesh_match_anchor = """                Done::Meshed(x, sy, z, mesh, seq) => {
+"""
+if rejected_match not in text:
+    if text.count(mesh_match_anchor) != 1:
+        raise SystemExit("Could not locate Streaming::update Done::Meshed handling")
+    text = text.replace(mesh_match_anchor, rejected_match + mesh_match_anchor, 1)
+if deferred_match not in text:
+    if text.count(mesh_match_anchor) != 1:
+        raise SystemExit("Could not locate Streaming::update for deferred mesh result")
+    text = text.replace(mesh_match_anchor, deferred_match + mesh_match_anchor, 1)
+
+free_anchor = """    pub fn free(&mut self, meshes: Vec<((i32, i32, i32), SectionMesh)>) {
+        if !meshes.is_empty() {
+            self.submit(None, 0, Job::Free(meshes));
+        }
+    }
+"""
+free_replacement = """    pub fn free(&mut self, meshes: Vec<((i32, i32, i32), SectionMesh)>) {
+        if meshes.is_empty() {
+            return;
+        }
+        #[cfg(target_os = "android")]
+        {
+            // Never enqueue a Free job behind workers blocked on mesh-result
+            // capacity. Reuse only when the pool lock is immediately available;
+            // otherwise drop the buffers and release their exact reservation.
+            let mut released_bytes = 0usize;
+            for (_, mesh) in meshes {
+                let bytes = mesh.capacity_bytes();
+                let pooled = match self.shared.meshes.try_lock() {
+                    Ok(mut pool) => pool.put(mesh),
+                    Err(TryLockError::WouldBlock) => Some(mesh),
+                    Err(TryLockError::Poisoned(error)) => panic!("{error}"),
+                };
+                drop(pooled);
+                released_bytes = released_bytes
+                    .checked_add(bytes)
+                    .expect("Android released mesh byte total is bounded by the producer budget");
+            }
+            self.shared.done.release_mesh_bytes(released_bytes);
+        }
+        #[cfg(not(target_os = "android"))]
+        self.submit(None, 0, Job::Free(meshes));
+    }
+"""
+if free_replacement not in text:
+    if text.count(free_anchor) != 1:
+        raise SystemExit("Could not uniquely locate Streaming::free")
+    text = text.replace(free_anchor, free_replacement, 1)
+
+release_method = """    /// Release producer-result bytes for source meshes deliberately dropped by
+    /// the backend-neutral Game upload queue rather than returned for pooling.
+    pub fn release_mesh_bytes(&self, bytes: usize) {
+        #[cfg(target_os = "android")]
+        self.shared.done.release_mesh_bytes(bytes);
+        #[cfg(not(target_os = "android"))]
+        let _ = bytes;
+    }
+"""
+if release_method not in text:
+    if text.count("    pub fn forget(&mut self, world: &mut World, x: i32, z: i32)") != 1:
+        raise SystemExit("Could not locate Streaming::forget for the dropped-mesh release API")
+    text = text.replace(
+        "    pub fn forget(&mut self, world: &mut World, x: i32, z: i32)",
+        release_method + "    pub fn forget(&mut self, world: &mut World, x: i32, z: i32)",
+        1,
+    )
+
+save_drain = """        #[cfg(target_os = "android")]
+        {
+            self.shared.done.begin_mesh_drain();
+            let deferred = std::mem::take(&mut self.deferred);
+            for done in deferred {
+                match done {
+                    Done::Meshed(x, sy, z, mesh, seq) => {
+                        let key = (x, sy, z);
+                        if self.meshing.get(&key) == Some(&seq) {
+                            self.meshing.remove(&key);
+                        }
+                        self.free(vec![(key, mesh)]);
+                    }
+                    Done::MeshDeferred(x, sy, z, seq) => {
+                        let key = (x, sy, z);
+                        if self.meshing.get(&key) == Some(&seq) {
+                            self.meshing.remove(&key);
+                        }
+                    }
+                    other => self.deferred.push(other),
+                }
+            }
+        }
+"""
+save_anchor = """        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+"""
+save_start = text.index("pub fn save(")
+save_end_index = text.index("pub fn poll_save(", save_start)
+save_slice = text[save_start:save_end_index]
+if save_drain not in save_slice:
+    if save_slice.count(save_anchor) != 1:
+        raise SystemExit("Could not locate Streaming::save wait loop")
+    save_slice = save_slice.replace(save_anchor, save_drain + save_anchor, 1)
+    text = text[:save_start] + save_slice + text[save_end_index:]
+
+save_mesh_arm = """                #[cfg(target_os = "android")]
+                Some(Done::Meshed(x, sy, z, mesh, seq)) => {
+                    let key = (x, sy, z);
+                    if self.meshing.get(&key) == Some(&seq) {
+                        self.meshing.remove(&key);
+                    }
+                    self.free(vec![(key, mesh)]);
+                }
+                #[cfg(target_os = "android")]
+                Some(Done::MeshDeferred(x, sy, z, seq)) => {
+                    let key = (x, sy, z);
+                    if self.meshing.get(&key) == Some(&seq) {
+                        self.meshing.remove(&key);
+                    }
+                }
+"""
+save_match_anchor = """                Some(other) => self.deferred.push(other),
+"""
+if save_mesh_arm not in text:
+    if text.count(save_match_anchor) != 1:
+        raise SystemExit("Could not locate Streaming::save deferred-result match")
+    text = text.replace(save_match_anchor, save_mesh_arm + save_match_anchor, 1)
+
+poll_drain = """        #[cfg(target_os = "android")]
+        {
+            self.shared.done.begin_mesh_drain();
+            let deferred = std::mem::take(&mut self.deferred);
+            for done in deferred {
+                match done {
+                    Done::Meshed(x, sy, z, mesh, seq) => {
+                        let key = (x, sy, z);
+                        if self.meshing.get(&key) == Some(&seq) {
+                            self.meshing.remove(&key);
+                        }
+                        self.free(vec![(key, mesh)]);
+                    }
+                    Done::MeshDeferred(x, sy, z, seq) => {
+                        let key = (x, sy, z);
+                        if self.meshing.get(&key) == Some(&seq) {
+                            self.meshing.remove(&key);
+                        }
+                    }
+                    other => self.deferred.push(other),
+                }
+            }
+        }
+"""
+poll_anchor = """        let started = std::time::Instant::now();
+"""
+if poll_drain not in text:
+    if text.count(poll_anchor) != 1:
+        raise SystemExit("Could not locate Streaming::poll_save")
+    text = text.replace(poll_anchor, poll_drain + poll_anchor, 1)
+
+poll_mesh_arms = """                #[cfg(target_os = "android")]
+                Done::Meshed(x, sy, z, mesh, seq) => {
+                    let key = (x, sy, z);
+                    if self.meshing.get(&key) == Some(&seq) {
+                        self.meshing.remove(&key);
+                    }
+                    self.free(vec![(key, mesh)]);
+                }
+                #[cfg(target_os = "android")]
+                Done::MeshDeferred(x, sy, z, seq) => {
+                    let key = (x, sy, z);
+                    if self.meshing.get(&key) == Some(&seq) {
+                        self.meshing.remove(&key);
+                    }
+                }
+"""
+poll_match_anchor = """                other => self.deferred.push(other),
+"""
+if poll_mesh_arms not in text:
+    if text.count(poll_match_anchor) != 1:
+        raise SystemExit("Could not locate Streaming::poll_save deferred-result match")
+    text = text.replace(poll_match_anchor, poll_mesh_arms + poll_match_anchor, 1)
+
+drop_anchor = """        self.shared.stop.store(true, Ordering::Relaxed);
+        self.shared.ready.notify_all();
+"""
+drop_replacement = """        self.shared.stop.store(true, Ordering::Relaxed);
+        self.shared.ready.notify_all();
+        #[cfg(target_os = "android")]
+        self.shared.done.wake_mesh_waiters();
+"""
+if drop_replacement not in text:
+    if text.count(drop_anchor) != 1:
+        raise SystemExit("Could not locate Streaming::drop worker wakeup")
+    text = text.replace(drop_anchor, drop_replacement, 1)
+
+drop_drain = """        #[cfg(target_os = "android")]
+        {
+            self.shared.done.begin_mesh_drain();
+            let deferred = std::mem::take(&mut self.deferred);
+            for done in deferred {
+                if let Done::Meshed(x, sy, z, mesh, _) = done {
+                    self.free(vec![((x, sy, z), mesh)]);
+                }
+            }
+        }
+"""
+drop_start = """impl Drop for Streaming {
+    fn drop(&mut self) {
+"""
+if drop_drain not in text:
+    if text.count(drop_start) != 1:
+        raise SystemExit("Could not locate Streaming::drop")
+    text = text.replace(drop_start, drop_start + drop_drain, 1)
+
+drop_mesh_arms = """                #[cfg(target_os = "android")]
+                Some(Done::Meshed(x, sy, z, mesh, _)) => {
+                    self.free(vec![((x, sy, z), mesh)]);
+                }
+                #[cfg(target_os = "android")]
+                Some(Done::MeshDeferred(_, _, _, _)) => {}
+"""
+drop_match_anchor = """                Some(Done::Saved(_)) => self.saving -= 1,
+"""
+if drop_mesh_arms not in text:
+    if text.count(drop_match_anchor) != 1:
+        raise SystemExit("Could not locate Streaming::drop save completion match")
+    text = text.replace(drop_match_anchor, drop_match_anchor + drop_mesh_arms, 1)
+
+test_anchor = """    #[test]
+    fn mesh_pool_reuses_capacity_with_clean_geometry_state() {
+"""
+tests = """    #[test]
+    fn mailbox_reservations_block_at_the_exact_byte_budget_and_wake_on_release() {
+        let mailbox = Arc::new(Mailbox::with_mesh_budget(8));
+        let stop = Arc::new(AtomicBool::new(false));
+        let first = mailbox.reserve_mesh_bytes(&stop, 8).unwrap();
+        assert_eq!(mailbox.reserved_mesh_bytes(), 8);
+        let (sent, received) = std::sync::mpsc::channel();
+        let worker_mailbox = mailbox.clone();
+        let worker_stop = stop.clone();
+        let worker = thread::spawn(move || {
+            let reservation = worker_mailbox
+                .reserve_mesh_bytes(&worker_stop, 1)
+                .expect("released capacity should wake the producer");
+            sent.send(worker_mailbox.reserved_mesh_bytes()).unwrap();
+            drop(reservation);
+        });
+        assert!(received
+            .recv_timeout(std::time::Duration::from_millis(20))
+            .is_err());
+        drop(first);
+        assert_eq!(
+            received.recv_timeout(std::time::Duration::from_secs(1)).unwrap(),
+            1
+        );
+        worker.join().unwrap();
+        assert_eq!(mailbox.reserved_mesh_bytes(), 0);
+    }
+
+    #[test]
+    fn mailbox_commit_transfers_only_actual_mesh_capacity_to_streaming_release() {
+        let mailbox = Mailbox::with_mesh_budget(16);
+        let stop = AtomicBool::new(false);
+        let reservation = mailbox.reserve_mesh_bytes(&stop, 16).unwrap();
+        assert!(reservation.commit(5));
+        assert_eq!(mailbox.reserved_mesh_bytes(), 5);
+        mailbox.release_mesh_bytes(5);
+        assert_eq!(mailbox.reserved_mesh_bytes(), 0);
+    }
+
+    #[test]
+    fn mailbox_rejects_mesh_larger_than_the_reservation_without_leaking_bytes() {
+        let mailbox = Mailbox::with_mesh_budget(16);
+        let stop = AtomicBool::new(false);
+        let reservation = mailbox.reserve_mesh_bytes(&stop, 16).unwrap();
+        assert!(!reservation.commit(17));
+        assert_eq!(mailbox.reserved_mesh_bytes(), 0);
+    }
+
+    #[test]
+    fn mailbox_mesh_drain_wakes_blocked_producers_and_restores_admission_after_save() {
+        let mailbox = Arc::new(Mailbox::with_mesh_budget(8));
+        let stop = Arc::new(AtomicBool::new(false));
+        let first = mailbox.reserve_mesh_bytes(&stop, 8).unwrap();
+        let (sent, received) = std::sync::mpsc::channel();
+        let worker_mailbox = mailbox.clone();
+        let worker_stop = stop.clone();
+        let worker = thread::spawn(move || {
+            let reservation = worker_mailbox.reserve_mesh_bytes(&worker_stop, 1);
+            sent.send(reservation.is_none()).unwrap();
+            drop(reservation);
+        });
+        mailbox.begin_mesh_drain();
+        assert!(received.recv_timeout(std::time::Duration::from_secs(1)).unwrap());
+        worker.join().unwrap();
+        drop(first);
+        assert_eq!(mailbox.reserved_mesh_bytes(), 0);
+        mailbox.end_mesh_drain();
+        let after_save = mailbox.reserve_mesh_bytes(&stop, 8).unwrap();
+        assert_eq!(mailbox.reserved_mesh_bytes(), 8);
+        drop(after_save);
+        assert_eq!(mailbox.reserved_mesh_bytes(), 0);
+    }
+
+"""
+if tests not in text:
+    if text.count(test_anchor) != 1:
+        raise SystemExit("Could not locate Streaming unit-test insertion point")
+    text = text.replace(test_anchor, tests + test_anchor, 1)
+
+streaming.write_text(text, encoding="utf-8")
+
+# Pending meshes retain the producer reservation after Streaming::update. On
+# Android they must return through the same Streaming before any world reset
+# drops the queue. Skip the three paths which replace Streaming immediately
+# before clearing the old Game queue: the old mailbox is already being dropped.
+for relative in (
+    "crates/horizon-client/src/game.rs",
+    "crates/horizon-client/src/game/remote.rs",
+    "crates/horizon-client/src/game/packs.rs",
+    "crates/horizon-client/src/game/saving.rs",
+):
+    path = root / relative
+    if not path.is_file():
+        raise SystemExit(f"Missing Game queue owner: {path}")
+    source = path.read_text(encoding="utf-8")
+    lines = source.splitlines(keepends=True)
+    result = []
+    for index, line in enumerate(lines):
+        if line.strip() == "self.pending_uploads.clear();":
+            recent = "".join(lines[max(0, index - 80):index])
+            replaced_streaming = (
+                "self.streaming = streaming;" in recent
+                or "self.streaming = Streaming::new(" in recent
+            )
+            release_call = "self.streaming.free(std::mem::take(&mut self.pending_uploads));"
+            already = (
+                len(result) >= 2
+                and result[-2].strip() == '#[cfg(target_os = "android")]'
+                and result[-1].strip() == release_call
+            )
+            if not replaced_streaming and not already:
+                indent = line[:len(line) - len(line.lstrip())]
+                result.append(indent + '#[cfg(target_os = "android")]\n')
+                result.append(indent + release_call + "\n")
+        result.append(line)
+    updated = "".join(result)
+    if "self.pending_uploads.clear();" in updated and "self.streaming.free(std::mem::take(&mut self.pending_uploads));" not in updated:
+        raise SystemExit(f"Failed to preserve producer reservations while clearing {relative}")
+    path.write_text(updated, encoding="utf-8")
+
+game_path = root / "crates/horizon-client/src/game.rs"
+game_text = game_path.read_text(encoding="utf-8")
+save_call = "        self.streaming.save(&mut self.world, true);\n"
+save_release = "        #[cfg(target_os = \"android\")]\n        self.streaming.free(std::mem::take(&mut self.pending_uploads));\n" + save_call
+if save_release not in game_text:
+    if game_text.count(save_call) != 1:
+        raise SystemExit("Could not locate switch_level's blocking Streaming::save call")
+    game_text = game_text.replace(save_call, save_release, 1)
+    game_path.write_text(game_text, encoding="utf-8")
+
+saving_path = root / "crates/horizon-client/src/game/saving.rs"
+saving_text = saving_path.read_text(encoding="utf-8")
+poll_call = "                    if self.streaming.poll_save(&mut self.world) {\n"
+poll_release = "                    #[cfg(target_os = \"android\")]\n                    self.streaming.free(std::mem::take(&mut self.pending_uploads));\n" + poll_call
+if poll_release not in saving_text:
+    if saving_text.count(poll_call) != 1:
+        raise SystemExit("Could not locate the incremental closing-save poll")
+    saving_text = saving_text.replace(poll_call, poll_release, 1)
+    saving_path.write_text(saving_text, encoding="utf-8")
+
+print("Installed Android worker-result mesh reservations and nonblocking release path.")

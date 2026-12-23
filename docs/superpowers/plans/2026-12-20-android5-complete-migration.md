@@ -167,16 +167,17 @@
 
 **Primary audit:** `patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md` and master replacement audit §§18–19, 22.
 
-**Primary source areas:** `game-stream-upload-drain.py`, `gles2-native-stream-adapter.py`, `gles2-native-lod-queue.py`, `gles2-native-lod-cutout.py`, `android5-sprite-policy.py`, terrain/atlas adapters and their tests.
+**Primary source areas:** `game-stream-upload-drain.py`, `android5-streaming-mailbox-budget.py`, `gles2-native-stream-adapter.py`, `gles2-native-lod-queue.py`, `gles2-native-lod-cutout.py`, `android5-sprite-policy.py`, terrain/atlas adapters and their tests.
 
 - [ ] Preserve queue merge, stale/unloaded filtering, nearest-first ordering, frame budget and `Streaming::free` semantics.
 - [ ] Verify generation-aware upload/delete, bounded queue admission, in-flight accounting, retry identity and retained CPU recovery data.
+- [ ] Validate the new Android Mailbox → deferred → Game pending mesh reservation ledger, exact dropped-byte release and save/close worker-drain behavior. The patcher and host regressions are added locally; clean-source CI is pending.
 - [ ] Connect complete-column layout/revision metadata and LOD queries to live Game dispatch.
 - [ ] Complete atlas, texture, mip/sprite animation, font/model and resource-pack reload lifetimes.
 - [ ] Make pack replacement transactional and prove rollback on decode, allocation, upload and context-loss failures.
 - [ ] Track peak CPU, staging, atlas, GPU texture, VBO and FBO memory; tune allocations and worker scheduling without reducing output resolution or chunk distance.
 
-**Acceptance:** no lost meshes or stale-generation uploads; every budget failure is bounded and recoverable; failed pack reload retains the previous live pack; memory peaks are measured rather than inferred from isolated caps.
+**Acceptance:** no lost meshes or stale-generation uploads; queue saturation is bounded and retried when the queue drains, while individually oversized meshes are explicitly rejected before upload; failed pack reload retains the previous live pack; memory peaks are measured rather than inferred from isolated caps.
 
 ## Workstream 5 — EGL lifecycle and API-22 platform closure
 
@@ -197,7 +198,7 @@
 
 - [ ] Run the complete desktop WGPU regression suite and compare desktop behavior against the pre-port baseline.
 - [ ] Run host Rust tests, C++ syntax/behavior tests, GLSL ES 1.00 compiler checks, patcher chain and static contract checkers.
-- [x] Run the explicitly requested ARMv7/API-22 native-library build in CI and record source/toolchain/artifact metadata. GitHub #1991 built the ARMv7 shared library and uploaded artifact `17614607536` from source commit `64e35c76e853ef6f507fd4486d70627b90369507`; no APK was built.
+- [x] Run the explicitly requested ARMv7/API-22 native-library build in CI and record source/toolchain/artifact metadata. GitHub #2007 built the ARMv7 shared library and uploaded artifact `17622554930` from source commit `4fdc3543252af7c95555808f2122b6916e179504`; no APK was built.
 - [ ] Only after explicit authorization, package an APK and test installation/launch on Android 5.1.
 - [ ] Only after explicit authorization, validate the Philips QM152E: launcher, world entry, terrain, entities, water, HUD, packs, audio, input, suspend/resume, context loss and long-session stability.
 - [ ] Measure frame-time percentiles, CPU/GPU time where available, RSS/PSS, memory peaks, draw calls, uploads, thermals and sustained FPS at 1280×720 and the configured chunk distance.

@@ -224,34 +224,55 @@ timestamps.
   are forbidden in recovery-cache accounting because they conceal invariant
   violations.
 
-### Section producer batch caveat
+### Android producer-result byte budget (implementation added; CI validation pending)
 
-The pinned upstream producer path was inspected separately from the Game's
-pending queue. `Streaming::update` takes the completed `Mailbox` deque wholesale
-and gathers valid `Done::Meshed` results into an `uploads: Vec` before Game's
-queue drain runs. This is an **unbounded mailbox** (`VecDeque<Done>`) and it does not
-track mesh bytes. `schedule_mesh` limits its current `meshing` map to
-`threads.len() * 32`; Android world loading limits worker threads to
-`res.threads().min(4)`, so the ordinary current outstanding mesh-job target is
-at most 128. However, stale sequence results can coexist with a newer entry for
-the same key, so that map count is not a strict byte cap on completed mailbox
-results. `MeshPool` separately caps returned/reusable buffers at 128 entries
-and the Android runtime's 16 MiB mesh-cache budget; it does not cap completed
-mailbox results before `Streaming::update` takes them. Therefore the 32 MiB
-Game pending-queue cap is a persistent queue/in-flight staging bound, not a
-whole-process peak guarantee for the producer's already-materialized batch.
-Strict end-to-end producer backpressure requires a later `Streaming` mailbox
-budget/reservation change; this block does not claim that path is byte-bounded.
-That change must account for ownership transfers, not only the mailbox deque:
-`save(true)` and `poll_save` remove non-save results from the mailbox and move
-them into `Streaming::deferred` for the next `update`. Releasing a mesh-byte
-reservation when either receive path pops `Done::Meshed` would therefore let
-workers refill the mailbox while the same mesh allocations remain retained in
-`deferred`, defeating the intended end-to-end bound. Keep the reservation until
-`update` consumes the deferred/received mesh (or explicitly release it when a
-shutdown path discards the result), and wake blocked producers when `Drop`
-sets `Shared::stop`; otherwise a bounded blocking sender can deadlock worker
-joins. The ordinary `update` path must remain nonblocking on the event thread.
+The earlier mailbox audit correctly found that the `VecDeque<Done>` had no byte
+accounting and that `Streaming::update` could transfer a large completed batch
+into Game. The new clean-source patcher
+`android5-streaming-mailbox-budget.py` closes that retained-result gap for
+Android while leaving desktop WGPU's asynchronous `Job::Free` path unchanged:
+
+- Each Android mesh worker reserves 16 MiB before entering `mesher.mesh_reusing`.
+  The shared mailbox/deferred/Game-pending ownership ledger is capped at 32 MiB,
+  so at most two maximum-sized accepted mesh reservations can be outstanding.
+  After meshing, the reservation shrinks to `SectionMesh::capacity_bytes()`;
+  outputs above 16 MiB are dropped and reported as terminal `MeshRejected`
+  results rather than retained or automatically retried.
+- The reservation follows the allocation through the mailbox, `Streaming::deferred`
+  and `Game::pending_uploads`. Successful/stale meshes release through
+  `Streaming::free`; the backend-neutral upload queue reports exact capacity
+  bytes for rejected, replaced and unloaded meshes, and Game releases that total
+  through the same `Streaming` mailbox after those buffers are dropped. The
+  queue's conservative byte total includes each inline `SectionMesh` header;
+  Game subtracts exactly one header per dropped mesh because the producer ledger
+  tracks the vector capacities reported by `SectionMesh::capacity_bytes()`.
+- Android `Streaming::free` returns reusable meshes only with a nonblocking
+  `MeshPool::try_lock`; if the lock is busy, it drops the buffer and releases
+  the reservation. The pool's bounded slots are preallocated at world creation,
+  so the event thread does not wait or grow its slot vector during a frame.
+- Dimension save, incremental close-save and `Streaming::drop` enter a mesh-drain
+  mode. Blocked workers wake and emit a small `MeshDeferred` result instead of
+  waiting behind a save job; already-running meshes are consumed/released while
+  save completion is polled. The drain remains active until the old `Streaming`
+  instance is dropped/replaced, so a worker cannot miss a short begin/end window
+  and remain blocked after save. Game returns pending uploads before blocking or
+  incremental save. World/resource reset paths release queues through their
+  owning Streaming, but intentionally do not send old meshes to a replacement
+  Streaming instance.
+- The ordinary `Streaming::update` and Game frame paths remain nonblocking on
+  the event thread. The mailbox byte ledger is separate from the Android
+  16 MiB reusable `MeshPool` cap; combined retained completed-result and pool
+  storage is therefore bounded separately by those two budgets. The existing
+  Game upload helper also keeps its independent 32 MiB source-plus-staging cap;
+  these overlapping limits are not a measured process-wide peak or a substitute
+  for profiling mesher scratch, decoder and GPU staging allocations.
+
+This bounds accepted/reusable completed meshes, not every transient allocation
+inside the mesher: an output that grows beyond 16 MiB is detected and discarded
+after the mesher has produced it, and worker scratch/decoder allocations remain
+separate budgets. The patcher, idempotence fixture, exact dropped-byte contract,
+save-drain tests and ARMv7 build must pass in clean-upstream CI before this
+implementation is considered validated.
 - Context recovery replays cached sections and LODs on the owner thread and
   must stop with a visible error if the cache cap prevented retaining required
   data. Never silently resume with holes.
@@ -307,8 +328,8 @@ Playable world rendering is still blocked per frame by the explicit unsupported
 Frame gates described in `ANDROID5-GAME-FRAME-MIGRATION.md`. Resource-pack atlas
 replacement is also explicitly rejected: `Runtime::initialize` refuses a second
 asset generation before mutating the live atlas because a bounded transactional
-old+new atlas swap has not been implemented. The completed-mesh producer
-mailbox remains a separate end-to-end memory-budget gap (see below).
+old+new atlas swap has not been implemented. The completed-mesh producer budget
+patcher above is awaiting its clean-source CI verification.
 
 ## Migration sequence
 
