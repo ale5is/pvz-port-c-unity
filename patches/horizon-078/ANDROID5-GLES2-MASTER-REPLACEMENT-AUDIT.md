@@ -105,7 +105,7 @@ Remaining work:
 
 1. Complete the remaining Frame v1 producer/decoder/native-consumer/pass contracts, especially unsupported entity material groups, block-entity material/animation parity, shader-pack spans/shadow-only, HDR/OIT and post effects. Implement one complete pass family at a time and retain pre-clear fail-closed validation.
 2. Continue mandatory clean-upstream host Rust, C++17 and GLSL ES 1.00 checks through GitHub Actions. This Windows host lacks `link.exe`, a C++ compiler and `glslangValidator`, so do not claim those native compile tests ran locally.
-3. APK packaging and Android 5.1/Mali-450 runtime validation remain separate, authorization-gated work. #1991 produced only the native ARMv7 library; no APK, device install, visual parity, RAM/thermal measurement or 60 FPS result is established.
+3. APK packaging and Android 5.1/Mali-450 runtime validation remain separate, authorization-gated work. #1991 and #1995 produced only native ARMv7 libraries; #1995 artifact `17616447350` was independently inspected and hash-verified. No APK, device install, visual parity, RAM/thermal measurement or 60 FPS result is established.
 
 ## Non-goals / safeguards
 
@@ -7212,7 +7212,7 @@ This validates the current native-library source and packaging boundary only. Th
 
 GitHub Actions run #1982 (`51198382545`) on repository commit `79799b7def1f3c9e82f05519c153f628b4fd99c9` completed both jobs: host audit/contract 28/28 and Android API-22 source integration/build 79/79. The clean-source workflow now includes `renderer-loading-game-handoff.py`: Loading initializes the existing EGL Runtime, retains ownership until `start_game` returns, and transfers that same event-thread Runtime to Android Game's unique GLES2 backend. The desktop WGPU renderer remains concrete and separately owned. The patcher, ownership, thread-affinity and desktop-WGPU boundary checks passed.
 
-The optional live-renderer readiness report in #1982 returned `BLOCKED` for one audit-contract reason only: `ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md` did not contain the required `Explicitly not done` section. The workflow was configured to continue, and the Android job passed the remaining checks and ARMv7 build. The missing section has now been added to that audit; a fresh run must verify the readiness report rather than treating this documentation correction as already validated.
+Historical #1982 note: the optional live-renderer readiness report returned `BLOCKED` because `ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md` lacked its required `Explicitly not done` section. That audit section was added, and the subsequent #1991 live-renderer readiness check passed. Do not carry the #1982 documentation-only blocker forward as current status.
 
 The release native-library build used Rust 1.95.0, NDK 27.2.12479018, API 22, target `armv7-linux-androideabi`, features `audio,android5-low-memory`, opt-level 3 and thin LTO. Artifact [17608511375](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51198382545/artifacts/17608511375) contains `libhorizon_android.so`, `libc++_shared.so`, `SHA256SUMS.txt` and `BUILD-INFO.txt`; ZIP size 3,718,863 bytes, SHA-256 `b9ab9c078b66b4f0261542f41199f21231d8782d76afc6c4aa87ba189e674cac`. The metadata explicitly records `apk_built=false` and `device_tested=false`.
 

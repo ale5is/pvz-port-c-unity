@@ -1,21 +1,23 @@
 # Android 5 GLES2: complete Game frame migration
 
-Status: Frame v1 pass migration is in progress. The GLES2 Runtime has connected
-sky, stars, celestial, weather, cloud, outline/debug, terrain, entity and HUD
-passes, plus the object-safe `GameRendererBackend` adapter. The clean-source
-workflow now installs the single-owner Launcher → Loading → Game EGL Runtime
-handoff; #1982 passed its source ownership/thread-affinity checks and the
-ARMv7/API-22 release-library build. This is not complete `Frame` parity or a
-device-playability result.
+Status as of 2026-12-23: **partial Frame v1 implementation, not yet playable or
+device-validated**. Native GLES2 consumers now cover terrain/LOD, sky/background,
+six-face title panorama, End sky, sun/moon, stars/dark disc, weather/clouds/
+lightning, world border, selection/glowing outlines, a constrained entity/hand
+material subset, screen quads and HUD. The clean-source chain installs the
+single-owner Launcher → Loading → Game EGL Runtime handoff. GitHub #1991 passed
+host audit/contract (28/28), Android integration (79/79), live GLES2 readiness
+and ARMv7/API-22 native-library build. #1995 also completed its Android job
+(79/79) and uploaded artifact `17616447350`; its separate host job exposed a
+source-matcher defect corrected and passed in #1999. None of these results
+establishes complete Frame parity, APK installation, device playability or 60 FPS.
 
-The blanket Android `Loading::finish` rejection is no longer the current
-handoff design: Loading initializes the existing Runtime, retains it through
-`start_game`, and transfers that same event-thread owner to Game. Unsupported
-Frame families and settings still fail closed before framebuffer clear. The
-independent readiness report in #1982 remained blocked only because the backend
-audit lacked its required `Explicitly not done` section; that documentation
-contract is now being corrected. Desktop keeps its concrete WGPU renderer and
-split compositor unchanged.
+The blanket Android `Loading::finish` rejection is no longer active. Loading
+initializes the existing Runtime and world assets in place, retains it through
+`start_game`, and transfers that same event-thread owner to Game exactly once.
+Unsupported Frame families/settings still fail closed before framebuffer
+clear. Desktop retains its concrete WGPU renderer/sidecar and split compositor;
+Android uses the separate native GLES2 Game backend slot.
 
 ## Backend-neutral Game diagnostics (2026-12-19)
 
@@ -29,11 +31,12 @@ backend cannot report them; the no-renderer case retains its prior zero/empty
 defaults. Shader-pack/native-shader operations already dispatch through
 `GameRendererBackend` and GLES2 rejects them before WGPU work. The desktop WGPU
 split compositor is isolated behind an Android single-window `Split` adapter.
-`Game.renderer` remains the concrete WGPU `Renderer` while remaining direct
-WGPU-only consumers are migrated. The first Android boxed-owner experiment
-produced 389 ARMv7 compile errors across those callsites and was removed from
-the active patcher chain. Loading continues to own the EGL Runtime and the
-fail-closed world-entry guard remains.
+The desktop path retains the concrete WGPU `Renderer` sidecar; Android's active
+Game backend owns the event-thread GLES2 Runtime. The first Android boxed-owner
+experiment produced 389 ARMv7 compile errors and remains reverted. The current
+Loading-to-Game transfer preserves the single EGL owner; remaining fail-closed
+behavior is per-frame rejection of unsupported materials/passes, not the old
+blanket handoff guard.
 
 The EGL surface-loss latch stays set across OS suspension in Loading, Game and
 Launcher. Each owner clears it only after its existing Runtime resumes or its
@@ -57,11 +60,11 @@ capability. WGPU preserves its existing implementation; GLES2 returns
 unsupported before WGPU work. Shader packs no longer require a concrete Game
 renderer owner, although the desktop split compositor still does.
 
-The partial Runtime now has a supported daytime Overworld sky slice: the
-vanilla sky background/sunrise pass runs before the shared Frame field-52
-sun/moon celestial draw. Sky-blocked frames still suppress sky/celestial draws;
-night stars and the dark disc now have separate ordered GLES2 passes. This does
-not close full sky/dimension parity or the Game handoff.
+The Runtime now has a supported vanilla sky slice: daytime Overworld
+sky/sunrise before Frame field-52 sun/moon, six-face title panorama, End sky and
+flash, night stars, and the dark disc after stars. Sky-blocked/underwater frames
+suppress the appropriate sky/celestial draws. Nether sky and custom shader-pack
+sky stages remain unsupported; visual hardware parity is not established.
 
 ## Frame data that must survive the backend switch
 
@@ -105,12 +108,13 @@ or 70:
   `GameRendererBackend::supports_menu_blur`: WGPU keeps the existing blur, while
   GLES2 submits neither request and continues drawing the world behind menus.
   The Runtime still fails closed if a non-empty blur request reaches it anyway.
-  This producer gate is preparatory; `Loading::finish` still blocks live GLES2
-  Game handoff until the remaining owner and Frame-pass work is complete.
+  This is a fallback gate, not a GLES2 blur implementation; the Loading-to-Game
+  handoff is active, but post effects/blur remain unsupported.
 - A present `water_plane` is rejected; the pinned producer requests it only for
   a shader-pack water mirror, which is already outside the supported path.
-- Title panorama frames remain rejected until their dedicated background pass
-  is implemented. Vanilla End portal/gateway overlays 9/10 are admitted through
+- Vanilla title panorama frames are admitted through the dedicated six-face
+  GLES2 background pass with generation-aware resource reupload; custom
+  shader-pack panorama remains unsupported. Vanilla End portal/gateway overlays 9/10 are admitted through
   the dedicated animated 15/16-layer portal shader, with atlas rectangles,
   precision limits, quad layout and shader time validated before clear.
 
@@ -120,11 +124,10 @@ the visible section-key set before clear. Field 70 (`chunk_fade`) is consumed
 as the per-section fade-in duration; it remains distinct from distant-LOD
 retirement fade. See the field-19 section and terrain fade contract below.
 
-The native fog/section-distance helper now receives `Frame::title` through
-Frame v1 field 20 (`BOOL32`) rather than reading the original Rust `Frame`
-inside the render transaction. This is ABI consumption only: title panorama
-frames remain rejected by preflight until their panorama/background pass is
-implemented.
+The native fog/section-distance helper receives `Frame::title` through Frame v1
+field 20 (`BOOL32`) rather than reading the original Rust `Frame` inside the
+render transaction. The title flag is consumed by the dedicated panorama pass;
+invalid/missing panorama resources fail before framebuffer clear.
 
 These guards are safety checks, not implementations. They must be removed only
 after the matching native passes consume the real frame data and have regression
@@ -184,7 +187,7 @@ The transient GLES2 entity adapter has one verified material-data correction and
 - Improved transparency is a separate capability-gated renderer, not just a different blend function. The pinned `gfx/oit.rs` enables it only when `FLOAT32_BLENDABLE` is available; it allocates `Rgba32Float` depth-bounds and `Rgba16Float` coefficient/accumulation targets, draws three stages (depth bounds, transmittance, accumulation) against the opaque world's read-only depth, performs depth culling, and composites the result in a later full-screen pass. The transmittance stage writes two colour targets. The GLES2 backend currently has no equivalent target graph, float-blend capability gate, three-stage entity/terrain execution, or composite. If improved transparency is requested on a device where the full required GLES2 capabilities and targets are unavailable, startup/frame submission must report the unsupported setting rather than silently render the classic translucent approximation as if OIT were active.
 - The Rust adapter now retains one `Runtime::entity_scratch` vector across default entities, translucent items, polygon-offset text, entity shadows, water mask, translucent-layer particles, additive geometry and see-through text. Its converter clears and refills that allocation, and a regression test checks that its pointer/capacity survive a normal batch, an empty batch, and the next normal batch. This removes repeated CPU vector allocation in the frame hot path; the existing standalone converter remains as a test/helper wrapper.
 - The entity adapter previously created and deleted a GL buffer for each submitted batch. It now retains one event-thread-owned entity VBO, grows it transactionally with a replacement allocation (the old buffer remains usable if growth fails), and orphans the previous data store before `glBufferSubData` when the retained capacity is sufficient, so a queued draw can finish reading the old store without forcing the CPU to overwrite it. The buffer is deleted during normal renderer release and its name/capacity are discarded on EGL context abandonment; this avoids per-batch GL object churn without moving GL work off the context thread. No device benchmark has been run, and reuse may still synchronize with the GPU; treat this as an allocation-churn reduction, not a measured FPS claim.
-- The partial GLES2 frame transaction validates unsupported inputs before `begin_frame` clears the surface. It still rejects title/panorama, shader-pack `entity_spans`/`shadow_only`, unsupported entity material groups, unsupported hand overlays/HDR/OIT tiers, post-processing/menu blur, and shader-pack water-plane reflection frames. Vanilla particle quads using overlays 0/15 now accept HDR-tier metadata in the SDR path only; the tier is retained through conversion but not interpreted as HDR emission. Vanilla Frame v1 field-56 screen quads are decoded, validated and drawn through the dedicated clip-space HudAtlas pass described above. Vanilla water surfaces remain admitted through translucent terrain and the boat water-mask pass; underwater fog uses native_frame_fog with the biome water-fog colour and Horizon water-fog ranges. Frame v1 field 46 emissive resource-pack layers are no longer in the reject list; they use the bounded solid/cutout terrain path described above. Frame v1 field 58 world-border geometry is now consumed by its dedicated forcefield renderer; field 45 colored lights are consumed by terrain and the currently admitted lit entity batches, including overlay 14's dedicated shadow shader. This limited field-45 coverage does not mean complete entity material, opaque or cutout parity. `Gles2GameBackend` separately rejects Improved Transparency (OIT) and HDR settings before animated texture uploads or framebuffer mutation; the lightning path is therefore explicitly classic additive SDR only. Frame v1 field 48 decodes a bounded list of seeded bolts and expands the pinned 224-quad geometry per bolt with f64 camera subtraction; it draws before EnergySwirlLayer and ordinary additive entities using an alpha-preserving `fs_celestial`-equivalent shader mode, `SRC_ALPHA/ONE`, reversed-Z `GEQUAL`, no fog and no depth writes. The optional WGPU HDR alpha-mark replay is not implemented. Sky-blocked frames suppress the sky background, End dome and celestial bodies. Daytime Overworld frames draw the vanilla sky background/sunrise and Frame v1 field-52 sun/moon before terrain. End-sky frames remain admitted: the six-face 16×16 End dome is converted and cached by normalized atlas UV before framebuffer clear, then drawn through the same `vs_entity`/`fs_sky_celestial` pipeline as upstream with `GL_ALWAYS`, no depth writes and the upstream additive-RGB/destination-alpha blend. Field 52 also carries the Overworld sun/moon quads through that shared celestial path; both require overlay 2, supported tier values, zero normals, no OIT/reserved bits and normalized UVs. Frame v1 field 62 supplies the destroy-stage sprite extent for overlays 11/12. The converter preserves `breaking::stage_light`'s low/high 16-bit atlas origin in the existing `glint_uv` attribute and zeros lightmap bytes for this unlit material. Before frame clear, the CPU resolves each origin against the live shared-atlas dimensions, validates the complete quad batch and copies each unique 1–64px destroy-stage sprite through a GLES2 framebuffer into a 256x192 packed texture with ten 64x64 slots, preserving original quad order in one draw. The fragment shader then uses only local `mediump` UVs, so Mali-450 does not depend on optional fragment `highp`; larger custom destroy-stage sprites fail closed. Separate opaque/translucent draws match multiplicative RGB blend, alpha replacement, back-face culling, reversed-Z `GEQUAL`, no depth writes and `(slope=1, constant=10)` polygon offset. Opaque cracks follow translucent items and precede shadows/water mask; translucent cracks follow translucent terrain/particles/deferred outlines and precede weather. End portal overlays 9/10 are consumed by the dedicated animated 15/16-layer portal shader with pre-clear atlas/precision validation; invalid geometry and unsupported mediump atlas sizes fail closed. The supported first-person hand subset is decoded from Frame v1 field 54, uses field 55 for its dedicated FOV, applies the upstream bob/view matrix, clears reversed-Z depth to zero without scissoring, and draws with the existing shared entity atlas/glint path after see-through text and before the crosshair. The clear restores the previous depth mask, clear value and scissor enable. These are constrained passes, not complete entity/hand parity or proof of playable gameplay.
+- The partial GLES2 frame transaction validates unsupported inputs before `begin_frame` clears the surface. It admits vanilla title panorama, End sky, stars/dark disc, field-48 lightning, vanilla water, field-56 screen quads, field-58 world border, and the implemented entity/hand subset. It still rejects shader-pack `entity_spans`/`shadow_only`, unsupported entity material groups, unsupported hand overlays/HDR/OIT tiers, post-processing/menu blur, and shader-pack water-plane reflection frames. Vanilla particle quads using overlays 0/15 accept HDR-tier metadata in the SDR path only; the tier is retained through conversion but not interpreted as HDR emission. Vanilla water surfaces remain admitted through translucent terrain and the boat water-mask pass; underwater fog uses native_frame_fog with the biome water-fog colour and Horizon water-fog ranges. Frame v1 field 46 emissive resource-pack layers use the bounded solid/cutout terrain path. Field 58 world-border geometry uses its dedicated forcefield renderer; field 45 colored lights are consumed by terrain and admitted lit entity batches, including overlay 14's dedicated shadow shader. This limited field-45 coverage does not mean complete entity material, opaque or cutout parity. `Gles2GameBackend` rejects Improved Transparency (OIT) and HDR settings before animated texture uploads or framebuffer mutation; lightning is classic additive SDR only. Frame v1 field 48 decodes bounded seeded bolts and expands the pinned 224-quad geometry per bolt with f64 camera subtraction; it draws before EnergySwirlLayer and ordinary additive entities with `SRC_ALPHA/ONE`, reversed-Z `GEQUAL`, no fog and no depth writes. The optional WGPU HDR alpha-mark replay is not implemented. Sky-blocked frames suppress sky/celestial draws. Daytime Overworld frames draw sky/sunrise and Frame field-52 sun/moon before terrain; End-sky frames use the cached six-face 16×16 dome and upstream celestial blend. Field 62 supplies destroy-stage sprite extents for overlays 11/12; each unique 1–64px sprite is pre-copied into the bounded 256×192 texture before clear, while larger custom sprites fail closed. End portal overlays 9/10 use the dedicated animated 15/16-layer shader with pre-clear atlas/precision validation. The supported hand subset uses field 54/55, upstream bob/view and its dedicated FOV, then draws after see-through text and before the crosshair. These are constrained passes, not complete entity/hand parity or proof of playable gameplay.
 - Frame v1 field 53 now drives the vanilla night-stars pass. The decoder accepts only the optional 68-byte matrix/brightness record, validates every float before clear, and composes the Frame sky rotation with the same camera view-projection used by the GLES2 world. The mesh comes from the pinned `LegacyRandom(10842)` generator (up to 1,500 quads on the radius-100 sphere), is retained as CPU data across EGL context loss, and uploads once per native context. The star pass draws after celestial bodies and before the dark disc with `GL_ALWAYS`, no depth writes, no culling, `SRC_ALPHA/ONE` RGB blending and OVER alpha. The dark-disc shader now runs as a separate pass after stars and before terrain, matching the upstream order. Late-sky/TAA remains unsupported.
 The shader-pack guard is particularly important: `EntitySpan` records runs for pack programs, while `shadow_only` carries geometry reserved for the pack's shadow pass. Drawing the raw `frame.entities` slice would duplicate pack-owned runs and dropping `shadow_only` would omit geometry.
 - **Item glint, translucent items, text, entity shadows, boat-water masking and breaking cracks now have dedicated GLES2 passes.** Default entities retain overlays 7/8/36 in the same material batch; overlays 7/8 sample the HUD-owned item-glint texture at `Vertex::glint_uv`, while overlay 36 samples the separate armour-glint texture with the upstream scroll transform using `Frame::glint_ticks`. Both apply `glint_over` using `Frame::glint_alpha`. Overlays 32/33 are filtered into a separate translucent-item batch after opaque terrain and before translucent terrain; it uses alpha blending, disables depth writes, and samples the item-glint texture for overlay 33. Entity overlay 35 is filtered from `Frame::entities` and drawn after default entities with back-face culling, depth writes and reversed-Z polygon offset `(1, 10)`. The shared GLES2 world path now clears depth to 0 and uses `GL_GEQUAL`; its terrain vertex shader remaps WGPU `[0,1]` clip Z to GLES2 `[-1,1]` after MVP. Overlay 14 uses its own shadow-colour fragment shader, preserves the shadow silhouette without alpha discard, enables back-face culling, disables depth writes and applies Horizon's reversed-Z `(constant=128, slope=0.015)` bias as positive GL offset `(0.015, 128)`. Overlay 13 is drawn after shadows and before overlay-15 translucent-layer particles using a dedicated fragment shader that writes zero while the native pass disables all colour channels, keeps depth writes enabled and disables blending; this matches `WATER_MASK` without applying the entity shader's alpha discard. Overlay 15 then uses the ordinary entity shader after translucent terrain, with alpha blending and depth writes, matching the upstream translucent-layer-particle pipeline. Breaking overlays 11/12 use Frame field 62's destroy-stage sprite extent and preserve the packed per-quad stage origin in the existing `glint_uv` slot; before frame clear, native preflight resolves each pixel origin against the live atlas and copies each unique 1 to 64px stage sprite through an FBO into a 256x192 packed texture with ten 64x64 slots, preserving original quad order in one draw. Block-entity source normals are discarded because the vanilla breaking material is unlit. The fragment shader then uses only `mediump` local decal UVs, avoiding optional fragment `highp` on Mali-450. Their dedicated pipeline uses `DST_COLOR/SRC_COLOR` RGB blending, alpha replacement, back-face culling, `GEQUAL`, no depth writes and `(1, 10)` polygon offset. Opaque cracks follow translucent items and precede shadows/water mask; translucent cracks follow translucent terrain and deferred outlines before weather. `Frame::see_through` is converted through the retained scratch vector and drawn after additive geometry, before the HUD. Its state matches the upstream `TEXT_SEE_THROUGH` contract: depth test `ALWAYS`, no depth writes, alpha blending, and back-face culling. `TerrainDrawBindings` saves/restores cull-face mode and polygon-offset factor/units as well as the enable flags, so neither text pass leaks state into the caller. Non-default overlay/HDR/OIT bits in the text vertices remain rejected because their shader/material behavior is not yet implemented.
@@ -335,16 +338,14 @@ changing GL state. Regression fixtures cover valid coverage, gaps, overlaps,
 missing tails, empty runs, partial triangles and null run storage.
 
 This is still a **partial HUD migration**, not shader/material parity or a
-complete Game frame. HUD background blur remains explicitly rejected, and the
-atlas textures, animated sprite resources and custom text-shader capability
-remain separate CPU assets. The partial Runtime entry point still has no live
-Game call site; Loading → Game stays blocked until Runtime implements the
-complete backend contract and all required world/UI passes exist. The patcher
-has an isolated idempotence test and Rust decoder/rebind/encoder-round-trip
-tests; generated Rust still needs the Android ARMv7/API-22 compile path before
-it can be considered compile-verified. The diagnostic host workflow now
-compiles and runs the native C++ camera-relative and HUD-run contract fixtures;
-that workflow result is still pending.
+complete Game frame. HUD background blur remains explicitly unsupported, and
+custom text-shader capability remains a separate CPU asset/unsupported pass.
+The live Game call site now submits the actual Frame/HUD batch through
+`GameRendererBackend`; Loading → Game transfers the same Runtime after
+preflighting world assets. The clean-source host C++/Rust contracts and
+ARMv7/API-22 native-library build passed in #1991/#1995; no device visual result
+is implied. The patcher retains its idempotence and Rust decoder/rebind/
+encoder-round-trip tests.
 
 ## Camera-relative LOD range validation
 
@@ -376,10 +377,10 @@ entry point.
 
 The new `decode_f64x3` decoder has exact-size/count and finite-value tests,
 including large world coordinates. The existing `View::screen` tests pin the
-projection/view formula bit-for-bit against WGPU's former path. Generated
-Runtime Rust still requires the host and Android ARMv7/API-22 compile jobs;
-the Game call site and the remaining Frame passes are still absent, so
-Loading → Game remains blocked.
+projection/view formula bit-for-bit against WGPU's former path. The Game call
+site and Loading → Game handoff are now installed; host contracts and the
+ARMv7/API-22 native-library build passed in #1991. Remaining Frame passes and
+device behavior remain separate acceptance work.
 
 ### Frame v1 player-eye inputs (fields 5–7)
 
@@ -495,9 +496,10 @@ updates, world-layout and eviction synchronization, pre-clear visible-set
 preparation, native key filtering, and visible/hidden/all-visible C++ fixture
 cases. The previous preflight rejection has been removed. The ABI checker
 passes locally, and GitHub run #1832 compiled the full native ARMv7/API-22
-library with this field-19 path present. Android 5.1 runtime behavior is still
-unverified; the broader Frame graph and Loading-to-Game guard remain
-incomplete.
+library with this field-19 path present. At that historical checkpoint Android
+5.1 runtime behavior was unverified and the broader Frame graph/handoff were
+incomplete; the later #1991 chain installed the handoff, while device behavior
+and remaining Frame families are still unverified.
 
 ## HUD crosshair shader parity
 
@@ -693,14 +695,14 @@ success-only rule independently to both `restore_launcher` and `resumed`, and
 its regression tests replay both reopen paths.
 
 
-## Deferred Loading → Game handoff checkpoint (2026-12-20)
+## Historical deferred Loading → Game handoff checkpoint (2026-12-20; superseded by #1991)
 
-The experimental Runtime-transfer patcher is now `deferred-required` and excluded from the active diagnostic workflow. The Android `Loading::finish` fail-closed guard remains in place; Loading continues to own the EGL Runtime until the complete native Frame pass graph, Game consumer inventory and Android target compile are validated. The active clean 68a2c4d source chain applies 67 patchers and checks that the guard remains. Unsupported Frame fields still reject before framebuffer clear; this does not claim complete Frame parity or playable hardware runtime. Android target compilation, APK packaging and Philips/Mali-450 validation remain outstanding.
+At this checkpoint the experimental Runtime-transfer patcher was `deferred-required` and excluded from the active diagnostic workflow. That statement is historical: the active clean-source chain now installs the single-owner handoff, preflights world assets on Loading's Runtime and transfers the same owner to Game after `start_game`; #1991 passed the ownership/readiness checks and ARMv7/API-22 build. Unsupported Frame fields still reject before framebuffer clear; this does not claim complete Frame parity or playable hardware runtime. APK packaging and Philips/Mali-450 validation remain outstanding.
 
 Frame v1 field 44 dynamic lights are bounded to 16 in the wire schema and generated encoder/decoder. The Runtime validates records before lightmap updates, then copies them to fixed native storage before `begin_frame`; the GLES2 terrain vertex shader uses cached uniforms for the upstream `max(level-distance) * 16` rule, and entity/weather retain CPU per-vertex paths. C++17 and GLSL ES 1.00 contract checks run in CI, not locally on this Windows host.
 
-## Title panorama GLES2 pass — implemented, handoff still gated
+## Title panorama GLES2 pass — implemented; handoff active, visual validation pending
 
 The Android GLES2 path now uploads the exact six vanilla title panorama faces from `UiResources` to the EGL owner thread, draws the panorama before the Loading HUD, and accepts `Frame.title` in the partial Game frame renderer. It uses the upstream 85-degree projection, scrolling yaw and 10-degree pitch; the face loader's native cube order/vertical flip and 256px OpenGL reduction remain unchanged. CPU faces are retained by shared `Arc` and reuploaded after EGL context loss. Native GL state is restored after the cube draw.
 
-The title-panorama-only gate is removed. The clean-source workflow now installs `renderer-loading-game-handoff.py`; #1982 passed its source-level Runtime ownership/thread-affinity checks and the ARMv7/API-22 library compile. Remaining Frame families and unsupported settings still fail closed before clear, so this does not establish full vanilla parity or device playability.
+The title-panorama-only gate is removed. The clean-source workflow installs `renderer-loading-game-handoff.py`; #1991 passed its source-level Runtime ownership/thread-affinity checks, live GLES2 readiness and ARMv7/API-22 library compile. Remaining Frame families and unsupported settings still fail closed before clear, so this does not establish full vanilla parity or device playability.
