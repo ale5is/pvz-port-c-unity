@@ -25,13 +25,109 @@ def once(source, old, new, label):
         raise SystemExit(f"{label}: expected one insertion anchor, found {source.count(old)}")
     return source.replace(old, new, 1)
 
+def merge_sky_header(current: str) -> str:
+    if "bool initialize_title_panorama();" not in current:
+        anchor = "    bool initialize();\n"
+        if current.count(anchor) != 1:
+            raise SystemExit("Production sky header has an unknown initialize API")
+        current = current.replace(anchor, anchor + (
+            "    bool initialize_title_panorama();\n"
+            "    bool set_title_panorama(std::uint32_t size, const std::uint8_t* rgba, std::size_t length);\n"
+            "    bool draw_title_panorama(const float view_proj[16]);\n"
+        ), 1)
+    if "GLuint panorama_program_ = 0;" not in current:
+        anchor = "    GLint dark_disc_ = -1;\n"
+        if current.count(anchor) != 1:
+            raise SystemExit("Production sky header has an unknown resource layout")
+        current = current.replace(anchor, anchor + (
+            "    GLuint panorama_program_ = 0;\n"
+            "    GLuint panorama_vertex_buffer_ = 0;\n"
+            "    GLuint panorama_texture_ = 0;\n"
+            "    GLint panorama_view_proj_ = -1;\n"
+            "    GLint panorama_sampler_ = -1;\n"
+            "    bool panorama_ready_ = false;\n"
+        ), 1)
+    return current
+
+
+def merge_sky_cpp(current: str, template: str) -> str:
+    if "#include <limits>" not in current:
+        anchor = "#include <cstdio>\n"
+        if current.count(anchor) != 1:
+            raise SystemExit("Production sky cpp has an unknown include layout")
+        current = current.replace(anchor, anchor + "#include <limits>\n", 1)
+    if "constexpr char kPanoramaVertexShader[]" not in current:
+        begin = template.index("constexpr char kPanoramaVertexShader[]")
+        end = template.index("// sunrise_weight_full", begin)
+        block = template[begin:end]
+        anchor = "// sunrise_weight_full"
+        if current.count(anchor) != 1:
+            raise SystemExit("Production sky cpp has an unknown shader insertion anchor")
+        current = current.replace(anchor, block + anchor, 1)
+    if "bool Gles2SkyBackground::initialize_title_panorama()" not in current:
+        begin = template.index("bool Gles2SkyBackground::initialize_title_panorama()")
+        end = template.index("void Gles2SkyBackground::abandon_context()", begin)
+        methods = template[begin:end]
+        anchor = "void Gles2SkyBackground::abandon_context()"
+        if current.count(anchor) != 1:
+            raise SystemExit("Production sky cpp has an unknown context-release anchor")
+        current = current.replace(anchor, methods + anchor, 1)
+
+    abandon_start = current.index("void Gles2SkyBackground::abandon_context()")
+    abandon_end = current.index("void Gles2SkyBackground::release()", abandon_start)
+    abandon = current[abandon_start:abandon_end]
+    if "panorama_program_ = 0;" not in abandon:
+        anchor = "    vertex_buffer_ = 0;\n"
+        if abandon.count(anchor) != 1:
+            raise SystemExit("Production sky abandon_context has an unknown resource layout")
+        abandon = abandon.replace(anchor, anchor + (
+            "    panorama_program_ = 0;\n"
+            "    panorama_vertex_buffer_ = 0;\n"
+            "    panorama_texture_ = 0;\n"
+            "    panorama_view_proj_ = -1;\n"
+            "    panorama_sampler_ = -1;\n"
+            "    panorama_ready_ = false;\n"
+        ), 1)
+        current = current[:abandon_start] + abandon + current[abandon_end:]
+
+    release_start = current.index("void Gles2SkyBackground::release()")
+    release_end = current.index("}  // namespace pavo", release_start)
+    release = current[release_start:release_end]
+    if "if (panorama_texture_) glDeleteTextures" not in release:
+        anchor = "    if (program_) glDeleteProgram(program_);\n"
+        if release.count(anchor) != 1:
+            raise SystemExit("Production sky release has an unknown resource layout")
+        release = release.replace(anchor, anchor + (
+            "    if (panorama_vertex_buffer_) glDeleteBuffers(1, &panorama_vertex_buffer_);\n"
+            "    if (panorama_texture_) glDeleteTextures(1, &panorama_texture_);\n"
+            "    if (panorama_program_) glDeleteProgram(panorama_program_);\n"
+        ), 1)
+        anchor = "    program_ = 0;\n"
+        if release.count(anchor) != 1:
+            raise SystemExit("Production sky release reset block is unknown")
+        release = release.replace(anchor, anchor + (
+            "    panorama_vertex_buffer_ = 0;\n"
+            "    panorama_texture_ = 0;\n"
+            "    panorama_program_ = 0;\n"
+            "    panorama_view_proj_ = -1;\n"
+            "    panorama_sampler_ = -1;\n"
+            "    panorama_ready_ = false;\n"
+        ), 1)
+        current = current[:release_start] + release + current[release_end:]
+    return current
+
+
 for name in ("gles2-sky-background.h", "gles2-sky-background.cpp"):
     src = Path(__file__).with_name(name)
     dst = native / name
-    if dst.exists() and dst.read_bytes() != src.read_bytes():
-        raise SystemExit(f"Refusing to overwrite different generated {name}")
+    template = src.read_text(encoding="utf-8")
     if not dst.exists():
         shutil.copyfile(src, dst)
+        continue
+    current = dst.read_text(encoding="utf-8")
+    merged = merge_sky_header(current) if name.endswith(".h") else merge_sky_cpp(current, template)
+    if merged != current:
+        dst.write_text(merged, encoding="utf-8")
 
 h = bridge_h.read_text(encoding="utf-8")
 h = once(h, "int pavo_gles2_draw_sections(\n", """int pavo_gles2_initialize_sky_background(PavoGles2Handle* handle);
@@ -112,9 +208,7 @@ rs = once(rs, '    pub(crate) fn draw_sections(\n', '''    pub(crate) fn ensure_
 ''', "Rust sky methods")
 native_rs.write_text(rs, encoding="utf-8")
 
-helper = Path(__file__).with_name("gles2-sky-fan-helper.rs").read_text(encoding="utf-8") + "\n"
 rt = runtime.read_text(encoding="utf-8")
-rt = once(rt, 'impl Runtime {\n', helper + 'impl Runtime {\n', "sunrise fan helper")
 # The background and sunrise pass supports daytime Overworld frames. The
 # generated Runtime skips sky/celestial passes when sky_blocked and submits the
 # dark-disc pass after the stars pass, matching the upstream order.
@@ -171,14 +265,21 @@ pre_draw = """        let native_fog_color = resolved_frame_fog.color;
         }
 """
 rt = once(rt, '        let native_fog_color = resolved_frame_fog.color;\n', pre_draw, "sky pre-clear validation")
-draw = """        let framebuffer_size = self.begin_frame(generation, frame_clear)?;
-        if draw_vanilla_sky {
+sky_draw = """        if draw_vanilla_sky {
             self.renderer.draw_sky_background(&sky_inverse_view, aspect, frame_view.tan_half_fov,
                 &native_fog_color, &frame_sky.sky_color, &frame_sky.sunrise_color,
                 &sky_sunrise_fan, sky_fog_end, cloud_fog_end, false)?;
         }
 """
-rt = once(rt, '        let framebuffer_size = self.begin_frame(generation, frame_clear)?;\n', draw, "sky post-clear draw")
+if sky_draw not in rt:
+    rt = once(
+        rt,
+        '        let framebuffer_size = self.begin_frame(generation, frame_clear)?;\n',
+        '        let framebuffer_size = self.begin_frame(generation, frame_clear)?;\n' + sky_draw,
+        "sky post-clear draw",
+    )
+elif rt.count(sky_draw) != 1:
+    raise SystemExit("sky post-clear draw is duplicated")
 dark_disc_gate = '        } else if frame.dark_disc {\n            Some("the dark disc")\n'
 if dark_disc_gate in rt:
     if rt.count(dark_disc_gate) != 1:

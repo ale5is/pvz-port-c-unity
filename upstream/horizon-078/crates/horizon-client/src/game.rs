@@ -285,6 +285,10 @@ mod spear;
 mod spectator;
 mod spill;
 mod splash_water;
+#[cfg(not(target_os = "android"))]
+mod split;
+#[cfg(target_os = "android")]
+#[path = "game/split_android.rs"]
 mod split;
 mod startup_menu;
 mod station_control;
@@ -21395,6 +21399,12 @@ impl Loading {
         let bundle = self.gui.as_ref().expect("the menu bundle was just set");
         #[cfg(target_os = "android")]
         if let Some(renderer) = &mut self.gles2 {
+            if let Err(error) = renderer.set_title_panorama(bundle.panorama.clone()) {
+                self.error = Some(Box::new(std::io::Error::other(
+                    format!("Could not install the GLES2 title panorama: {error}"),
+                )));
+                return;
+            }
             let generation = renderer.window_generation();
             if let Err(error) = renderer.invalidate_hud(generation) {
                 self.error = Some(Box::new(std::io::Error::other(
@@ -21562,7 +21572,10 @@ impl Loading {
             let generation = renderer.window_generation();
             let atlas = self.gui.as_ref().map(|gui| &gui.atlas).unwrap_or(&self.boot);
             let animation_tick = (self.started.elapsed().as_millis() / 50) as u64;
-            if let Err(error) = renderer.draw_pages_at(generation, &batch, atlas, size, animation_tick)
+            let panorama_yaw = frame.yaw;
+            if let Err(error) = renderer.draw_pages_at(
+                generation, &batch, atlas, size, animation_tick, panorama_yaw, 10.0,
+            )
                 .and_then(|()| renderer.present(generation))
             {
                 self.error = Some(Box::new(std::io::Error::other(

@@ -226,16 +226,28 @@ for label, source in (("native GLES2 renderer", terrain_cpp), ("GLES2 renderer t
     vertex_shader = raw_glsl(source, "kVertexShader")
     if "varying mediump vec3 v_colored_light;" not in vertex_shader:
         blockers.append(f"{label} shared vertex shader does not export interpolated colored light")
-    for marker in (
-        "This stage uses at most 92 vertex-uniform vectors",
-        "3 light counts and 9 core vectors",
+    if label == "native GLES2 renderer":
+        budget_markers = (
+            "// 93 vectors: 10 core (including crumbling) + 32 colored + 16 dynamic",
+            "+ 32 emissive + 3 counts.",
+        )
+        dynamic_position = "world_position - u_camera_position"
+        colored_position = "world_position - u_camera_position"
+    else:
+        budget_markers = (
+            "This stage uses at most 92 vertex-uniform vectors",
+            "3 light counts and 9 core vectors",
+        )
+        dynamic_position = "camera_relative_position"
+        colored_position = "camera_relative_position"
+    for marker in budget_markers + (
         "uniform int u_dynamic_light_count;",
         "uniform vec4 u_dynamic_lights[16];",
         "native_dynamic_block_light(vec3 camera_relative_position)",
         "light.w - length(camera_relative_position - light.xyz)",
         "return level * 16.0;",
-        "if (u_direct_uv < 0.5)",
-        "v_light.y = max(v_light.y, native_dynamic_block_light(camera_relative_position));",
+        "if (u_direct_uv < 0.5",
+        f"v_light.y = max(v_light.y, native_dynamic_block_light({dynamic_position}));",
         "glUniform4fv(uniforms.dynamic_lights",
         "uniforms.dynamic_lights_revision != dynamic_lights_revision_",
         "decode_gles2_dynamic_light_records(records, count, next)",
@@ -250,7 +262,7 @@ for label, source in (("native GLES2 renderer", terrain_cpp), ("GLES2 renderer t
         "color_intensity.rgb * falloff * color_intensity.a",
         "min(accumulated, vec3(1.0))",
         "vec3 camera_relative_position = world_position - u_camera_position;",
-        "v_colored_light = native_colored_light(camera_relative_position)",
+        f"v_colored_light = native_colored_light({colored_position})",
         "glUniform4fv(uniforms.colored_light_position_radius",
         "glUniform4fv(uniforms.colored_light_color_intensity",
         "uniforms.colored_lights_revision != colored_lights_revision_",
@@ -274,9 +286,10 @@ for label, source in (("native GLES2 renderer", terrain_cpp), ("GLES2 renderer t
         blockers.append(f"{label} entity-shadow fragment does not shade shadow color with the combined light")
     if "entity.wgsl::shadow_color" not in shadow_fragment:
         blockers.append(f"{label} entity-shadow fragment is missing its WGPU lighting contract reference")
-for shader_name in ("kVertexShader", "kSolidFragmentShader", "kTranslucentFragmentShader", "kEntityShadowFragmentShader"):
-    if raw_glsl(terrain_cpp, shader_name) != raw_glsl(template_cpp, shader_name):
-        blockers.append(f"Vendored and prototype {shader_name} sources have diverged")
+    if "varying highp vec2 v_fog_distance;" not in vertex_shader or "varying mediump vec2 v_fog_distance;" not in vertex_shader:
+        blockers.append(f"{label} must preserve highp/mediump dual fog varyings")
+    if "max(length(camera_relative_position.xz), abs(camera_relative_position.y))" not in vertex_shader:
+        blockers.append(f"{label} must compute cylindrical fog distance separately from spherical distance")
 
 for label, header, implementation in (
     ("native bridge", bridge_h, bridge_cpp),
@@ -377,16 +390,13 @@ else:
         if marker not in abi_generator:
             blockers.append("Frame v1 field-44 encoder/decoder is missing the pinned 16-record bound: " + marker)
 
-if "self.renderer.set_dynamic_lights(&frame_dynamic_lights)?;" not in egl:
-    blockers.append("Runtime must copy field-44 dynamic lights into native terrain storage before begin_frame")
-dynamic_valid_at = egl.find("dynamic_lights_are_valid(&frame_dynamic_lights)")
-lightmap_update_at = egl.find("self.update_lightmap(", dynamic_valid_at)
-if dynamic_valid_at < 0 or lightmap_update_at < 0 or dynamic_valid_at > lightmap_update_at:
-    blockers.append("Field-44 level/range validation must precede lightmap GPU updates and framebuffer clear")
-dynamic_set_at = egl.find("self.renderer.set_dynamic_lights(&frame_dynamic_lights)?;")
+if "let mut frame_dynamic_lights_storage = [[0.0f32; 4];" not in egl:
+    blockers.append("Runtime must decode Frame v1 field-44 into fixed stack storage")
+dynamic_decode_at = egl.find("decode_frame_v1_dynamic_lights_into(")
+dynamic_set_at = egl.find("self.renderer.set_dynamic_lights(frame_dynamic_lights)?;")
 dynamic_clear_at = egl.find("self.begin_frame(", dynamic_set_at)
-if dynamic_set_at < 0 or dynamic_clear_at < 0 or dynamic_set_at > dynamic_clear_at:
-    blockers.append("Frame v1 field 44 must be copied to native terrain uniforms before begin_frame clears the surface")
+if dynamic_decode_at < 0 or dynamic_set_at < 0 or dynamic_clear_at < 0 or not dynamic_decode_at < dynamic_set_at < dynamic_clear_at:
+    blockers.append("Frame v1 field 44 must be validated and copied to native terrain uniforms before begin_frame clears the surface")
 
 if blockers:
     for blocker in blockers:

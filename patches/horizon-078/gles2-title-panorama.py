@@ -130,7 +130,19 @@ rt = rt.replace("self.title_panorama_context_generation == self.context_generati
 rt = rt.replace("self.title_panorama_context_generation = self.context_generation;", "self.title_panorama_context_generation = Some(self.context_generation);")
 rt = rt.replace("self.title_panorama_context_generation = generation;", "self.title_panorama_context_generation = Some(generation);")
 rt = once(rt, "    hud_ready: bool,\n", "    hud_ready: bool,\n    title_panorama: Option<Arc<horizon_client::gfx::panorama::Faces>>,\n    title_panorama_context_generation: Option<u64>,\n", "Runtime panorama recovery fields")
-rt = once(rt, "surface_attached: true, initialized: false, hud_ready: false,\n", "surface_attached: true, initialized: false, hud_ready: false,\n            title_panorama: None, title_panorama_context_generation: None,\n", "Runtime panorama initialization")
+runtime_panorama_init = "title_panorama: None, title_panorama_context_generation: None,"
+if runtime_panorama_init not in rt:
+    anchors = (
+        "surface_attached: true, initialized: false, hud_ready: false,\n",
+        "surface_attached: true, initialized: false, lightmap_valid: false, hud_ready: false,\n",
+    )
+    matches = [anchor for anchor in anchors if rt.count(anchor) == 1]
+    if len(matches) != 1:
+        raise SystemExit("Runtime panorama initialization: expected one known constructor anchor")
+    anchor = matches[0]
+    rt = rt.replace(anchor, anchor + "            " + runtime_panorama_init + "\n", 1)
+elif rt.count(runtime_panorama_init) != 1:
+    raise SystemExit("Runtime panorama initialization is duplicated")
 
 projection_helper = """fn title_panorama_view_proj(width: u32, height: u32, yaw: f32, pitch: f32) -> Result<[f32; 16], String> {
     if width == 0 || height == 0 || !yaw.is_finite() || !pitch.is_finite() {
@@ -248,7 +260,28 @@ rt = in_method(rt, "    pub(crate) fn draw_pages_at(\n", "    pub(crate) fn pres
 def patch_game_frame(method: str) -> str:
     method = once(method, '        let unsupported = if frame.title {\n            Some("title panorama frames")\n        } else if !frame.hud.inline_profiles.is_empty() {\n', '        let unsupported = if !frame.hud.inline_profiles.is_empty() {\n', "Frame.title fail-closed gate")
     method = once(method, "        let drawable_size = self.egl.resize()?;\n", "        let drawable_size = self.egl.resize()?;\n        let title_view_proj = if frame.title {\n            self.ensure_title_panorama_current()?;\n            Some(title_panorama_view_proj(drawable_size[0], drawable_size[1], frame.yaw, frame.pitch)?)\n        } else { None };\n", "Game title panorama pre-clear validation")
-    method = once(method, "        let framebuffer_size = self.begin_frame(generation, frame_clear)?;\n", "        let framebuffer_size = self.begin_frame(generation, frame_clear)?;\n        if let Some(view_proj) = title_view_proj.as_ref() {\n            self.renderer.draw_title_panorama(view_proj)?;\n        }\n", "Game title panorama draw")
+    panorama_draw = """        if let Some(view_proj) = title_view_proj.as_ref() {
+            self.renderer.draw_title_panorama(view_proj)?;
+        }
+"""
+    sky_draw = """        if draw_vanilla_sky {
+            self.renderer.draw_sky_background(&sky_inverse_view, aspect, frame_view.tan_half_fov,
+                &native_fog_color, &frame_sky.sky_color, &frame_sky.sunrise_color,
+                &sky_sunrise_fan, sky_fog_end, cloud_fog_end, false)?;
+        }
+"""
+    if panorama_draw not in method:
+        if method.count(sky_draw) == 1:
+            method = method.replace(sky_draw, sky_draw + panorama_draw, 1)
+        else:
+            method = once(
+                method,
+                "        let framebuffer_size = self.begin_frame(generation, frame_clear)?;\n",
+                "        let framebuffer_size = self.begin_frame(generation, frame_clear)?;\n" + panorama_draw,
+                "Game title panorama draw",
+            )
+    elif method.count(panorama_draw) != 1:
+        raise SystemExit("Game title panorama draw is duplicated")
     return method
 rt = in_method(rt, "    pub(crate) fn render_terrain_and_hud(\n", "    pub(crate) fn update_lightmap(", patch_game_frame, "Game Frame.title panorama path")
 runtime.write_text(rt, encoding="utf-8")

@@ -1561,25 +1561,43 @@ pub fn decode_entity_vertices(bytes: &[u8], element_count: u32) -> Result<Vec<cr
     Ok(output)
 }}
 
-pub fn decode_dynamic_lights(bytes: &[u8], element_count: u32) -> Result<Vec<[f32; 4]>, FrameError> {{
+pub fn decode_dynamic_lights_into(
+    bytes: &[u8],
+    element_count: u32,
+    output: &mut [[f32; 4]; MAX_DYNAMIC_LIGHTS],
+) -> Result<usize, FrameError> {{
     const STRIDE: usize = 16;
     let count = usize::try_from(element_count).map_err(|_| FrameError::FieldTooLarge)?;
+    if count > MAX_DYNAMIC_LIGHTS {{ return Err(FrameError::FieldTooLarge); }}
     let expected = count.checked_mul(STRIDE).ok_or(FrameError::FieldTooLarge)?;
     if bytes.len() != expected {{ return Err(FrameError::InvalidStride); }}
-    let mut output = Vec::new();
-    if count > MAX_DYNAMIC_LIGHTS {{ return Err(FrameError::FieldTooLarge); }}
-    output.try_reserve_exact(count.min(MAX_DYNAMIC_LIGHTS)).map_err(|_| FrameError::FieldTooLarge)?;
-    for record in bytes.chunks_exact(STRIDE).take(MAX_DYNAMIC_LIGHTS) {{
-        let read_f32 = |offset: usize| {{ let mut raw = [0u8; 4]; raw.copy_from_slice(&record[offset..offset + 4]); f32::from_le_bytes(raw) }};
-        output.push([read_f32(0), read_f32(4), read_f32(8), read_f32(12)]);
+    let mut next = [[0.0f32; 4]; MAX_DYNAMIC_LIGHTS];
+    for (index, record) in bytes.chunks_exact(STRIDE).enumerate() {{
+        let read_f32 = |offset: usize| {{
+            let mut raw = [0u8; 4];
+            raw.copy_from_slice(&record[offset..offset + 4]);
+            f32::from_le_bytes(raw)
+        }};
+        let light = [read_f32(0), read_f32(4), read_f32(8), read_f32(12)];
+        if !light.iter().all(|value| value.is_finite()) {{ return Err(FrameError::NonFinite); }}
+        if !(1.0..=15.0).contains(&light[3]) || light[3].fract() != 0.0 {{
+            return Err(FrameError::InvalidCount);
+        }}
+        next[index] = light;
     }}
+    output[..count].copy_from_slice(&next[..count]);
+    Ok(count)
+}}
+
+pub fn decode_dynamic_lights(bytes: &[u8], element_count: u32) -> Result<Vec<[f32; 4]>, FrameError> {{
+    let mut fixed = [[0.0f32; 4]; MAX_DYNAMIC_LIGHTS];
+    let count = decode_dynamic_lights_into(bytes, element_count, &mut fixed)?;
+    let mut output = Vec::new();
+    output.try_reserve_exact(count).map_err(|_| FrameError::FieldTooLarge)?;
+    output.extend_from_slice(&fixed[..count]);
     Ok(output)
 }}
 
-/// Decode Frame field 45 into fixed Runtime-owned storage. Native visual lights
-/// are bounded to 16 records and each record is two vec4 values: camera-relative
-/// position/radius followed by RGB/intensity. The fixed output avoids a per-frame
-/// allocation on API-22 devices.
 pub fn decode_colored_lights_into(
     bytes: &[u8],
     element_count: u32,
@@ -3638,18 +3656,27 @@ mod tests {{
     }}
 
     #[test]
-    fn dynamic_light_decoder_rejects_more_than_the_native_sixteen_light_limit() {{
+    fn dynamic_light_decoder_uses_fixed_storage_and_rejects_invalid_records_atomically() {{
         let mut bytes = Vec::new();
-        for index in 0..17u32 {{
+        for index in 0..16u32 {{
             for value in [index as f32, 2.0, 3.0, 15.0] {{ bytes.extend_from_slice(&value.to_le_bytes()); }}
         }}
-        assert_eq!(decode_dynamic_lights(&bytes, 17).unwrap_err(), FrameError::FieldTooLarge);
-        let maximum_payload = &bytes[..16 * 16];
-        let decoded = decode_dynamic_lights(maximum_payload, 16).unwrap();
-        assert_eq!(decoded.len(), 16);
-        assert_eq!(decoded[0], [0.0, 2.0, 3.0, 15.0]);
-        assert_eq!(decoded[15], [15.0, 2.0, 3.0, 15.0]);
-        assert_eq!(decode_dynamic_lights(&maximum_payload[..maximum_payload.len() - 1], 16).unwrap_err(), FrameError::InvalidStride);
+        let mut output = [[-9.0f32; 4]; MAX_DYNAMIC_LIGHTS];
+        let count = decode_dynamic_lights_into(&bytes, 16, &mut output).unwrap();
+        assert_eq!(count, 16);
+        assert_eq!(output[0], [0.0, 2.0, 3.0, 15.0]);
+        assert_eq!(output[15], [15.0, 2.0, 3.0, 15.0]);
+        assert_eq!(decode_dynamic_lights_into(&bytes[..bytes.len() - 1], 16, &mut output), Err(FrameError::InvalidStride));
+        assert_eq!(decode_dynamic_lights_into(&bytes, 17, &mut output), Err(FrameError::FieldTooLarge));
+        let preserved = output;
+        let invalid_level = [0.0f32, 0.0, 0.0, 15.5].iter()
+            .flat_map(|value| value.to_le_bytes()).collect::<Vec<_>>();
+        assert_eq!(decode_dynamic_lights_into(&invalid_level, 1, &mut output), Err(FrameError::InvalidCount));
+        assert_eq!(output, preserved);
+        let non_finite = [f32::NAN, 0.0, 0.0, 1.0].iter()
+            .flat_map(|value| value.to_le_bytes()).collect::<Vec<_>>();
+        assert_eq!(decode_dynamic_lights_into(&non_finite, 1, &mut output), Err(FrameError::NonFinite));
+        assert_eq!(output, preserved);
     }}
 
     #[test]

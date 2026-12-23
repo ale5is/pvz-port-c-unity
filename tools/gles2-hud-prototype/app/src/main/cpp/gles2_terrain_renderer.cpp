@@ -438,11 +438,24 @@ void main() {
         vec2 base_cell = floor((a_atlas_origin * u_atlas_size - 1.0) / cell_size + 0.5);
         float base_layer = base_cell.y * columns + base_cell.x;
         float overlay_layer = -1.0;
-        for (int i = 0; i < 32; ++i) {
-            if (i >= u_emissive_layer_count) break;
-            if (abs(u_emissive_layers[i].x - base_layer) < 0.5) {
-                overlay_layer = u_emissive_layers[i].y;
-                break;
+        // Field 46 is strictly sorted by base layer. A fixed six-step
+        // lower-bound search avoids 32 comparisons for every terrain vertex.
+        int low = 0;
+        int high = u_emissive_layer_count;
+        for (int step = 0; step < 6; ++step) {
+            if (low < high) {
+                int middle = low + (high - low) / 2;
+                if (u_emissive_layers[middle].x < base_layer) {
+                    low = middle + 1;
+                } else {
+                    high = middle;
+                }
+            }
+        }
+        if (low < u_emissive_layer_count) {
+            float candidate_layer = u_emissive_layers[low].x;
+            if (abs(candidate_layer - base_layer) < 0.5) {
+                overlay_layer = u_emissive_layers[low].y;
             }
         }
         if (overlay_layer >= 0.0 && columns > 0.0) {
@@ -1175,6 +1188,16 @@ bool Gles2TerrainRenderer::create_programs() {
     if (extensions_error != GL_NO_ERROR) {
         std::snprintf(error_, sizeof(error_), "glGetString(GL_EXTENSIONS) failed: 0x%x",
                       extensions_error);
+        return false;
+    }
+    GLint max_varying_vectors = 0;
+    clear_gl_errors();
+    glGetIntegerv(GL_MAX_VARYING_VECTORS, &max_varying_vectors);
+    const GLenum varying_query_error = glGetError();
+    if (varying_query_error != GL_NO_ERROR || max_varying_vectors < 12) {
+        std::snprintf(error_, sizeof(error_),
+                      "GLES2 terrain shaders require 12 varying vectors; driver reports %d (query error 0x%x)",
+                      max_varying_vectors, varying_query_error);
         return false;
     }
     const bool derivatives = has_gl_extension(extensions, "GL_OES_standard_derivatives");
@@ -2259,8 +2282,7 @@ bool Gles2TerrainRenderer::set_emissive_layers(
     }
     if (!gles2_emissive_layers_highp_supported(
             count, atlas_width_, atlas_height_, fragment_highp_available_)) {
-        std::snprintf(error_, sizeof(error_),
-                      "Frame v1 emissive layers require fragment highp for atlases larger than 512 px");
+        std::snprintf(error_, sizeof(error_), "Frame v1 emissive layers disabled: fragment highp unavailable for atlas %ux%u (mediump limit 512 px)", atlas_width_, atlas_height_);
         return false;
     }
     if (!gles2_emissive_layers_changed(emissive_layer_count_, emissive_layers_, count, next)) {

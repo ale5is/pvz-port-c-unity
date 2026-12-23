@@ -187,11 +187,42 @@ int main() {
     emissive_layers.payload.payload_bytes = 16u;
     emissive_layers.payload.data = payload;
     assert(validate_frame(&frame, 9u));
+    emissive_layers.value_type = 28u;
+    assert(validate_frame(&frame, 9u).error == FrameError::WrongValueType);
+    emissive_layers.value_type = 29u;
+    emissive_layers.payload.element_stride = 8u;
+    assert(validate_frame(&frame, 9u).error == FrameError::InvalidStride);
+    emissive_layers.payload.element_stride = 16u;
+    assert(validate_frame(&frame, 9u));
+    alignas(8) std::uint32_t full_emissive_records[128]{};
+    for (std::uint32_t index = 0; index < 32u; ++index) {
+        full_emissive_records[index * 4u] = index;
+        full_emissive_records[index * 4u + 1u] = index + 64u;
+    }
     emissive_layers.payload.element_count = 32u;
     emissive_layers.payload.payload_bytes = 512u;
+    emissive_layers.payload.data = full_emissive_records;
     assert(validate_frame(&frame, 9u));
+    alignas(8) std::uint32_t emissive_records[8] = {
+        2u, 9u, 0u, 0u,
+        7u, 11u, 0u, 0u,
+    };
+    emissive_layers.payload.element_count = 2u;
+    emissive_layers.payload.payload_bytes = sizeof(emissive_records);
+    emissive_layers.payload.data = emissive_records;
+    assert(validate_frame(&frame, 9u));
+    emissive_records[2] = 1u;
+    assert(validate_frame(&frame, 9u).error == FrameError::InvalidCount);
+    emissive_records[2] = 0u;
+    emissive_records[4] = 2u;
+    assert(validate_frame(&frame, 9u).error == FrameError::InvalidCount);
+    emissive_records[4] = 7u;
+    emissive_records[1] = 0x8000u;
+    assert(validate_frame(&frame, 9u).error == FrameError::InvalidCount);
+    emissive_records[1] = 9u;
     emissive_layers.payload.element_count = 33u;
     emissive_layers.payload.payload_bytes = 528u;
+    emissive_layers.payload.data = full_emissive_records;
     const auto too_many_emissive_layers = validate_frame(&frame, 9u);
     assert(too_many_emissive_layers.error == FrameError::FieldTooLarge &&
         too_many_emissive_layers.field_id == 46u);

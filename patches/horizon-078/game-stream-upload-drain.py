@@ -280,13 +280,17 @@ elif "let mut budget = (!fast_path).then(|| {" not in game_text:
 if module.exists():
     current = module.read_text(encoding="utf-8")
     if current != module_text:
-        normalized = current.replace(
-            "let mut budget = budget.expect(",
-            "let budget = budget.expect(",
-            1,
+        required_existing = (
+            "pub(super) fn defer_retries(",
+            "pub(super) fn retry_deferred(",
+            "pub(super) fn section_mesh_capacity_bytes(",
+            "pub(super) struct DrainOutcome",
+            "pub(super) fn drain<Mesh, Error>(",
         )
-        if normalized != module_text:
-            raise SystemExit(f"Generated helper already exists with different contents: {module}")
+        if any(marker not in current for marker in required_existing):
+            raise SystemExit(f"Existing stream upload helper has an unknown API shape: {module}")
+        # A known older helper is upgraded to the canonical bounded queue
+        # implementation below; do not reject clean Horizon snapshots.
 
 game.write_text(game_text, encoding="utf-8")
 remote.write_text(remote_text, encoding="utf-8")

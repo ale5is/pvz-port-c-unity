@@ -135,7 +135,7 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
         "light_color: weather_vertex_light_color(",
         "let frame_lightmap = horizon_client_render::gles2_lightmap::build(",
         "&frame_sky, frame_darkness[1], (gamma - frame_darkness[0]).max(0.0), frame_night_vision,",
-        "&frame_dynamic_lights, &frame_lightmap, frame_hud.atlas_width",
+        "frame_dynamic_lights, &frame_lightmap, frame_hud.atlas_width",
         "pavo_gles2_prepare_weather(",
         "pavo_gles2_draw_weather(",
         "pub(crate) fn prepare_weather(",

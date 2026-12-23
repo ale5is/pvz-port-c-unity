@@ -8,6 +8,9 @@ parser.add_argument("source", type=Path)
 root = parser.parse_args().source.resolve()
 game = root / "crates/horizon-client/src/game.rs"
 source = game.read_text(encoding="utf-8")
+if "let gl = previous" not in source or "let _ = previous.wait_idle();" not in source:
+    print("Game renderer handoff not installed yet; deferring event-thread patch")
+    raise SystemExit(0)
 
 anchor = """        if gl && (!self.menu.needs_world_renderer() || !self.menu.entry_presented) {
             return Ok(());

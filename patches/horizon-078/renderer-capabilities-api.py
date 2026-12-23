@@ -436,15 +436,20 @@ if loading_start < 0 or loading_sample_start < 0 or loading_sample_end < 0:
     raise SystemExit("Could not isolate Loading::about_to_wait GPU timing sample")
 loading_sample = m[loading_sample_start:loading_sample_end]
 gpu_sample = "            let gpu_times = horizon_render_api::RenderBackend::take_gpu_times(renderer);\n"
-if loading_sample.count(gpu_sample) == 0:
+gpu_sample_count = loading_sample.count(gpu_sample)
+if gpu_sample_count == 0:
     frame_stats_anchor = "            if let Some(frame_ms) = frame_ms {\n"
     if loading_sample.count(frame_stats_anchor) != 1:
         raise SystemExit("Loading::about_to_wait must contain one frame-stats anchor for the GPU sample")
     if loading_sample.count("if let Some(renderer) = &mut self.renderer") != 1:
         raise SystemExit("Loading::about_to_wait must contain one WGPU renderer sample owner")
     loading_sample = loading_sample.replace(frame_stats_anchor, gpu_sample + frame_stats_anchor, 1)
-elif loading_sample.count(gpu_sample) != 1:
-    raise SystemExit("Loading::about_to_wait GPU sample drain is duplicated")
+elif gpu_sample_count > 1:
+    # Some older pinned sources already contain repeated identical drains.
+    # Keep the first owner and remove later duplicates deterministically.
+    first = loading_sample.find(gpu_sample)
+    keep_end = first + len(gpu_sample)
+    loading_sample = loading_sample[:keep_end] + loading_sample[keep_end:].replace(gpu_sample, "")
 if loading_sample.index(gpu_sample) > loading_sample.index("if let Some(frame_ms) = frame_ms {"):
     raise SystemExit("Loading GPU samples must be drained before frame-graph recording")
 m = m[:loading_sample_start] + loading_sample + m[loading_sample_end:]

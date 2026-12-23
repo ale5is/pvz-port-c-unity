@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <string>
 
 namespace pavo {
@@ -16,6 +17,40 @@ void main() {
     gl_Position = vec4(a_position, 0.0, 1.0);
 }
 )GLSL";
+
+constexpr char kPanoramaVertexShader[] = R"GLSL(
+attribute vec3 a_position;
+uniform mat4 u_view_proj;
+varying mediump vec3 v_direction;
+void main() {
+    v_direction = a_position;
+    gl_Position = u_view_proj * vec4(a_position, 1.0);
+}
+)GLSL";
+
+constexpr char kPanoramaFragmentShader[] = R"GLSL(
+precision mediump float;
+uniform samplerCube u_panorama;
+varying mediump vec3 v_direction;
+void main() {
+    gl_FragColor = textureCube(u_panorama, v_direction);
+}
+)GLSL";
+
+constexpr GLfloat kPanoramaCubeVertices[] = {
+    -1.0f, -1.0f,  1.0f,  -1.0f,  1.0f,  1.0f,   1.0f,  1.0f,  1.0f,
+    -1.0f, -1.0f,  1.0f,   1.0f,  1.0f,  1.0f,   1.0f, -1.0f,  1.0f,
+     1.0f, -1.0f,  1.0f,   1.0f,  1.0f,  1.0f,   1.0f,  1.0f, -1.0f,
+     1.0f, -1.0f,  1.0f,   1.0f,  1.0f, -1.0f,   1.0f, -1.0f, -1.0f,
+     1.0f, -1.0f, -1.0f,   1.0f,  1.0f, -1.0f,  -1.0f,  1.0f, -1.0f,
+     1.0f, -1.0f, -1.0f,  -1.0f,  1.0f, -1.0f,  -1.0f, -1.0f, -1.0f,
+    -1.0f, -1.0f, -1.0f,  -1.0f,  1.0f, -1.0f,  -1.0f,  1.0f,  1.0f,
+    -1.0f, -1.0f, -1.0f,  -1.0f,  1.0f,  1.0f,  -1.0f, -1.0f,  1.0f,
+    -1.0f,  1.0f,  1.0f,  -1.0f,  1.0f, -1.0f,   1.0f,  1.0f, -1.0f,
+    -1.0f,  1.0f,  1.0f,   1.0f,  1.0f, -1.0f,   1.0f,  1.0f,  1.0f,
+    -1.0f, -1.0f, -1.0f,  -1.0f, -1.0f,  1.0f,   1.0f, -1.0f,  1.0f,
+    -1.0f, -1.0f, -1.0f,   1.0f, -1.0f,  1.0f,   1.0f, -1.0f, -1.0f,
+};
 
 // sunrise_weight_full is the exact Moller-Trumbore normal formulation in
 // terrain.wgsl. Its sixteen triangle iterations are emitted with literal
@@ -329,16 +364,261 @@ bool Gles2SkyBackground::draw(const float inverse_view[16], float aspect, float 
     return true;
 }
 
+bool Gles2SkyBackground::initialize_title_panorama() {
+    if (panorama_program_ && panorama_vertex_buffer_ && panorama_texture_) return true;
+    error_[0] = '\0';
+    while (glGetError() != GL_NO_ERROR) {}
+    GLint max_cube_size = 0;
+    GLint texture_units = 0;
+    GLint vertex_attributes = 0;
+    glGetIntegerv(GL_MAX_CUBE_MAP_TEXTURE_SIZE, &max_cube_size);
+    glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &texture_units);
+    glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &vertex_attributes);
+    if (max_cube_size < 1 || texture_units < 1 || vertex_attributes < 1) {
+        std::snprintf(error_, sizeof(error_), "GLES2 title panorama requires cube maps, one fragment texture unit and one vertex attribute");
+        return false;
+    }
+    const GLuint vertex = compile_shader(GL_VERTEX_SHADER, kPanoramaVertexShader, error_, sizeof(error_));
+    if (!vertex) return false;
+    const GLuint fragment = compile_shader(GL_FRAGMENT_SHADER, kPanoramaFragmentShader, error_, sizeof(error_));
+    if (!fragment) {
+        glDeleteShader(vertex);
+        return false;
+    }
+    const GLuint program = glCreateProgram();
+    if (!program) {
+        glDeleteShader(vertex);
+        glDeleteShader(fragment);
+        std::snprintf(error_, sizeof(error_), "Could not allocate GLES2 title panorama program");
+        return false;
+    }
+    glAttachShader(program, vertex);
+    glAttachShader(program, fragment);
+    glBindAttribLocation(program, 0, "a_position");
+    glLinkProgram(program);
+    glDeleteShader(vertex);
+    glDeleteShader(fragment);
+    GLint linked = GL_FALSE;
+    glGetProgramiv(program, GL_LINK_STATUS, &linked);
+    if (linked != GL_TRUE) {
+        GLchar log[192]{};
+        GLsizei length = 0;
+        glGetProgramInfoLog(program, sizeof(log), &length, log);
+        std::snprintf(error_, sizeof(error_), "GLES2 title panorama program link failed: %.*s", int(length), log);
+        glDeleteProgram(program);
+        return false;
+    }
+    const GLint view_proj = glGetUniformLocation(program, "u_view_proj");
+    const GLint sampler = glGetUniformLocation(program, "u_panorama");
+    if (view_proj < 0 || sampler < 0) {
+        glDeleteProgram(program);
+        std::snprintf(error_, sizeof(error_), "GLES2 title panorama shader is missing a required uniform");
+        return false;
+    }
+
+    GLint previous_array_buffer = 0;
+    GLint previous_active_texture = 0;
+    GLint previous_cube_binding = 0;
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previous_array_buffer);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &previous_active_texture);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, &previous_cube_binding);
+    GLuint buffer = 0;
+    GLuint texture = 0;
+    glGenBuffers(1, &buffer);
+    glBindBuffer(GL_ARRAY_BUFFER, buffer);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(kPanoramaCubeVertices), kPanoramaCubeVertices, GL_STATIC_DRAW);
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, texture);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    const GLenum gl_error = glGetError();
+    glBindTexture(GL_TEXTURE_CUBE_MAP, static_cast<GLuint>(previous_cube_binding));
+    glActiveTexture(static_cast<GLenum>(previous_active_texture));
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previous_array_buffer));
+    if (!buffer || !texture || gl_error != GL_NO_ERROR) {
+        if (buffer) glDeleteBuffers(1, &buffer);
+        if (texture) glDeleteTextures(1, &texture);
+        glDeleteProgram(program);
+        std::snprintf(error_, sizeof(error_), "GLES2 title panorama resource initialization failed (0x%x)", gl_error);
+        return false;
+    }
+    panorama_program_ = program;
+    panorama_vertex_buffer_ = buffer;
+    panorama_texture_ = texture;
+    panorama_view_proj_ = view_proj;
+    panorama_sampler_ = sampler;
+    panorama_ready_ = false;
+    error_[0] = '\0';
+    return true;
+}
+
+bool Gles2SkyBackground::set_title_panorama(std::uint32_t size, const std::uint8_t* rgba, std::size_t length) {
+    if (!panorama_program_ || !panorama_texture_ || !rgba || size == 0) {
+        std::snprintf(error_, sizeof(error_), "GLES2 title panorama is not initialized or has empty input");
+        return false;
+    }
+    GLint max_cube_size = 0;
+    glGetIntegerv(GL_MAX_CUBE_MAP_TEXTURE_SIZE, &max_cube_size);
+    if (max_cube_size < 1 || size > static_cast<std::uint32_t>(max_cube_size)) {
+        std::snprintf(error_, sizeof(error_), "Title panorama face size %u exceeds GLES2 cube-map limit %d", size, max_cube_size);
+        return false;
+    }
+    const std::size_t side = static_cast<std::size_t>(size);
+    if (side > std::numeric_limits<std::size_t>::max() / side / 4u) {
+        std::snprintf(error_, sizeof(error_), "Title panorama face byte count overflows size_t");
+        return false;
+    }
+    const std::size_t face_bytes = side * side * 4u;
+    if (face_bytes > std::numeric_limits<std::size_t>::max() / 6u || length != face_bytes * 6u) {
+        std::snprintf(error_, sizeof(error_), "Title panorama pixel buffer must contain exactly six RGBA faces");
+        return false;
+    }
+    while (glGetError() != GL_NO_ERROR) {}
+    GLint previous_active_texture = 0;
+    GLint previous_cube_binding = 0;
+    GLint previous_unpack_alignment = 4;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &previous_active_texture);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, &previous_cube_binding);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &previous_unpack_alignment);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, panorama_texture_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    for (int face = 0; face < 6; ++face) {
+        glTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, GL_RGBA,
+            static_cast<GLsizei>(size), static_cast<GLsizei>(size), 0, GL_RGBA,
+            GL_UNSIGNED_BYTE, rgba + face_bytes * static_cast<std::size_t>(face));
+    }
+    const GLenum gl_error = glGetError();
+    glPixelStorei(GL_UNPACK_ALIGNMENT, previous_unpack_alignment);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, static_cast<GLuint>(previous_cube_binding));
+    glActiveTexture(static_cast<GLenum>(previous_active_texture));
+    if (gl_error != GL_NO_ERROR) {
+        panorama_ready_ = false;
+        std::snprintf(error_, sizeof(error_), "GLES2 title panorama upload failed (0x%x)", gl_error);
+        return false;
+    }
+    panorama_ready_ = true;
+    error_[0] = '\0';
+    return true;
+}
+
+bool Gles2SkyBackground::draw_title_panorama(const float view_proj[16]) {
+    if (!panorama_program_ || !panorama_vertex_buffer_ || !panorama_texture_ || !panorama_ready_ || !view_proj) {
+        std::snprintf(error_, sizeof(error_), "GLES2 title panorama draw requested before six faces were uploaded");
+        return false;
+    }
+    if (!std::all_of(view_proj, view_proj + 16, [](float value) { return std::isfinite(value); })) {
+        std::snprintf(error_, sizeof(error_), "GLES2 title panorama matrix contains non-finite values");
+        return false;
+    }
+    while (glGetError() != GL_NO_ERROR) {}
+    GLint viewport[4]{};
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    if (viewport[2] <= 0 || viewport[3] <= 0) {
+        std::snprintf(error_, sizeof(error_), "GLES2 title panorama requires a non-empty viewport");
+        return false;
+    }
+    const GLboolean depth_enabled = glIsEnabled(GL_DEPTH_TEST);
+    const GLboolean blend_enabled = glIsEnabled(GL_BLEND);
+    const GLboolean cull_enabled = glIsEnabled(GL_CULL_FACE);
+    const GLboolean scissor_enabled = glIsEnabled(GL_SCISSOR_TEST);
+    GLboolean depth_mask = GL_TRUE;
+    GLboolean color_mask[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+    GLint depth_func = GL_LESS;
+    GLint previous_program = 0;
+    GLint previous_array_buffer = 0;
+    GLint previous_active_texture = 0;
+    GLint previous_cube_binding = 0;
+    GLint attribute_buffer = 0;
+    GLint attribute_size = 4;
+    GLint attribute_type = GL_FLOAT;
+    GLint attribute_normalized = GL_FALSE;
+    GLint attribute_stride = 0;
+    GLint attribute_enabled = GL_FALSE;
+    void* attribute_pointer = nullptr;
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_mask);
+    glGetBooleanv(GL_COLOR_WRITEMASK, color_mask);
+    glGetIntegerv(GL_DEPTH_FUNC, &depth_func);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &previous_program);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &previous_array_buffer);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &previous_active_texture);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_CUBE_MAP, &previous_cube_binding);
+    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING, &attribute_buffer);
+    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_SIZE, &attribute_size);
+    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_TYPE, &attribute_type);
+    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &attribute_normalized);
+    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_STRIDE, &attribute_stride);
+    glGetVertexAttribiv(0, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &attribute_enabled);
+    glGetVertexAttribPointerv(0, GL_VERTEX_ATTRIB_ARRAY_POINTER, &attribute_pointer);
+
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(GL_FALSE);
+    glUseProgram(panorama_program_);
+    glUniformMatrix4fv(panorama_view_proj_, 1, GL_FALSE, view_proj);
+    glUniform1i(panorama_sampler_, 0);
+    glBindTexture(GL_TEXTURE_CUBE_MAP, panorama_texture_);
+    glBindBuffer(GL_ARRAY_BUFFER, panorama_vertex_buffer_);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), nullptr);
+    glDrawArrays(GL_TRIANGLES, 0, 36);
+
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(attribute_buffer));
+    glVertexAttribPointer(0, attribute_size, static_cast<GLenum>(attribute_type),
+        static_cast<GLboolean>(attribute_normalized), attribute_stride, attribute_pointer);
+    if (attribute_enabled) glEnableVertexAttribArray(0); else glDisableVertexAttribArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(previous_array_buffer));
+    glBindTexture(GL_TEXTURE_CUBE_MAP, static_cast<GLuint>(previous_cube_binding));
+    glActiveTexture(static_cast<GLenum>(previous_active_texture));
+    glUseProgram(static_cast<GLuint>(previous_program));
+    glDepthFunc(static_cast<GLenum>(depth_func));
+    glDepthMask(depth_mask);
+    glColorMask(color_mask[0], color_mask[1], color_mask[2], color_mask[3]);
+    if (depth_enabled) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+    if (blend_enabled) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+    if (cull_enabled) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+    if (scissor_enabled) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+    const GLenum gl_error = glGetError();
+    if (gl_error != GL_NO_ERROR) {
+        std::snprintf(error_, sizeof(error_), "GLES2 title panorama draw failed (0x%x)", gl_error);
+        return false;
+    }
+    error_[0] = '\0';
+    return true;
+}
+
 void Gles2SkyBackground::abandon_context() noexcept {
     program_ = 0;
     vertex_buffer_ = 0;
+    panorama_program_ = 0;
+    panorama_vertex_buffer_ = 0;
+    panorama_texture_ = 0;
+    panorama_view_proj_ = -1;
+    panorama_sampler_ = -1;
+    panorama_ready_ = false;
 }
 
 void Gles2SkyBackground::release() {
     if (vertex_buffer_) glDeleteBuffers(1, &vertex_buffer_);
     if (program_) glDeleteProgram(program_);
+    if (panorama_vertex_buffer_) glDeleteBuffers(1, &panorama_vertex_buffer_);
+    if (panorama_texture_) glDeleteTextures(1, &panorama_texture_);
+    if (panorama_program_) glDeleteProgram(panorama_program_);
     vertex_buffer_ = 0;
     program_ = 0;
+    panorama_vertex_buffer_ = 0;
+    panorama_texture_ = 0;
+    panorama_program_ = 0;
+    panorama_view_proj_ = -1;
+    panorama_sampler_ = -1;
+    panorama_ready_ = false;
 }
 
 }  // namespace pavo

@@ -97,14 +97,28 @@ void pavo_gles2_remove_section(PavoGles2Handle* handle, const std::int32_t key[3
 int pavo_gles2_set_lod_cutout(PavoGles2Handle* handle, const std::int32_t* columns, std::size_t count);
 int pavo_gles2_set_section_lod_retiring(PavoGles2Handle* handle, const std::int32_t key[3], int retiring);
 void pavo_gles2_clear_sections(PavoGles2Handle* handle);
+int pavo_gles2_set_dynamic_lights(PavoGles2Handle* handle,
+    const float* camera_relative_position_level_records, std::size_t count);
+int pavo_gles2_set_frame_shader_state(PavoGles2Handle* handle,
+    float game_clock, float shader_game_time, const float end_portal_sprites[8]);
+// Shared precision gate for EnergySwirl and EndPortal atlas sampling. Returns
+// zero for invalid dimensions, unavailable shader program or mediump atlas >512.
+int pavo_gles2_supports_energy_swirl(
+    PavoGles2Handle* handle, int atlas_width, int atlas_height);
 int pavo_gles2_set_colored_lights(PavoGles2Handle* handle,
     const float* interleaved_position_radius_color_intensity, std::size_t count);
+int pavo_gles2_set_emissive_layers(PavoGles2Handle* handle,
+    const std::uint32_t* base_overlay_reserved_records, std::size_t count);
 int pavo_gles2_initialize_sky_background(PavoGles2Handle* handle);
 int pavo_gles2_draw_sky_background(
     PavoGles2Handle* handle, const float inverse_view[16], float aspect,
     float tan_half_fov, const float fog_color[4], const float sky_color[3],
     const float sunrise[4], const float sunrise_fan[128], float sky_fog_end,
     float cloud_fog_end, int dark_disc);
+int pavo_gles2_initialize_title_panorama(PavoGles2Handle* handle);
+int pavo_gles2_set_title_panorama(PavoGles2Handle* handle, std::uint32_t size,
+    const std::uint8_t* rgba, std::size_t length);
+int pavo_gles2_draw_title_panorama(PavoGles2Handle* handle, const float view_proj[16]);
 int pavo_gles2_draw_sections(
     PavoGles2Handle* handle,
     const float mvp[16],

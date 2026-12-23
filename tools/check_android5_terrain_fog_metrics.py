@@ -59,12 +59,17 @@ def check_renderer(source: str, label: str) -> None:
             raise SystemExit(f"FAIL: {shader_label} must export matching highp/mediump fog-distance varyings")
 
     require_dual_precision_distance(vertex, label + " vertex shader")
+    colored_light_marker = (
+        "v_colored_light = native_colored_light(camera_relative_position);"
+        if label == "GLES2 prototype"
+        else "v_colored_light = native_colored_light(world_position - u_camera_position);"
+    )
     require(vertex, (
         "vec3 camera_relative_position = world_position - u_camera_position;",
         "v_fog_distance = vec2(",
         "length(camera_relative_position),",
         "max(length(camera_relative_position.xz), abs(camera_relative_position.y)));",
-        "v_colored_light = native_colored_light(camera_relative_position);",
+        colored_light_marker,
     ), label + " vertex shader")
     for name, fragment in (
         ("solid", solid),
