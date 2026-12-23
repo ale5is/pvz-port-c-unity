@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install a safe CPU adapter for Horizon section meshes on GLES2."""
+"""Install production GLES2 terrain helpers and test-only CPU reference adapters."""
 import argparse
 from pathlib import Path
 
@@ -19,21 +19,28 @@ if source.count(module) == 0:
 elif source.count(module) != 1:
     raise SystemExit("Unexpected duplicate gles2_terrain module declaration")
 
-adapter_source = r'''//! CPU conversion of Horizon section meshes to a GLES2 vertex layout.
+adapter_source = r'''//! GLES2 helpers: production animation/visibility utilities plus test-only CPU references.
 //!
-//! No GL calls or unsafe code live here. The output avoids integer attributes and
-//! texture arrays; a GLES2 renderer can sample a 2D atlas using atlas_origin/scale
-//! and Horizon's exact tile_uv formula in its GLSL ES 1.00 fragment shader
-//! (uv - max(ceil(uv) - 1, 0)).
-use crate::mesher::{Part, SectionMesh, Sides, TerrainVertex};
+//! The live Android upload ABI is HorizonTerrainVertex (24 bytes) and the native
+//! C++ owner expands it into its 60-byte GLES2 VBO record. The 48-byte
+//! Gles2TerrainVertex conversion and CPU section queue below are cfg(test)-only
+//! reference models; they are not compiled into the Android renderer.
+use crate::mesher::{Part, Sides};
+#[cfg(test)]
+use crate::mesher::{SectionMesh, TerrainVertex};
 use crate::sprites::{FrameBlend, SpriteAnimation};
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
+#[cfg(test)]
+use std::collections::VecDeque;
 
 /// Horizon stores the opaque-layer marker in the high bit; the remaining bits are
 /// the sprite-array layer, as used by the terrain material shader.
+#[cfg(test)]
 pub const OPAQUE_LAYER_BIT: u16 = crate::mesher::OPAQUE_LAYER;
+#[cfg(test)]
 pub const SPRITE_LAYER_MASK: u16 = !OPAQUE_LAYER_BIT;
-/// Hard cap for pending section updates, independent of their vertex byte size.
+/// Test-only cap for the reference CPU queue, independent of vertex byte size.
+#[cfg(test)]
 pub const MAX_PENDING_SECTIONS: usize = 512;
 
 pub fn blend_animation_rgba_into(
@@ -62,6 +69,7 @@ pub fn blend_animation_rgba_into(
     Ok(())
 }
 
+#[cfg(test)]
 pub fn blend_animation_rgba(
     current: &[u8],
     next: &[u8],
@@ -93,6 +101,7 @@ pub fn animated_sprite_update_into(
     Ok(())
 }
 
+#[cfg(test)]
 pub fn animated_sprite_update(
     animation: &SpriteAnimation,
     tick: u64,
@@ -212,6 +221,7 @@ impl Gles2SpriteAnimationTracker {
     }
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AtlasGrid {
     pub sprite_size: u32,
@@ -223,6 +233,7 @@ pub struct AtlasGrid {
     pub height: u32,
 }
 
+#[cfg(test)]
 impl AtlasGrid {
     /// One duplicated border texel on every side prevents linear filtering
     /// from sampling a neighbouring sprite at a tile edge.
@@ -378,24 +389,24 @@ impl AtlasGrid {
     }
 }
 
-/// GLES2-compatible vertex: float attributes plus normalized byte colour/light.
-/// uv remains sprite-local; the shader must use Horizon's exact tile_uv formula
-/// (uv - max(ceil(uv) - 1, 0)) before adding atlas_origin.
-#[repr(C)]
 /// Decoded face metadata retained in TerrainVertex::color's upper alpha nibble.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gles2MaterialFlags {
     pub fluid_face: Option<u8>,
 }
 
 /// Horizon encodes fluid faces as 8 + Direction (0..5); other values are not fluids.
+#[cfg(test)]
 pub fn decode_material_flags(flags: u8) -> Gles2MaterialFlags {
     let high = flags >> 4;
     let fluid_face = if high >= 8 && (high & 7) < 6 { Some(high & 7) } else { None };
     Gles2MaterialFlags { fluid_face }
 }
 
-/// GLES2-compatible vertex: float attributes plus normalized byte colour/light.
+/// Test-only 48-byte CPU reference vertex with float attributes and packed colour/light.
+/// It is not the FFI or native VBO layout.
+#[cfg(test)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Gles2TerrainVertex {
@@ -414,6 +425,7 @@ pub struct Gles2TerrainVertex {
     pub opaque_layer: f32,
 }
 
+#[cfg(test)]
 pub fn convert_vertex_with_uv_step(
     vertex: &TerrainVertex,
     atlas: &AtlasGrid,
@@ -447,10 +459,12 @@ pub fn convert_vertex_with_uv_step(
 }
 
 /// Convert an ordinary 16x16 section mesh, whose UV fixed-point step is 1/32768.
+#[cfg(test)]
 pub fn convert_vertex(vertex: &TerrainVertex, atlas: &AtlasGrid) -> Result<Gles2TerrainVertex, &'static str> {
     convert_vertex_with_uv_step(vertex, atlas, 1.0 / crate::mesher::UV_STEPS)
 }
 
+#[cfg(test)]
 #[derive(Default)]
 pub struct Gles2TerrainMesh {
     /// Separate WGPU-equivalent depth-writing opaque batch when the source
@@ -491,6 +505,7 @@ fn solid_parts_are_grouped(sides: &Sides) -> bool {
 
 /// Horizon's mesher emits four vertices per quad; GLES2 renderer draws GL_TRIANGLES.
 /// Expand each quad as (0,1,2) + (2,3,0), preserving its winding and attributes.
+#[cfg(test)]
 fn append_triangle_list(
     source: &[TerrainVertex],
     destination: &mut Vec<Gles2TerrainVertex>,
@@ -515,6 +530,7 @@ fn append_triangle_list(
     Ok(())
 }
 
+#[cfg(test)]
 pub fn convert_mesh_with_uv_step(
     mesh: &SectionMesh,
     atlas: &AtlasGrid,
@@ -580,13 +596,15 @@ pub fn convert_mesh_with_uv_step(
     Ok(converted)
 }
 
-/// Convert an ordinary section mesh using Horizon's standard 1/32768 UV step.
+/// Test-only CPU reference conversion using Horizon's standard 1/32768 UV step.
+#[cfg(test)]
 pub fn convert_mesh(mesh: &SectionMesh, atlas: &AtlasGrid) -> Result<Gles2TerrainMesh, &'static str> {
     convert_mesh_with_uv_step(mesh, atlas, 1.0 / crate::mesher::UV_STEPS)
 }
 
-/// Owned, backend-neutral section data ready to cross from Horizon's meshing
-/// workers to a serialized GLES2 upload owner. It contains no GL/EGL handles.
+/// Test-only reference payload. Production uploads use the 24-byte FFI record;
+/// this 48-byte CPU model is not sent to the native GLES2 owner.
+#[cfg(test)]
 pub struct Gles2SectionPayload {
     pub key: (i32, i32, i32),
     pub geometry: Gles2TerrainMesh,
@@ -598,6 +616,7 @@ pub struct Gles2SectionPayload {
     pub keep: bool,
 }
 
+#[cfg(test)]
 impl Gles2SectionPayload {
     /// Reserved CPU buffer bytes owned by this payload, with checked arithmetic.
     /// Capacities are used rather than lengths so queue limits include spare Vec
@@ -634,11 +653,9 @@ impl Gles2SectionPayload {
     }
 }
 
-/// Convert a real Horizon section into an owned CPU payload. The source
-/// SectionMesh remains borrowed so Horizon's streaming owner can release its
-/// meshing allocation through its existing free(spent) path after upload.
-/// Metadata is copied into the payload because the render owner outlives that
-/// source allocation; this temporary duplication must be included in budgeting.
+/// Test-only reference conversion. The production streaming owner keeps the
+/// Horizon mesh lifetime and submits only the 24-byte FFI records to C++.
+#[cfg(test)]
 pub fn convert_section(
     key: (i32, i32, i32),
     mesh: &SectionMesh,
@@ -674,8 +691,8 @@ pub fn convert_section(
     })
 }
 
-/// A byte- and entry-bounded FIFO of owned section updates waiting for the GLES2 owner.
-/// The owner can drain whole payloads under per-frame byte and section budgets.
+/// Test-only model of a byte- and entry-bounded FIFO. The production GLES2 owner
+/// uses the native upload budget and does not enqueue Gles2SectionPayload values.
 /// An oversized FIFO head is retained rather than skipped, preserving update order.
 ///
 /// Enqueue coalesces pending updates by section key: the newest payload replaces
@@ -683,6 +700,7 @@ pub fn convert_section(
 /// MAX_PENDING_SECTIONS distinct pending keys, even when their geometry is empty.
 /// The byte budget accounts for reserved vector capacity and inline metadata, not
 /// allocator bookkeeping, VecDeque spare capacity or GPU memory.
+#[cfg(test)]
 pub struct Gles2SectionQueue {
     pending: VecDeque<Gles2SectionPayload>,
     max_bytes: usize,
@@ -690,6 +708,7 @@ pub struct Gles2SectionQueue {
     generation: u64,
 }
 
+#[cfg(test)]
 impl Gles2SectionQueue {
     pub fn new(max_bytes: usize) -> Self {
         Self { pending: VecDeque::new(), max_bytes, queued_bytes: 0, generation: 0 }
@@ -866,7 +885,8 @@ fn expand_solid_quad_range(first_quad: u32, quad_count: u32) -> Result<(u32, u32
     Ok((first, count))
 }
 
-/// Return visible solid draw ranges in GLES2 triangle-vertex units.
+/// Test helper returning visible solid ranges in GLES2 triangle-vertex units.
+#[cfg(test)]
 pub fn visible_solid_triangle_ranges(
     sides: &Sides,
     eye: [f32; 3],
@@ -940,6 +960,7 @@ pub fn visible_solid_triangle_ranges_packed(
 /// convert_mesh() expands each original quad as (0,1,2, 2,3,0); vertices 0 and 2
 /// remain the opposite corners used by Horizon's own quad-centroid sorting.
 /// The caller must still order visible sections back-to-front globally.
+#[cfg(test)]
 pub fn sort_translucent_back_to_front(
     vertices: &mut Vec<Gles2TerrainVertex>,
     section_origin: [f32; 3],
@@ -1857,4 +1878,4 @@ if adapter.exists():
         adapter.write_text(existing, encoding="utf-8")
 else:
     adapter.write_text(adapter_source, encoding="utf-8")
-print("Installed horizon-client-render::gles2_terrain CPU adapter and tests.")
+print("Installed GLES2 terrain helpers and test-only CPU reference models.")

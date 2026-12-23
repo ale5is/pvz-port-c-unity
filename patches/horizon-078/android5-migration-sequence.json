@@ -36,7 +36,8 @@
       ],
       "acceptance": "minSdk 22; armeabi-v7a; final GLES2 uses-feature required=true; no unguarded API-23+/API-26 calls; target dependency checker and ELF/native library checks pass.",
       "progress": [
-        "2026-12-23 local PC validation: ARMv7/API-22 native cdylib compiled and ELF-checked; a private debug APK was packaged and apksigner-verified. Android 5.1 x86 emulator rejected the ARM-only APK with INSTALL_FAILED_NO_MATCHING_ABIS; the installed QEMU2 emulator cannot boot its API-22 ARM image. Physical ARMv7/Mali-450 runtime remains unverified."
+        "2026-12-23 local PC validation: ARMv7/API-22 native cdylib compiled and ELF-checked; a private debug APK was packaged and apksigner-verified. Android 5.1 x86 emulator rejected the ARM-only APK with INSTALL_FAILED_NO_MATCHING_ABIS; the installed QEMU2 emulator cannot boot its API-22 ARM image. Physical ARMv7/Mali-450 runtime remains unverified.",
+        "The packaged manifest was independently inspected: minSdk 22, targetSdk 35, armeabi-v7a only, OpenGL ES 2.0 required=true, Vulkan required=false. The debug APK remains private/local-only and does not establish device acceptance or release readiness."
       ]
     },
     {
@@ -95,7 +96,10 @@
         "LOD and cutout policy",
         "one documented terrain vertex conversion owner"
       ],
-      "acceptance": "Preserve side ranges, visibility, block entities, lights, sprite layers, bounds, keep flag, nearest-first budget, mesh ownership on error, unloaded-column eviction, LOD revision and cutout semantics. Prove the 24-byte TerrainVertexV1/HorizonTerrainVertex FFI, 60-byte native VBO layout and separate 48-byte Rust CPU staging record; never pass one layout as another and remove or justify the unused duplicate converter."
+      "acceptance": "Preserve side ranges, visibility, block entities, lights, sprite layers, bounds, keep flag, nearest-first budget, mesh ownership on error, unloaded-column eviction, LOD revision and cutout semantics. Prove the 24-byte TerrainVertexV1/HorizonTerrainVertex FFI and 60-byte native VBO layout; keep the separate 48-byte Rust CPU reference converter/payload/queue cfg(test)-only and never pass one layout as another.",
+      "progress": [
+        "2026-12-23: the duplicate 48-byte Rust CPU converter, mesh payload and queue are now cfg(test)-only regression references. Production terrain upload remains the single 24-byte HorizonTerrainVertex FFI -> 60-byte C++ VBO path; 50 Rust adapter tests and production cargo check passed."
+      ]
     },
     {
       "id": "entities-block-entities",

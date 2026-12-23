@@ -250,7 +250,7 @@
       "depends_on": [
         "gles2-native-build.py"
       ],
-      "reason": "Converts Horizon SectionMesh/Sprites CPU data to the prototype terrain payload."
+      "reason": "Installs the production packed visibility-range helper used by the native terrain upload boundary; the 48-byte Rust CPU vertex converter, mesh payload and queue remain cfg(test)-only reference models and are not part of production upload."
     },
     {
       "file": "launcher-gles2-ui.py",
@@ -1241,6 +1241,11 @@
       "file": "test_android5_live_renderer_workflow_contract.py",
       "runs_after": "renderer-loading-android-gles2-only.py",
       "purpose": "Regression-tests the API-22 ARMv7 low-memory build command, exact guarded step count, and separation between native-library artifact upload and optional diagnostic APK packaging."
+    },
+    {
+      "file": "test_gles2_terrain_adapter_patcher.py",
+      "runs_after": "gles2-terrain-adapter.py",
+      "purpose": "Generates the pinned Rust terrain adapter in an isolated fixture and verifies the 48-byte CPU converter/mesh/payload/queue are cfg(test)-only, the packed visibility-range helper remains production, and the generated source is byte-idempotent."
     },
     {
       "file": "test_android5_frame_gate_contract.py",

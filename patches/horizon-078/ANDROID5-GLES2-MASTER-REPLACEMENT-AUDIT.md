@@ -6258,15 +6258,16 @@ These source contracts do not imply that all corresponding GLES2 passes exist.
 
 The terrain/entity vertex map separately verifies seven layouts and their
 ownership boundaries. Frame `TerrainVertexV1` and the actual Rust/C++ terrain
-FFI record `HorizonTerrainVertex` are 24 bytes; the 48-byte Rust CPU staging
-`Gles2TerrainVertex` is separate from the native C++ `Gles2TerrainVertex`
-60-byte VBO;
-the Rust entity FFI record is also 60 bytes. A distinct Rust CPU staging
-`Gles2TerrainVertex` in `gles2-terrain-adapter.py` is 48 bytes and is not referenced by either native stream/build patcher. The 48-byte and 60-byte
-records share a type name but are not interchangeable. This is now an explicit
-partial dependency `terrain-vertex-conversion-owner` requiring one documented
-canonical conversion path. The actual terrain boundary is a 24-byte FFI record,
-not either GLES2-expanded representation.
+FFI record `HorizonTerrainVertex` are 24 bytes; C++ expands that record into the
+native `Gles2TerrainVertex` 60-byte VBO. The similarly named 48-byte Rust
+`Gles2TerrainVertex`, its CPU converter and queue are now cfg(test)-only
+(`#[cfg(test)]`),
+so they remain useful regression references but are absent from production
+builds and are not referenced by either native stream/build patcher. The 48-byte
+and 60-byte records share a type name but are not interchangeable. The
+`terrain-vertex-conversion-owner` dependency is resolved: the sole production
+upload path is the 24-byte FFI record expanded by C++ in the native adapter. The
+patcher regression test enforces the test-only boundary.
 
 ### 87.3 Patcher graph versus actual workflow — historical checkpoint (superseded by #1991)
 

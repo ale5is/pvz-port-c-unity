@@ -17,10 +17,10 @@ on:
       - "upstream/horizon-078/**"
       - "tools/check_android5_*.py"
       - "tools/test_android5_*.py"
+      - "tools/test_gles2_terrain_adapter_patcher.py"
       - "tools/check_gles2_*.py"
       - "tools/gles2-hud-prototype/app/src/main/cpp/**"
       - "tools/gles2-hud-prototype/app/src/test/cpp/**"
-      - "!patches/horizon-078/gles2-terrain-adapter.py"
       - "!patches/horizon-078/ANDROID5-GAME-FRAME-MIGRATION.md"
       - "!.github/workflows/pavohorizon-078-android22-diagnostic.yml"
       - "!tools/check_gles2_terrain_renderer.py"
@@ -101,6 +101,8 @@ jobs:
         run: |
           python3 -m py_compile \
             patches/horizon-078/android5-prepare-pinned-manifest.py \
+            patches/horizon-078/gles2-terrain-adapter.py \
+            tools/test_gles2_terrain_adapter_patcher.py \
             patches/horizon-078/renderer-frame-v1-abi.py \
             patches/horizon-078/gles2-native-build.py \
             patches/horizon-078/gles2-entity-overlay-textures.py \
@@ -370,6 +372,8 @@ jobs:
 
       - name: Install Horizon terrain GLES2 CPU adapter
         run: python3 patches/horizon-078/gles2-terrain-adapter.py "$RUNNER_TEMP/horizon-078"
+      - name: Keep the 48-byte terrain CPU reference out of production builds
+        run: python3 tools/test_gles2_terrain_adapter_patcher.py
       - name: Verify reusable GLES2 terrain animation buffers
         run: python3 tools/check_android5_terrain_animation_buffers.py
       - name: Verify Frame v1 field63 GLES2 terrain sprite-animation transaction
@@ -718,6 +722,12 @@ jobs:
         env:
           CARGO_BUILD_JOBS: 2
         run: cargo test -p horizon-client-render --lib gles2_terrain::tests
+
+      - name: Verify production GLES2 terrain helpers exclude CPU reference models
+        working-directory: ${{ runner.temp }}/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: cargo check -p horizon-client-render --lib
 
       - name: Run Rust Android5 sprite decode and resample budget tests
         working-directory: ${{ runner.temp }}/horizon-078

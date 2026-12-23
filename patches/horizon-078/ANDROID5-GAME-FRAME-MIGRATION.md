@@ -558,10 +558,12 @@ weather-pass update.
 
 The terrain vertex nested record is `TerrainVertexV1` (24 bytes). The native
 terrain FFI uses a separate 24-byte `HorizonTerrainVertex`, then C++ expands it
-to the 60-byte VBO layout. The Rust terrain adapter's similarly named
-`Gles2TerrainVertex` is 48 bytes and is not used by the native FFI patchers.
-`android5-migration-source-map.json` now validates these distinct records and
-their call paths; do not infer FFI compatibility from matching type names.
+to the 60-byte VBO layout. The similarly named 48-byte Rust `Gles2TerrainVertex`
+and its CPU converter/queue are now `#[cfg(test)]` reference models only; they
+are excluded from production builds and are not used by the native FFI patchers.
+`android5-migration-source-map.json` and the patcher regression test enforce
+these distinct records and their call paths; do not infer FFI compatibility
+from matching type names.
 
 The vanilla rain/snow pass decodes `WeatherVertexV1` field 42 (80-byte
 records, four vertices per quad) and `WeatherTimeV1` field 43 (16 bytes), then

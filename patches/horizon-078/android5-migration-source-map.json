@@ -125,7 +125,7 @@
         "patches/horizon-078/gles2-native-stream-adapter.py",
         "patches/horizon-078/gles2-native-build.py"
       ],
-      "boundary": "Separate Rust CPU adapter/staging representation. It is not the C ABI and is not referenced by the native stream/build patchers; do not pass its 48-byte slice to the C++ 60-byte VBO API."
+      "boundary": "Test-only Rust CPU reference representation (all converter/queue types are cfg(test) and are excluded from production builds). It is not the C ABI and is not referenced by the native stream/build patchers; never pass its 48-byte slice to the C++ 60-byte VBO API. The sole production upload path is the 24-byte HorizonTerrainVertex FFI record expanded by C++ into the 60-byte VBO record."
     },
     {
       "id": "rust-entity-ffi",
@@ -543,8 +543,8 @@
     {
       "id": "terrain-vertex-conversion-owner",
       "scope": "baseline",
-      "state": "partial",
-      "blocker": "There are two parallel terrain conversions: the Rust Gles2TerrainVertex CPU adapter has a 48-byte record and is not referenced by the native stream/build patchers; the actual native path copies Horizon into a 24-byte HorizonTerrainVertex FFI record and C++ expands it to a 60-byte VBO record. The ownership/relationship must stay explicit to prevent passing the 48-byte buffer to the 60-byte native API or duplicating conversion work.",
+      "state": "resolved",
+      "blocker": "Resolved: the 48-byte Rust Gles2TerrainVertex converter, payload and queue are cfg(test)-only regression references and are absent from production builds. The only production path copies Horizon into a 24-byte HorizonTerrainVertex FFI record and C++ expands it to the 60-byte VBO record.",
       "evidence": [
         "patches/horizon-078/gles2-terrain-adapter.py",
         "patches/horizon-078/gles2-native-build.py",
@@ -553,7 +553,7 @@
         "tools/check_gles2_terrain_shaders.py",
         "tools/check_gles2_terrain_renderer.py"
       ],
-      "acceptance": "Choose/document one canonical upload conversion; prove the 24-byte Rust/C++ FFI layout and 60-byte native VBO layout with matching offsets; keep the 48-byte CPU adapter separate or remove it only in an authorized implementation change; add a test that rejects cross-layout byte submission."
+      "acceptance": "One canonical production upload path: 24-byte Rust/C++ HorizonTerrainVertex FFI record expanded by C++ to the 60-byte VBO record, with matching offset/size tests. The 48-byte Rust CPU reference types and conversion/queue helpers must be cfg(test)-only; the patcher regression test verifies that boundary and production retains only the packed visibility-range helper."
     },
     {
       "id": "resource-and-context-recovery",
