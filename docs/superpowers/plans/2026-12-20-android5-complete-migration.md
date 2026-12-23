@@ -51,7 +51,7 @@
 - [x] Run `tools/test_android5_sprite_policy_patcher.py upstream/horizon-078`, then apply `android5-sprite-policy.py` to an isolated patched source copy and run `tools/check_android5_sprite_memory.py` against that copy; both pass without modifying the pinned vendor snapshot.
 - [x] Python 3.12 syntax compilation passes for the sprite test, patcher and checker.
 - [x] Run the Rust sprite decode/resample tests and terrain animation tracker tests in CI; run 1820 passed both plus the Frame v1 camera/fog regressions. The local Windows host Cargo attempt remains blocked by missing Windows SDK `kernel32.lib`.
-- [ ] Run the complete diagnostic patcher chain from a fresh copy of the pinned source and verify every patcher/checker, idempotence and negative fixtures.
+- [x] Run the complete configured diagnostic patcher chain from a fresh copy of the pinned source and verify its patcher/checker stages, idempotence and negative fixtures. GitHub run #1982 passed the Android integration job 79/79; the non-blocking live-readiness report separately caught a missing audit heading, now corrected pending a fresh run.
 - [x] Confirm the GitHub diagnostic workflow reaches the steps after OpenSL; run 1820 passed sprite policy, animation, decode/resample and Frame v1 regressions before exposing the later Game consumer compile failure.
 - [x] Reproduce the Game consumer compile failure on a fresh pinned Horizon checkout; fix `renderer-game-trait-object.py` to recompute trait byte offsets after shader-pack method insertion.
 - [x] Extend the trait-object patcher regression to assert intact `queue_lods`/`upload_lods` method boundaries and parse the generated Game Rust with `rustfmt` after both patcher passes.

@@ -1,6 +1,6 @@
 # Android 5 Game backend adapter audit
 
-Status (2026-12-22): **the Loading-to-Game Runtime transfer is active and passed clean-upstream static integration plus ARMv7/API-22 native-library compilation in GitHub Actions #1979**. This audit retains historical design notes below; they must not be read as the current owner state. Full device gameplay, Mali-450 visual parity, APK packaging and performance acceptance are still unverified.
+Status (2026-12-22): **the Loading-to-Game Runtime transfer is active and passed clean-upstream source/ownership checks plus ARMv7/API-22 native-library compilation in GitHub Actions #1982**. The independent live-renderer readiness report is still blocked by this audit's missing `Explicitly not done` section; that is a documentation/contract failure, not a failed ARMv7 compile. This audit retains historical design notes below; they must not be read as the current owner state. Full device gameplay, Mali-450 visual parity, APK packaging and performance acceptance are still unverified.
 
 ## Historical implementation checkpoints (superseded where they conflict with the current state below)
 
@@ -816,6 +816,26 @@ HUD atlas patch upload and unsupported entity-material/pass contracts.
 
 The experimental `renderer-loading-game-handoff.py` patcher was added but is now classified `deferred-required` and removed from the active workflow. `Loading::finish` retains the Android fail-closed guard while the Frame pass graph and Game consumer inventory are incomplete. The prepared `Gles2GameBackend` and its asset initializer remain available for later integration, but the current diagnostic chain does not transfer EGL ownership into Game. Desktop WGPU construction and its compositor/window-replacement path remain unchanged.
 
-The active clean pinned-upstream workflow applies 67 patchers; the deferred transfer patcher is excluded. The static live-renderer integration gate, Loading-guard checker, Beacon overlay checker, HUD atlas upload-order checker, vendor integrity check and Rust formatting parse are the active validations. The source-map audit classifies 77 patchers / 67 workflow patchers but explicitly leaves audit closure and migration readiness open because no compilation was performed. Unsupported shader-pack spans, shadow-only, HDR/OIT, post-processing, water-plane reflection and other unimplemented Frame families remain fail-closed before framebuffer clear. No Android-target build, APK or Philips/Mali-450 device run has been performed.
+This was the deferred-handoff checkpoint on 2026-12-20 and is superseded by the active clean-source handoff chain validated in #1979 and #1982. Do not use its old patcher counts or statements that the handoff patcher is excluded as current status. Unsupported shader-pack spans, shadow-only, HDR/OIT, post-processing, water-plane reflection and other unimplemented Frame families remain fail-closed before framebuffer clear.
 
 Frame v1 field 44 dynamic lights are bounded to 16 by the wire schema and generated encoder/decoder. The Runtime validates the list before lightmap updates, then copies it to fixed native storage before `begin_frame`; terrain uses cached vertex uniforms for the pinned `max(level-distance) * 16` block-light rule, while entities and weather use the matching CPU per-vertex paths. The C++17 contract and GLSL ES 1.00 variants are mandatory CI checks; they were not executed locally because this Windows host has no C++ compiler or `glslangValidator`.
+
+## Explicitly not done
+
+The source-level Loading-to-Game handoff is installed and target-compiled, but the following acceptance work is not complete:
+
+- No APK has been packaged; the current workflow publishes only `libhorizon_android.so`, `libc++_shared.so`, checksums and build metadata.
+- No Android 5.1 emulator or Philips QM152E/Mali-450 device has installed or launched the client.
+- No visual reference comparison has established vanilla parity for all entity/block-entity materials, hand/held-item variants, outlines, or unsupported Frame families.
+- HDR, OIT, shader-pack entity spans/shadow-only passes, post-processing/menu blur and optional shader-pack water-plane reflection remain unsupported and must fail closed.
+- No device-side EGL context-loss/suspend-resume soak, memory/thermal measurement, or 60 FPS benchmark has been completed.
+
+The independent readiness checker in run #1982 reported this section missing and therefore returned `BLOCKED`; its only emitted blocker was the missing audit heading. The ARMv7/API-22 library build and the source-level ownership tests nevertheless completed successfully. Adding this section corrects the audit contract; a fresh GitHub run must still re-evaluate the readiness checker before it can be reported green.
+
+## GitHub Actions #1982 — release ARMv7/API-22 and ownership source checks (2026-12-22)
+
+Repository commit `79799b7def1f3c9e82f05519c153f628b4fd99c9` completed both jobs: host audit 28/28 and Android API-22 integration/build 79/79. The clean-source workflow installed the Launcher → Loading → Game event-thread EGL Runtime transfer and checked that desktop WGPU construction/ownership remains separate. The source ownership and thread-affinity checks passed; they do not establish real device rendering.
+
+The ARMv7 `release` library build used Rust 1.95.0, NDK 27.2.12479018, API 22, `armv7-linux-androideabi`, and `audio,android5-low-memory`, with opt-level 3 and thin LTO. Artifact [17608511375](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51198382545/artifacts/17608511375) contains the native library and its C++ runtime plus checksums and build metadata. ZIP size is 3,718,863 bytes; the upload digest is `b9ab9c078b66b4f0261542f41199f21231d8782d76afc6c4aa87ba189e674cac`. `BUILD-INFO.txt` explicitly records `apk_built=false` and `device_tested=false`.
+
+The non-blocking live-renderer readiness step still returned `BLOCKED` solely because this audit lacked the `Explicitly not done` section. The Android integration job continued and passed all 79 steps, including the ARMv7 release build and artifact upload. The documentation correction above is not yet validated by a subsequent workflow run.

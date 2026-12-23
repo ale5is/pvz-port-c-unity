@@ -1,21 +1,21 @@
 # Android 5 GLES2: complete Game frame migration
 
-Status: Frame v1 pass migration is in progress. The GLES2 Runtime now has
-connected sky, stars, celestial, weather, cloud, outline/debug, terrain, entity
-and HUD passes, plus an object-safe `GameRendererBackend` adapter. Loading still
-owns its existing EGL Runtime; the Loading-to-Game transfer patcher is
-deferred-required and the fail-closed world-entry guard remains active. This is
-not the complete `horizon_client_render::Frame` pipeline or a playable hardware
-result.
+Status: Frame v1 pass migration is in progress. The GLES2 Runtime has connected
+sky, stars, celestial, weather, cloud, outline/debug, terrain, entity and HUD
+passes, plus the object-safe `GameRendererBackend` adapter. The clean-source
+workflow now installs the single-owner Launcher → Loading → Game EGL Runtime
+handoff; #1982 passed its source ownership/thread-affinity checks and the
+ARMv7/API-22 release-library build. This is not complete `Frame` parity or a
+device-playability result.
 
-The `Loading::finish` rejection remains in place: Android cannot enter Game
-while the native Frame pass graph is incomplete. The experimental transfer
-patcher can initialize assets and transfer the same EGL Runtime, but it is
-classified `deferred-required`, excluded from the diagnostic workflow and must
-not be applied until all required Frame families and Game consumers are
-validated. Unsupported Frame families continue to fail closed before
-framebuffer clear. Desktop keeps its concrete WGPU renderer and split
-compositor unchanged.
+The blanket Android `Loading::finish` rejection is no longer the current
+handoff design: Loading initializes the existing Runtime, retains it through
+`start_game`, and transfers that same event-thread owner to Game. Unsupported
+Frame families and settings still fail closed before framebuffer clear. The
+independent readiness report in #1982 remained blocked only because the backend
+audit lacked its required `Explicitly not done` section; that documentation
+contract is now being corrected. Desktop keeps its concrete WGPU renderer and
+split compositor unchanged.
 
 ## Backend-neutral Game diagnostics (2026-12-19)
 
@@ -703,4 +703,4 @@ Frame v1 field 44 dynamic lights are bounded to 16 in the wire schema and genera
 
 The Android GLES2 path now uploads the exact six vanilla title panorama faces from `UiResources` to the EGL owner thread, draws the panorama before the Loading HUD, and accepts `Frame.title` in the partial Game frame renderer. It uses the upstream 85-degree projection, scrolling yaw and 10-degree pitch; the face loader's native cube order/vertical flip and 256px OpenGL reduction remain unchanged. CPU faces are retained by shared `Arc` and reuploaded after EGL context loss. Native GL state is restored after the cube draw.
 
-The Frame.title-only gate is removed, but this does not authorize `renderer-loading-game-handoff.py`: all other Frame passes, event-thread ownership transfer and the complete Game consumer inventory remain mandatory gates.
+The title-panorama-only gate is removed. The clean-source workflow now installs `renderer-loading-game-handoff.py`; #1982 passed its source-level Runtime ownership/thread-affinity checks and the ARMv7/API-22 library compile. Remaining Frame families and unsupported settings still fail closed before clear, so this does not establish full vanilla parity or device playability.
