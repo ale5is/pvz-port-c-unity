@@ -15,7 +15,18 @@ Status (2026-12-23): **the active clean-source Loading-to-Game Runtime transfer,
 
 Historical audit notes below describe earlier checkpoints and are superseded where they conflict with the current 2026-12-23 state. The active clean-source workflow runs `renderer-loading-game-handoff.py`; #1991 passed its ownership/order checks and live-renderer integration gate, plus the fresh ARMv7/API-22 native-library build.
 
-## Existing abstraction is not yet an adapter for Runtime
+## Historical architecture and compatibility analysis (2026-12-20)
+
+The following design analysis records the state before the active native Game
+slot and Loading-to-Game handoff were completed. Treat its statements that the
+Runtime is not stored in Game, Game does not dispatch to GLES2, or the
+Loading-to-Game guard is still active as historical only. Current generated
+source and ownership status is recorded in the implementation sections near
+the end of this audit, especially “separate native Game backend slot”, “active
+Game frame dispatch”, “active Game streaming dispatch”, “active entity
+extraction dispatch”, and the GitHub #1991 checkpoint. The compatibility
+constraints below (event-thread ownership, no Runtime `Send`/`Sync`, and
+preserving the desktop WGPU owner) remain normative.
 
 The renderer extraction work has a useful backend-neutral shape:
 
