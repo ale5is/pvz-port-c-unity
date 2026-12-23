@@ -818,20 +818,21 @@ vec4 portal_layer(vec4 p, float layer) {
 // OverlayTexture (pinned overlay.rs / entity.wgsl). The entity render type
 // applies this texel over the model before multiplying the lightmap.
 float white_overlay_alpha(float column) {
-    if (column < 0.5) return 242.0 / 255.0;
-    if (column < 1.5) return 229.0 / 255.0;
-    if (column < 2.5) return 216.0 / 255.0;
-    if (column < 3.5) return 203.0 / 255.0;
-    if (column < 4.5) return 191.0 / 255.0;
-    if (column < 5.5) return 178.0 / 255.0;
-    if (column < 6.5) return 165.0 / 255.0;
-    if (column < 7.5) return 152.0 / 255.0;
-    if (column < 8.5) return 140.0 / 255.0;
-    if (column < 9.5) return 127.0 / 255.0;
-    if (column < 10.5) return 114.0 / 255.0;
-    if (column < 11.5) return 101.0 / 255.0;
-    if (column < 12.5) return 89.0 / 255.0;
-    if (column < 13.5) return 76.0 / 255.0;
+    if (column < 0.5) return 255.0 / 255.0;
+    if (column < 1.5) return 242.0 / 255.0;
+    if (column < 2.5) return 229.0 / 255.0;
+    if (column < 3.5) return 216.0 / 255.0;
+    if (column < 4.5) return 203.0 / 255.0;
+    if (column < 5.5) return 191.0 / 255.0;
+    if (column < 6.5) return 178.0 / 255.0;
+    if (column < 7.5) return 165.0 / 255.0;
+    if (column < 8.5) return 152.0 / 255.0;
+    if (column < 9.5) return 140.0 / 255.0;
+    if (column < 10.5) return 127.0 / 255.0;
+    if (column < 11.5) return 114.0 / 255.0;
+    if (column < 12.5) return 101.0 / 255.0;
+    if (column < 13.5) return 89.0 / 255.0;
+    if (column < 14.5) return 76.0 / 255.0;
     return 63.0 / 255.0;
 }
 

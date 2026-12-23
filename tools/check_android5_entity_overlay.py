@@ -41,8 +41,20 @@ if min(shader_start, shader_end, overlay_end) < 0:
     raise SystemExit("GLES2 entity fragment shader is missing its OverlayTexture helpers")
 white_shader = shader[shader_start:shader_end]
 actual_alpha = [int(value) for value in re.findall(r"return\s+(\d+)\.0\s*/\s*255\.0", white_shader)]
-if actual_alpha != alpha_values:
+if actual_alpha != [255, *alpha_values]:
     raise SystemExit(f"GLES2 white overlay alpha table differs from pinned OverlayTexture: {actual_alpha}")
+actual_columns = [
+    (float(threshold), int(value))
+    for threshold, value in re.findall(
+        r"if\s*\(column\s*<\s*([0-9.]+)\)\s*return\s*(\d+)\.0\s*/\s*255\.0",
+        white_shader,
+    )
+]
+expected_columns = [(index + 0.5, value) for index, value in enumerate([255, *alpha_values][:-1])]
+if actual_columns != expected_columns or not re.search(r"return\s+63\.0\s*/\s*255\.0\s*;", white_shader):
+    raise SystemExit(
+        f"GLES2 white overlay column mapping is shifted or incomplete: {actual_columns}"
+    )
 overlay_shader = shader[shader_end:overlay_end]
 for marker in (
     "overlay == 1.0 || overlay == 8.0",
