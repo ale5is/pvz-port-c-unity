@@ -39,7 +39,7 @@ Do not replace individual `renderer.method()` calls with ad-hoc GL calls. Replac
 | Game renderer owner and dispatch: `game.rs` | Concrete renderer field, `render`, replacement activation, direct renderer helpers | Object-safe/lifetime-aware Game backend handle implementing frame submission, lifecycle, streaming, asset upload, queries and capabilities. | Loading-to-Game transfer owns Runtime, not WGPU; every Game render path dispatches through backend. |
 | Frame contract: `gfx.rs::Frame` and extraction patchers | WGPU-owned frame types and implementation-module references | CPU-only frame contract with no WGPU/winit/EGL types. Preserve every input and borrow/lifetime semantics. | Independent ARMv7 compile; layout tests; no silent field dropping. |
 | Camera / projection | WGPU globals, reverse-depth assumptions, view/projection and hand projection | GLES2 forward-depth camera matrices, matching camera eye/yaw/pitch/FOV, first-person, bob/spin, hand FOV and depth conventions. | Camera and held-item alignment match source; depth comparisons and polygon bias translated correctly. |
-| Sky / dimension background | WGPU sky, panorama, End sky, stars, sunrise fan, sun/moon, dark disc | Daytime Overworld sky/sun/moon/sunrise, End sky/flash, night stars, dark disc and the six-face title panorama use ordered GLES2 passes; sky-blocked frames suppress sky/celestial draws. Nether sky remains fail-closed. | Supported sky draws use upstream fog, blend/depth/tier equations; unsupported variants are rejected before clear. Title panorama resources are generation-aware and reuploaded after EGL context recreation. |
+| Sky / dimension background | WGPU sky, panorama, End sky, stars, sunrise fan, sun/moon, dark disc | Daytime Overworld sky/sun/moon/sunrise, End sky/flash, night stars, dark disc and the six-face title panorama use ordered GLES2 passes; sky-blocked frames suppress sky/celestial draws. Nether has no skybox pass upstream and uses the fog-colour clear, with `nether_lighting` preserved in entity shading and conservative fog-distance culling. | Supported sky draws use upstream fog, blend/depth/tier equations; unsupported shader-pack variants are rejected before clear. Title panorama resources are generation-aware and reuploaded after EGL context recreation. Nether visual parity still needs device validation. |
 | Fog / visibility | WGPU fog uniforms, sky blocking, depth-far and cave/occlusion integration | GLES2 fog uniforms/equations for distance/environment/water/blindness/darkness/night vision; depth-far and sky visibility. | Correct water/Nether/Overworld fog and camera visibility. |
 | Terrain near chunks | WGPU solid/translucent terrain pipelines, indirect/indexed draws, texture arrays, material bind groups | GLES2 atlas sampling and vertex attributes, opaque/cutout/translucent programs, depth/cull/blend, UV conversion, lighting, section ranges and batching. | Real `SectionMesh` only; no synthetic geometry; correct opaque/cutout/translucent order and visible face ranges. |
 | Terrain streaming | Game's pending upload policy and WGPU `upload/remove_columns` | Extract policy-neutral scheduler; GLES2 upload/remove adapter with generation, eye-in-section, Result and ownership return on failure. | Preserve mobile/desktop policy, replacement/coalescing, loaded-chunk filtering, nearest-first order, frame budget, source-mesh release only after accepted upload. |
@@ -1168,7 +1168,7 @@ borrowed Rust pointers after return.
 | Vanilla terrain solid/cutout/translucent | Implement first; preserve depth, culling, alpha cutoff, translucent sorting and fog. |
 | Vanilla HUD and loading HUD | Keep supported only for the exact tested atlas/page formats. |
 | Vanilla entities and hand | Partial: existing entity material subset plus a constrained field-54/55 first-person hand pass; unknown hand overlays and HDR/OIT remain fail-closed until every material group has reference tests. |
-| Vanilla sky background, title panorama, End sky, stars, dark disc, rain/snow, clouds and lightning | Connected GLES2 ES 1.00 passes with source-contract checks and ARMv7 compilation in #1991; Nether sky remains fail-closed. This is not proof of full dimension/gameplay parity. |
+| Vanilla sky background, title panorama, End sky, stars, dark disc, rain/snow, clouds and lightning | Connected GLES2 ES 1.00 passes with source-contract checks and ARMv7 compilation in #1991/#1999. Nether has no skybox upstream: it uses the resolved fog-colour clear, `nether_lighting` entity shading and conservative fog-distance culling. This is not proof of full dimension/gameplay parity; device visuals remain unverified. |
 | Dynamic/colored lights and emissive layers | Fields 44/45/46 have native terrain/entity/weather consumers; colored lights use max_count 16 and fixed Rust/C++ storage, emissive layers use max_count 32, atomic decoding, live atlas bounds and cached vertex uniforms for solid/cutout terrain. #1991 passed the host C++/GLSL and ARMv7/API-22 build. Translucent terrain intentionally bypasses emissive layers. |
 | Water mirror, HDR, OIT, PBR maps, shader-pack post chains | Capability false unless a GLES2 implementation with explicit fallback semantics is verified. |
 | Cave culling and chunk fade | Capability false / reject active Frame request until parity is implemented. |
@@ -6245,7 +6245,7 @@ partial dependency `terrain-vertex-conversion-owner` requiring one documented
 canonical conversion path. The actual terrain boundary is a 24-byte FFI record,
 not either GLES2-expanded representation.
 
-### 87.3 Patcher graph versus actual workflow
+### 87.3 Patcher graph versus actual workflow — historical checkpoint (superseded by #1991)
 
 `android5-patcher-map.json` inventories every Python patcher under
 `patches/horizon-078/` and compares its status with actual workflow commands.
@@ -6267,16 +6267,18 @@ game startup restores that owner to Launcher. Loading resumes the transferred
 owner rather than constructing a second EGL context. The API-22 input patcher
 gates permissions, WindowInsets and haptics correctly and fixes controller
 device removal; the OpenSL ES patcher restores the vanilla mixer on Android
-without compiling CPAL/AAudio for API22. The generated
-`Loading -> Game` transition still fails closed before consuming Loading state:
-Runtime does not yet implement the complete `GameRendererBackend` Frame graph.
+without compiling CPAL/AAudio for API22. At this historical checkpoint the
+generated `Loading -> Game` transition still failed closed before consuming
+Loading state; the single-owner handoff was installed and passed in #1991.
 
-The native stream/LOD adapters now have active Game queue/upload call sites and
-the WGPU backend remains the fallback. End sky and field-52 End flash now use
-the dedicated celestial shader path. The Overworld skybox/sun/moon, sky
-occlusion/dark-disc, stars, Nether sky and title panorama remain fail-closed;
-the background-only shader source does not bypass the full sky gate. This does
-not prove complete GLES2 world rendering:
+At this historical checkpoint the native stream/LOD adapters had active Game
+queue/upload call sites while WGPU remained the desktop fallback. End sky and
+field-52 End flash used the dedicated celestial shader path, while Overworld
+sky, dark-disc, stars, Nether background and title panorama were still deferred.
+The current sky path is summarized above and passed clean-source/ARMv7
+validation in #1991/#1999. Nether uses the upstream fog-colour clear with no
+skybox pass; custom shader-pack sky stages remain unsupported. This historical
+note does not prove complete GLES2 world rendering:
 unsupported Frame inputs are rejected before clear. Vanilla rain/snow fields
 42/43 now have a dedicated pass, but dynamic-light weather, clouds/lightning,
 generic particles, water, hand, post-effect, border and custom-pack passes
@@ -6285,17 +6287,16 @@ block-entity APIs are not silently assumed to run. The checker rejects
 workflow order drift, unclassified patchers, missing patcher files, unresolved
 patcher dependencies and dependency cycles.
 
-### 87.4 Known unresolved dependency states
+### 87.4 Historical unresolved dependency snapshot (superseded by #1991/#1999)
 
-The source map currently records 13 explicit dependency states. Nine affect
-the required baseline: full Frame consumer, complete GLES2 world pass graph,
-Launcher/Loading/Game single-owner completion (Launcher-to-Loading is now
-implemented; Loading-to-Game remains blocked), complete Game streaming/LOD
-policy, resource/context recovery, final API-22 package metadata, Android
-target dependency closure, physical input/audio acceptance and terrain
-vertex-conversion ownership. API-22 input guards and the OpenSL mixer output
-adapter are source-implemented but uncompiled/unvalidated; route/background
-audio recovery, narrator and optional SVC remain separate gaps.
+At this historical checkpoint the source map recorded 13 explicit dependency
+states. The Launcher-to-Loading handoff was installed but Loading-to-Game,
+several Frame families and target compilation were still incomplete. Those
+handoff and compile statements are superseded by #1991/#1999; the remaining
+current gaps are summarized at the top of this audit. Physical input/audio
+acceptance, transactional resource-pack replacement, full entity/material
+parity, unsupported shader-pack/post-effect families and device performance
+measurements remain separate work.
 Android narrator and Simple Voice Chat are optional; shader-pack/OIT parity is
 explicitly unsupported until implemented or rejected before frame clear.
 
@@ -6543,9 +6544,10 @@ pass ordering and release/abandon path.
 `test_gles2_weather_pass.py` runs a positive contract and negative fixtures
 that deliberately disconnect the decoder, phase, shader UV/fog, entity/weather
 resource identity, atlas filtering, ordering, stencil state and context
-abandonment. These are static
-source checks and Python fixtures; no Rust/C++ compilation, NDK/ARMv7/APK
-build or device test was run.
+abandonment. At this historical weather-pass checkpoint these were static
+source checks and Python fixtures only; subsequent #1991/#1999 runs compiled
+the generated Rust/C++/GLSL path and ARMv7/API-22 native library. No APK or
+device test is implied.
 
 ## 90. End sky celestial material parity correction (2026-12-14)
 

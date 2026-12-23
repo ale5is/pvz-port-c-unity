@@ -65,8 +65,11 @@ renderer owner, although the desktop split compositor still does.
 The Runtime now has a supported vanilla sky slice: daytime Overworld
 sky/sunrise before Frame field-52 sun/moon, six-face title panorama, End sky and
 flash, night stars, and the dark disc after stars. Sky-blocked/underwater frames
-suppress the appropriate sky/celestial draws. Nether sky and custom shader-pack
-sky stages remain unsupported; visual hardware parity is not established.
+suppress the appropriate sky/celestial draws. Nether has no skybox pass upstream:
+the frame clears to its resolved fog colour, preserves `nether_lighting` in
+entity shading and uses conservative fog-distance culling. Custom shader-pack
+sky stages remain unsupported; Nether visual parity on hardware is not
+established.
 
 ## Frame data that must survive the backend switch
 

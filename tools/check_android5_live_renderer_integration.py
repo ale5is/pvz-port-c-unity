@@ -2873,6 +2873,17 @@ else:
     missing_sky_runtime = [marker for marker in sky_runtime_contract if marker not in egl]
     if missing_sky_runtime:
         blockers.append("Vanilla GLES2 sky Frame/runtime integration is incomplete: " + ", ".join(missing_sky_runtime))
+    nether_runtime_contract = (
+        "let frame_nether_lighting = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(38)?, 38)?;",
+        "frame_nether_lighting, frame_underwater, frame_sky_blocked,",
+        "frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,",
+    )
+    missing_nether_runtime = [marker for marker in nether_runtime_contract if marker not in egl]
+    if missing_nether_runtime:
+        blockers.append("Nether Frame v1 lighting/fog inputs are not connected to the GLES2 runtime: " + ", ".join(missing_nether_runtime))
+    nether_adapter = read_repo("patches/horizon-078/game/gles2_game_runtime_adapter.rs")
+    if "let fog = native_frame_fog(" not in nether_adapter or "fog.color" not in nether_adapter:
+        blockers.append("Nether/no-skybox frames must clear to the resolved upstream fog colour")
     for label, marker in (
         ("sky_blocked field 21", "let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;"),
         ("skybox field 22", "let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;"),
