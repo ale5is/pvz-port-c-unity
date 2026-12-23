@@ -84,7 +84,8 @@ def main() -> None:
     require("begin_mesh_drain" in save and "end_mesh_drain" in save
             and "Some(Done::Meshed" in save and "self.free(vec![(key, mesh)])" in save
             and "world.dirty_sections.insert(key);" in save
-            and save.count("Some(Done::MeshDeferred") >= 2,
+            and save.count("Done::MeshDeferred(x, sy, z, seq)") >= 2
+            and save.count("Done::Meshed(x, sy, z, mesh, seq)") >= 2,
             "blocking saves must release completed results, restore deferred dirty sections and resume the mailbox on return")
     require("begin_mesh_drain" in poll and "Done::Meshed" in poll
             and "self.free(vec![(key, mesh)])" in poll
