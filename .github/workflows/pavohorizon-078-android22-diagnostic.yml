@@ -41,7 +41,8 @@ on:
       - "tools/test_android5_*.py"
       - "tools/check_gles2_*.py"
       - "tools/gles2-hud-prototype/app/src/main/cpp/**"
-      - "tools/gles2-hud-prototype/app/src/test/cpp/**"  workflow_dispatch:
+      - "tools/gles2-hud-prototype/app/src/test/cpp/**"
+  workflow_dispatch:
     inputs:
       run_validation:
         description: Run the complete API-22 patcher chain and source validators
