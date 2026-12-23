@@ -100,10 +100,13 @@ The source patcher and checker are
 `tools/check_android5_opensl_audio.py` and
 `tools/test_android5_opensl_audio_patcher.py`.
 
-This is an implementation, not a validated device backend. No Rust/C++ or
-ARMv7/API-22 compilation, speaker playback, pause/resume, device-route change,
-resource reload or Philips QM152E test has been performed. Keep the existing
-Android sound-cache cap and require exact NDK link plus physical playback
+The OpenSL ES backend has now been compiled and linked in the ARMv7/API-22
+native-library builds #1991 and #1995. Artifact #1995 includes the native
+library and `libc++_shared.so`; its build metadata confirms the `audio` feature
+and API-22 target. This is a native compile/link result, not validated speaker
+playback. Pause/resume, device-route change, queue-recovery under real device
+load, resource reload and Philips QM152E audio acceptance remain unperformed.
+Keep the existing Android sound-cache cap and require physical playback
 acceptance before declaring audio complete.
 
 The `audio` Cargo feature must be explicitly enabled for the playable ARMv7
@@ -151,10 +154,11 @@ Its checker and fixture test are `tools/check_android5_input_api22.py` and
 `tools/test_android5_input_api22_patcher.py`.
 
 There is no reason to rewrite the touch/gamepad system as part of the GLES2
-renderer replacement. The remaining integration work is to ensure its HUD
-batches are submitted by the complete live GLES2 Frame path and verify touch
-cancellation, simultaneous fingers, controller reconnect, keyboard/IME, remote
-D-pad and focus/background transitions on the actual device.
+renderer replacement. Its HUD output is connected to the active Game Frame/HUD
+backend path, and the API-22 compatibility patcher/checkers passed the clean
+source integration and ARMv7/API-22 build in #1991. Touch cancellation,
+simultaneous fingers, controller reconnect, keyboard/IME, remote D-pad and
+focus/background transitions still require actual device validation.
 
 ## 5. Simple Voice Chat is a separate optional audio stack
 

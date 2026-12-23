@@ -168,7 +168,7 @@ for marker in (
     "nearest-first order",
     "2 ms per-frame upload slice",
     "Explicit blockers at this revision",
-    "No Rust/C++ compilation, ARMv7/API22 build, APK packaging or Philips QM152E hardware validation has been performed.",
+    "GitHub #1991 and #1995 completed ARMv7/API-22 native-library builds; #1995 also uploaded artifact `17616447350`.",
 ):
     if marker not in streaming_contract:
         blockers.append("Android 5 Game streaming migration contract is missing " + marker)
