@@ -109,10 +109,10 @@ def main() -> None:
         game = (fixture / FILES[1]).read_text(encoding="utf-8")
         remote = (fixture / FILES[2]).read_text(encoding="utf-8")
         packs = (fixture / FILES[3]).read_text(encoding="utf-8")
-        if game.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 2:
-            raise AssertionError("only same-Streaming reset paths should directly free pending meshes; save paths must re-dirty and use the helper")
-        if remote.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 2:
-            raise AssertionError("remote login and in-place dimension changes must release pending meshes; the post-replacement clear must not")
+        if game.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 3:
+            raise AssertionError("Game level replacements and world-close reset must free old pending meshes before replacement/clear")
+        if remote.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 3:
+            raise AssertionError("remote login, disconnect and dimension changes must free old pending meshes before Streaming replacement")
         if packs.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 1:
             raise AssertionError("resource reload must release old pending meshes before clearing the queue")
         helper_start = game.index("fn release_pending_uploads_for_save(&mut self)")
@@ -169,8 +169,27 @@ def main() -> None:
                     raise AssertionError(f"{label}: old meshes must not be released against replacement Streaming")
                 offset = clear + 1
 
+        def assert_old_queue_released_before_replacement(source: str, assignment: str, label: str) -> None:
+            offset = 0
+            release = "self.streaming.free(std::mem::take(&mut self.pending_uploads));"
+            while True:
+                assigned = source.find(assignment, offset)
+                if assigned < 0:
+                    break
+                clear = source.find("self.pending_uploads.clear();", assigned)
+                if clear < 0:
+                    break
+                before = source[max(0, assigned - 200):assigned]
+                if release not in before or '#[cfg(target_os = "android")]' not in before:
+                    raise AssertionError(f"{label}: pending old meshes must be released through the old Streaming before replacement")
+                offset = clear + 1
+
         assert_replacement_clear_does_not_release(game, "self.streaming = streaming;", "switch_level")
+        assert_replacement_clear_does_not_release(remote, "self.streaming = streaming;", "remote level replacement")
         assert_replacement_clear_does_not_release(remote, "self.streaming = Streaming::new(", "remote Streaming replacement")
+        assert_old_queue_released_before_replacement(game, "self.streaming = streaming;", "Game level replacement")
+        assert_old_queue_released_before_replacement(remote, "self.streaming = streaming;", "remote level replacement")
+        assert_old_queue_released_before_replacement(remote, "self.streaming = Streaming::new(", "remote new Streaming")
 
     print("PASS: Android producer mesh budget patcher applies idempotently and preserves queue ownership across resets.")
 

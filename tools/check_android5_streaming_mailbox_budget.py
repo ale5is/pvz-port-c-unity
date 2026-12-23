@@ -122,9 +122,30 @@ def main() -> None:
                     f"{label}: reset-only release must not change desktop WGPU cleanup")
             offset = found + len(call)
 
-    assert_release_before_clear(game, 2, "Game reset paths")
-    assert_release_before_clear(remote, 2, "remote lifecycle")
+    assert_release_before_clear(game, 3, "Game level replacement and reset paths")
+    assert_release_before_clear(remote, 3, "remote replacement paths")
     assert_release_before_clear(packs, 1, "resource-pack reload")
+
+    def assert_old_queue_released_before_replacement(source: str, assignment: str, label: str) -> None:
+        offset = 0
+        call = "self.streaming.free(std::mem::take(&mut self.pending_uploads));"
+        while True:
+            assigned = source.find(assignment, offset)
+            if assigned < 0:
+                break
+            clear = source.find("self.pending_uploads.clear();", assigned)
+            if clear < 0:
+                break
+            before = source[max(0, assigned - 200):assigned]
+            require(call in before and '#[cfg(target_os = "android")]' in before,
+                    f"{label}: old pending meshes must return through the old Streaming before replacement")
+            require(call not in source[assigned:clear],
+                    f"{label}: old pending meshes must never be released against the replacement Streaming")
+            offset = clear + 1
+
+    assert_old_queue_released_before_replacement(game, "self.streaming = streaming;", "Game level replacement")
+    assert_old_queue_released_before_replacement(remote, "self.streaming = streaming;", "remote level replacement")
+    assert_old_queue_released_before_replacement(remote, "self.streaming = Streaming::new(", "remote new Streaming")
     require("self.streaming.release_mesh_bytes(" in game
             and "self.streaming.free(outcome.free);" in game,
             "Game upload drain must release rejected/dropped source bytes and recycle successful uploads")

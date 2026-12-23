@@ -264,9 +264,9 @@ Android while leaving desktop WGPU's asynchronous `Job::Free` path unchanged:
   dimension saves, `save_level(wait)` autosave/parked-level writes and
   incremental close-save polling, Game re-dirties every still-loaded section
   whose mesh has not yet uploaded, then returns those buffers through their
-  owning Streaming. World/resource reset paths release queues through their
-  owning Streaming, but intentionally do not send old meshes to a replacement
-  Streaming instance.
+  owning Streaming. World/resource reset paths return pending meshes through
+  the old Streaming before replacing it, or release them after a same-Streaming
+  world close; no old mesh is ever sent to a replacement Streaming instance.
 - The ordinary `Streaming::update` and Game frame paths remain nonblocking on
   the event thread. The mailbox byte ledger is separate from the Android
   16 MiB reusable `MeshPool` cap; combined retained completed-result and pool

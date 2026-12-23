@@ -690,30 +690,36 @@ for relative in (
         raise SystemExit(f"Missing Game queue owner: {path}")
     source = path.read_text(encoding="utf-8")
     lines = source.splitlines(keepends=True)
-    result = []
-    required_releases = 0
+    release_call = "self.streaming.free(std::mem::take(&mut self.pending_uploads));"
+    release_targets: set[int] = set()
     for index, line in enumerate(lines):
         if line.strip() == "self.pending_uploads.clear();":
-            recent = "".join(lines[max(0, index - 80):index])
-            replaced_streaming = (
-                "self.streaming = streaming;" in recent
-                or "self.streaming = Streaming::new(" in recent
+            start = max(0, index - 80)
+            replacement = next(
+                (
+                    candidate
+                    for candidate in range(index - 1, start - 1, -1)
+                    if lines[candidate].strip() == "self.streaming = streaming;"
+                    or lines[candidate].strip().startswith("self.streaming = Streaming::new(")
+                ),
+                index,
             )
-            release_call = "self.streaming.free(std::mem::take(&mut self.pending_uploads));"
+            release_targets.add(replacement)
+    result = []
+    for index, line in enumerate(lines):
+        if index in release_targets:
             already = (
-                len(result) >= 2
-                and result[-2].strip() == '#[cfg(target_os = "android")]'
-                and result[-1].strip() == release_call
+                index >= 2
+                and lines[index - 2].strip() == '#[cfg(target_os = "android")]'
+                and lines[index - 1].strip() == release_call
             )
-            if not replaced_streaming:
-                required_releases += 1
-                if not already:
-                    indent = line[:len(line) - len(line.lstrip())]
-                    result.append(indent + '#[cfg(target_os = "android")]\n')
-                    result.append(indent + release_call + "\n")
+            if not already:
+                indent = line[:len(line) - len(line.lstrip())]
+                result.append(indent + '#[cfg(target_os = "android")]\n')
+                result.append(indent + release_call + "\n")
         result.append(line)
     updated = "".join(result)
-    if updated.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != required_releases:
+    if updated.count(release_call) != len(release_targets):
         raise SystemExit(f"Failed to preserve producer reservations while clearing {relative}")
     path.write_text(updated, encoding="utf-8")
 
