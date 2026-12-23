@@ -3131,6 +3131,10 @@ mod tests {{
         ).unwrap();
         assert_eq!(accepted_storage_bytes, largest_storage,
             "the sole payload arena request must equal the preflighted aligned byte budget");
+        let peak_requested_bytes = descriptor_bytes + accepted_storage_bytes;
+        assert_eq!(peak_requested_bytes, largest_aggregate,
+            "peak simultaneous descriptor, payload and top-level frame request must match the accounted aggregate");
+        assert!(peak_requested_bytes as u64 <= MAX_FRAME_BYTES);
         assert_eq!(
             accepted.storage.len() * size_of::<AlignedBytes>(),
             largest_storage,
