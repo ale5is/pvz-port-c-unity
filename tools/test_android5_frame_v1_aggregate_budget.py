@@ -251,7 +251,7 @@ boundary_test = generated[boundary_start:boundary_end]
 require("largest_storage" in boundary_test
         and "largest_aggregate + size_of::<AlignedBytes>()" in boundary_test
         and "assert!(accepted_storage_started)" in boundary_test
-        and "assert!(!rejected_storage_started)" in boundary_test,
+        and "assert!(!rejected_storage_started," in boundary_test,
         "direct-writer budget test must accept the largest aligned aggregate and reject the next unit before storage reservation")
 
 incremental_test_start = generated.index("fn encode_frame_preflights_field_41_before_field_42_or_later_encoding()")
