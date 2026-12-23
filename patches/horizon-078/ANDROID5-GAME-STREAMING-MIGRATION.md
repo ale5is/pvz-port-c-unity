@@ -102,9 +102,11 @@ returns exact loaded keys to a bounded 4096-key deferred list. Up to 32 keys are
 re-dirtied only when `pending_uploads` is empty, before `Streaming::update`, so
 the same section is not repeatedly remeshed while the queue is full. A rejected
 same-key replacement leaves the old pending mesh intact and defers the key
-until that old work drains. The cap does not bound the upstream producer batch:
-`Streaming::update` still materializes completed worker results before this
-Game drain, so producer-side byte backpressure remains a separate task.
+until that old work drains. The Game drain's 32 MiB source-plus-staging cap is
+separate from the producer-result ledger below. The Android mailbox reserves
+bytes before meshing and carries that reservation through completed results and
+pending Game uploads; the two limits overlap and must not be added as a
+process-wide peak without measuring transient mesh scratch and staging.
 
 When an upload callback fails, the failed source mesh and every unvisited mesh
 remain in `pending_uploads`; only meshes already uploaded or deliberately
@@ -250,15 +252,17 @@ Android while leaving desktop WGPU's asynchronous `Job::Free` path unchanged:
   `MeshPool::try_lock`; if the lock is busy, it drops the buffer and releases
   the reservation. The pool's bounded slots are preallocated at world creation,
   so the event thread does not wait or grow its slot vector during a frame.
-- Dimension save, incremental close-save and `Streaming::drop` enter a mesh-drain
-  mode. Blocked workers wake and emit a small `MeshDeferred` result instead of
-  waiting behind a save job; already-running meshes are consumed/released while
-  save completion is polled. The drain remains active until the old `Streaming`
-  instance is dropped/replaced, so a worker cannot miss a short begin/end window
-  and remain blocked after save. Game returns pending uploads before blocking or
-  incremental save. World/resource reset paths release queues through their
-  owning Streaming, but intentionally do not send old meshes to a replacement
-  Streaming instance.
+- Dimension save, incremental save/close-save and `Streaming::drop` enter a
+  mesh-drain mode. Blocked workers wake; during save they emit a small
+  `MeshDeferred` result instead of waiting behind a save job, and during final
+  shutdown they exit after the stop flag is set. Already-running meshes are
+  consumed/released while save completion is polled. A blocking dimension save
+  keeps the old `Streaming` paused until it is replaced; an incremental save
+  clears the drain flag only after all save writes finish, so ordinary control
+  saves can continue streaming afterward. Game returns pending uploads before
+  blocking or incremental save. World/resource reset paths release queues
+  through their owning Streaming, but intentionally do not send old meshes to a
+  replacement Streaming instance.
 - The ordinary `Streaming::update` and Game frame paths remain nonblocking on
   the event thread. The mailbox byte ledger is separate from the Android
   16 MiB reusable `MeshPool` cap; combined retained completed-result and pool

@@ -99,7 +99,6 @@ impl Mailbox {
         self.mesh_draining.store(true, Ordering::Relaxed);
         self.mesh_space.notify_all();
     }
-    #[cfg(test)]
     fn end_mesh_drain(&self) {
         let _used = self.mesh_bytes.lock().unwrap();
         self.mesh_draining.store(false, Ordering::Relaxed);
@@ -469,6 +468,18 @@ if poll_mesh_arms not in text:
     if text.count(poll_match_anchor) != 1:
         raise SystemExit("Could not locate Streaming::poll_save deferred-result match")
     text = text.replace(poll_match_anchor, poll_mesh_arms + poll_match_anchor, 1)
+
+poll_final = """        let complete = self.saving == 0;
+        #[cfg(target_os = "android")]
+        if complete {
+            self.shared.done.end_mesh_drain();
+        }
+        complete
+"""
+if poll_final not in text:
+    if text.count("        self.saving == 0\n") != 1:
+        raise SystemExit("Could not locate Streaming::poll_save final result")
+    text = text.replace("        self.saving == 0\n", poll_final, 1)
 
 drop_anchor = """        self.shared.stop.store(true, Ordering::Relaxed);
         self.shared.ready.notify_all();

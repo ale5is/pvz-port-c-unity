@@ -78,9 +78,10 @@ def main() -> None:
     require("begin_mesh_drain" in save and "end_mesh_drain" not in save
             and "Some(Done::Meshed" in save and "self.free(vec![(key, mesh)])" in save,
             "blocking dimension save must drain deferred/completed meshes and keep the old Streaming paused until drop")
-    require("begin_mesh_drain" in poll and "end_mesh_drain" not in poll
-            and "Done::Meshed" in poll and "self.free(vec![(key, mesh)])" in poll,
-            "incremental close-save must keep mesh production paused across every bounded time slice until Streaming drops")
+    require("begin_mesh_drain" in poll and "Done::Meshed" in poll
+            and "self.free(vec![(key, mesh)])" in poll
+            and "if complete {\n            self.shared.done.end_mesh_drain();\n        }" in poll,
+            "incremental saves must drain completed meshes during the save and resume producers only after all writes finish")
     require("begin_mesh_drain" in drop and "Some(Done::Meshed" in drop,
             "Streaming drop must wake producers and release completed meshes while waiting for saves")
     wake_at = drop.index("self.shared.done.wake_mesh_waiters();")

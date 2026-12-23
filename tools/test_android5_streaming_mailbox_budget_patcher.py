@@ -61,6 +61,7 @@ def main() -> None:
             "self.shared.done.wake_mesh_waiters();",
             "self.shared.done.begin_mesh_drain();",
             "fn end_mesh_drain(&self)",
+            "if complete {\n            self.shared.done.end_mesh_drain();\n        }",
             "mailbox.end_mesh_drain();",
             "Err(TryLockError::WouldBlock) => Some(mesh)",
             "self.shared.done.release_mesh_bytes(released_bytes);",
@@ -74,6 +75,11 @@ def main() -> None:
         worker_source = streaming[worker_start:worker_end]
         if worker_source.index("reserve_mesh_bytes(") > worker_source.index("mesher.mesh_reusing("):
             raise AssertionError("worker must reserve before mesher output allocation")
+        poll_start = streaming.index("pub fn poll_save(")
+        poll_end = streaming.index("impl Drop for Streaming", poll_start)
+        poll_source = streaming[poll_start:poll_end]
+        if "let complete = self.saving == 0;" not in poll_source or "if complete {" not in poll_source:
+            raise AssertionError("successful incremental saves must resume Android mesh production")
         if "self.submit(None, 0, Job::Free(meshes));" not in streaming:
             raise AssertionError("desktop worker-owned mesh recycling path must remain intact")
 

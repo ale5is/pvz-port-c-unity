@@ -142,9 +142,15 @@ def main() -> None:
             and "const MAX_DEFERRED_SECTION_RETRIES: usize = 4096;" in section
             and "const MAX_SECTION_RETRIES_PER_FRAME: usize = 32;" in section,
             "temporary retries and the terminal 16 MiB source cap must remain bounded")
-    require("pending.retain(|(key, _)| loaded(*key));" in section
-            and "drop(item);" in section,
-            "stale, rejected and replaced meshes must be released immediately so they cannot starve queue drain")
+    require("while index < pending.len()" in section
+            and "let stale = pending.swap_remove(index);" in section
+            and "drop(stale);" in section
+            and "drop(item);" in section
+            and "drop(replaced_mesh);" in section
+            and "dropped_bytes.checked_add(bytes)" in section
+            and "dropped_count.saturating_add(1)" in section
+            and "removed_stale || pending.len() <= 64" in section,
+            "stale, rejected and replaced meshes must be dropped immediately, byte-accounted and returned to Streaming without starving queue drain")
     for marker in (
         "total.checked_add(next_largest)",
         "used.checked_add(bytes)",
@@ -153,7 +159,7 @@ def main() -> None:
         "if bytes > MAX_SECTION_UPLOAD_SOURCE_BYTES",
         "pending.push((key, mesh));",
         "pending_bytes = pending_bytes.checked_sub(bytes)",
-        "pending.push((key, mesh));\n            return DrainOutcome { free, error: Some(error), queue_full, retry, oversized }",
+        "pending.push((key, mesh));\n            return DrainOutcome { free, dropped_bytes, dropped_count, error: Some(error), queue_full, retry, oversized }",
         "section_queue_caps_retained_keys_at_512_and_preserves_existing_work",
         "pending_queue_accepts_exact_inflight_peak_and_rejects_over_half_budget_mesh",
         "over_budget_same_key_replacement_preserves_old_pending_mesh_for_retry",
@@ -179,6 +185,11 @@ def main() -> None:
             "idle-only deferred retries must not allocate a temporary collection each frame")
     require("stream_upload::section_mesh_capacity_bytes(mesh)" in game_patcher,
             "Game must use the checked SectionMesh capacity byte helper")
+    require("stream_upload::section_mesh_dropped_capacity_bytes(" in game_patcher
+            and "section_mesh_dropped_capacity_bytes" in section
+            and "queue_bytes.checked_sub(inline_headers)" in section
+            and "dropped_mesh_capacity_subtracts_exact_inline_section_headers" in section,
+            "Game must release only vector-capacity reservations after subtracting one inline SectionMesh header per dropped mesh")
     for field in ("solid", "translucent", "block_entities", "lights", "sprite_layers"):
         require(f"capacity_bytes(&mesh.{field})" in section,
                 f"Section queue byte accounting must include {field} capacity")
@@ -215,9 +226,10 @@ def main() -> None:
     require("not yet connected to Horizon's meshing completion path" in adapter_doc,
             "document the separate adapter queue's disconnected status")
     require("32 MiB per-drain peak" in doc
-            and "threads.len() * 32" in doc
-            and "unbounded mailbox" in doc,
-            "document exact upstream producer batch bound and its remaining byte-accounting caveat")
+            and "Each Android mesh worker reserves 16 MiB" in doc
+            and "mailbox/deferred/Game-pending ownership ledger is capped at 32 MiB" in doc
+            and "clears the drain flag only after all save writes finish" in doc,
+            "document the producer-result byte budget, save-drain lifecycle and remaining transient-allocation caveat")
 
     tests = (ROOT / "tools/test_android5_section_lod_memory.py").read_text(encoding="utf-8")
     for marker in (
@@ -231,7 +243,7 @@ def main() -> None:
         require(marker in tests, f"Dedicated memory regression tests missing {marker}")
 
     print("PASS: GPU/CPU old+new replacement peaks, LOD queued+in-flight plus largest-pending staging reservation, and 512-key section queue guards")
-    print("PASS: separate Gles2SectionQueue byte cap and live producer-batch caveat are documented and checked")
+    print("PASS: separate Gles2SectionQueue byte cap and Android producer-result reservation/save-drain budget are documented and checked")
 
 
 if __name__ == "__main__":
