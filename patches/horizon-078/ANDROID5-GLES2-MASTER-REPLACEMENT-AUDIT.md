@@ -7226,3 +7226,11 @@ GitHub Actions run [#1984](https://github.com/ale5is/pvz-port-c-unity/actions/ru
 The ARMv7/API-22 release library build and upload succeeded using Rust 1.95.0, NDK 27.2.12479018, `armv7-linux-androideabi`, API 22 and `audio,android5-low-memory`. Artifact [17610058111](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51206708557/artifacts/17610058111), `horizon-078-android5-armv7-api22-60a4e8920edf198dd7929ab724af1c2a84da7420`, is 3,718,857 bytes with uploaded ZIP SHA-256 `2571e69c5ff882b55e539a0d0c8e349d05460ec0b77e692e74b1234f665d434f`. It contains `libhorizon_android.so`, `libc++_shared.so`, `SHA256SUMS.txt` and `BUILD-INFO.txt`.
 
 `BUILD-INFO.txt` records `apk_built=false` and `device_tested=false`. The run validates the native library and its generated-source/host contracts only. It does not validate APK packaging, Android 5.1 installation, Mali-450 rendering, complete Frame parity, memory/thermal behavior or the 60 FPS target. Unsupported Frame families remain fail-closed.
+
+## 111. API-22 package metadata and manifest contract (#1985, 2026-12-23)
+
+Commit `36ecc4699f2be39721fed3f02355082adc352ee4` corrects the generated Android manifest to require GLES2 (`0x00020000`), matching the integrated native renderer instead of requiring GLES3 or marking GLES2 optional. Commit `a0325b8f5ea2c7cb8eee8d31d3a3f10a6db6de5a` extends the patched-source checker to require that manifest, ARMv7 `minSdk 22`, and absence of API-26-only `DocumentsContract.Path`/`findDocumentPath` from `HorizonDocumentsProvider.java`.
+
+GitHub Actions [#1985](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51210196162) completed with host audit/contract 28/28 and Android API-22 source-integration job 73 successful steps, 6 intentionally skipped ARMv7 build steps, zero failures. It also passed the live GLES2 readiness gate, event-thread EGL Runtime handoff/lifecycle checks, Android Game backend, OpenSL ES, low-memory sprite policy, WGPU desktop boundary, Frame terrain bridge checks, sprite animation/decode budgets, camera/fog regressions, Game section-upload tests and cloud VBO EGL-generation tests. It was static-only: no ARMv7 rebuild, APK or device test.
+
+Run #1987 replays the clean-upstream source integration and host audit with the strengthened manifest/package checker; its outcome is recorded after completion.
