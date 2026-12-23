@@ -56,7 +56,7 @@ jobs:
       - name: Apply Android 5.1 GLES2 and dynamic module ABI patches
         run: |
           set -euo pipefail
-          for patch in ps1recomp-armv7-write-guard.patch psxrecomp-android5-gles2.patch ps1runtime-game-module.patch; do
+          for patch in ps1recomp-armv7-write-guard.patch psxrecomp-android5-gles2.patch ps1runtime-game-module.patch ps1recomp-libapi-dmacallback.patch; do
             git -C build/ps1-recomp apply --unidiff-zero --check "$GITHUB_WORKSPACE/ports/crash-android5/patches/$patch"
             git -C build/ps1-recomp apply --unidiff-zero "$GITHUB_WORKSPACE/ports/crash-android5/patches/$patch"
           done
@@ -120,7 +120,9 @@ jobs:
           cp build/ps1-recomp/ps1Runtime/src/recomp_game_module.cpp "$APP/src/main/assets/compiler/recomp_game_module.cpp"
           cp -a build/ps1-recomp/third_party/fmt/include/fmt/. "$APP/src/main/assets/compiler/include/fmt/"
           cp -a build/ps1-recomp-android/_deps/sdl2-src/include/. "$APP/src/main/assets/compiler/include/SDL2/"
-          cp build/ps1-recomp-android/_deps/sdl2-build/include/SDL_config.h "$APP/src/main/assets/compiler/include/SDL2/SDL_config.h"
+          SDL_CONFIG=$(find build/ps1-recomp-android/_deps/sdl2-build -type f -path '*/SDL2/SDL_config.h' -print -quit)
+          test -n "$SDL_CONFIG" && test -s "$SDL_CONFIG"
+          cp "$SDL_CONFIG" "$APP/src/main/assets/compiler/include/SDL2/SDL_config.h"
           mkdir -p build/crash1-android
           cp -a build/ps1-recomp-android/_deps/sdl2-src/android-project/. build/crash1-android/
           mkdir -p build/crash1-android/app/src/main

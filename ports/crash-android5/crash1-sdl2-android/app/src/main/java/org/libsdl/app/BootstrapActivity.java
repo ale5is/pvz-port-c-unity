@@ -52,6 +52,7 @@ public final class BootstrapActivity extends Activity {
     private static final String CUE_NAME = "Crash Bandicoot (USA).cue";
     private static final String BOOT_EXE_NAME = BIN_NAME + ".boot.exe";
     private static final String TOOL_VERSION = "ps1recomp-49c4a516-armv7-api22-v1";
+    private static final String RUNTIME_CONFIG_VERSION = "crash1-runtime-config-v3";
     private static final String CLANG_VERSION = "llvmorg-20.1.8-armv7-api22-elf-only-v3";
     private static final String MODULE_BUILD_VERSION = "pavo-module-v3-cxx20-o0-fmt-header-only-bsymbolic-functions-runtime-fingerprint";
     private static final Pattern CUE_FILE = Pattern.compile(
@@ -481,6 +482,8 @@ public final class BootstrapActivity extends Activity {
                 new FileOutputStream(new File(staging, "TOOL-VERSION.txt")), StandardCharsets.UTF_8)) {
             writer.write(TOOL_VERSION);
             writer.write("\n");
+            writer.write(RUNTIME_CONFIG_VERSION);
+            writer.write("\n");
             writer.write(sha256File(generatedCpp));
             writer.write("\n");
             writer.write(sha256File(gameConfig));
@@ -596,12 +599,102 @@ public final class BootstrapActivity extends Activity {
             output.append("exe_path = \"disc/").append(BOOT_EXE_NAME).append("\"\n");
             output.append("cue_path = \"disc/").append(CUE_NAME).append("\"\n");
         }
+        // Keep Java's on-device rewrite in lockstep with prepare_android_game_config.py:
+        // merge missing required keys, preserve unrelated analyzer metadata, and reject
+        // conflicting or duplicate Crash-specific values instead of silently booting bad state.
+        String rewritten = output.toString();
+        rewritten = ensureRequiredTable(rewritten, "memory_init", new String[][] {
+            {"0x80055864", "\"0x1F801800\""},
+            {"0x80055868", "\"0x1F801801\""},
+            {"0x8005586C", "\"0x1F801802\""},
+            {"0x80055870", "\"0x1F801803\""}
+        });
+        rewritten = ensureRequiredTable(rewritten, "bss_mirrors", new String[][] {
+            {"cd_sync_byte", "\"0x8005587C\""},
+            {"cd_ready_byte", "\"0x8005587D\""}
+        });
+        rewritten = ensureRequiredTable(rewritten, "timing", new String[][] {
+            {"rcnt_tick_addr", "\"0x80034520\""},
+            {"rcnt_ticks_per_vblank", "16"},
+            {"gpu_env_addr", "\"0x80054A6C\""},
+            {"intr_stack_top", "\"0x8005494C\""}
+        });
         try (OutputStreamWriter writer = new OutputStreamWriter(
                 new FileOutputStream(destination), StandardCharsets.UTF_8)) {
-            writer.write(output.toString());
+            writer.write(rewritten);
         }
     }
 
+    private static String ensureRequiredTable(String text, String tableName, String[][] required) {
+        Pattern headerPattern = Pattern.compile("^\\s*\\[([^\\]]+)\\]\\s*(?:#.*)?$");
+        Pattern entryPattern = Pattern.compile("^\\s*\"?([A-Za-z0-9_]+)\"?\\s*=\\s*(.*?)\\s*(?:#.*)?$");
+        String[] lines = text.split("\\r?\\n", -1);
+        boolean[] found = new boolean[required.length];
+        String section = "";
+        int headerIndex = -1;
+        int insertAt = lines.length;
+
+        for (int i = 0; i < lines.length; i++) {
+            String trimmed = lines[i].trim();
+            Matcher header = headerPattern.matcher(trimmed);
+            if (header.matches()) {
+                if (tableName.equals(section) && insertAt == lines.length) insertAt = i;
+                String nextSection = header.group(1).trim();
+                if (tableName.equals(nextSection)) {
+                    if (headerIndex >= 0) {
+                        throw new IllegalArgumentException("Analyzer TOML contains duplicate [" + tableName + "] tables.");
+                    }
+                    headerIndex = i;
+                }
+                section = nextSection;
+                continue;
+            }
+            if (!tableName.equals(section)) continue;
+
+            Matcher entry = entryPattern.matcher(lines[i]);
+            if (!entry.matches()) continue;
+            String key = entry.group(1);
+            for (int j = 0; j < required.length; j++) {
+                if (!required[j][0].equals(key)) continue;
+                if (found[j]) {
+                    throw new IllegalArgumentException("Analyzer TOML contains duplicate [" + tableName + "]." + key + " keys.");
+                }
+                found[j] = true;
+                if (!required[j][1].equals(entry.group(2).trim())) {
+                    throw new IllegalArgumentException("Analyzer TOML [" + tableName + "]." + key + " conflicts with the required Android runtime value.");
+                }
+            }
+        }
+
+        if (headerIndex < 0) {
+            StringBuilder appended = new StringBuilder(text);
+            if (appended.length() > 0 && appended.charAt(appended.length() - 1) != '\n') appended.append('\n');
+            appended.append("\n[").append(tableName).append("]\n");
+            appendMissingRequiredEntries(appended, required, found);
+            return appended.toString();
+        }
+
+        StringBuilder merged = new StringBuilder(text.length() + 256);
+        for (int i = 0; i < lines.length; i++) {
+            if (i == insertAt) appendMissingRequiredEntries(merged, required, found);
+            merged.append(lines[i]);
+            if (i < lines.length - 1) merged.append('\n');
+        }
+        if (insertAt == lines.length) {
+            if (merged.length() > 0 && merged.charAt(merged.length() - 1) != '\n') merged.append('\n');
+            appendMissingRequiredEntries(merged, required, found);
+        }
+        return merged.toString();
+    }
+
+    private static void appendMissingRequiredEntries(StringBuilder output, String[][] required, boolean[] found) {
+        for (int i = 0; i < required.length; i++) {
+            if (found[i]) continue;
+            String key = required[i][0];
+            if (key.startsWith("0x")) key = "\"" + key + "\"";
+            output.append(key).append(" = ").append(required[i][1]).append('\n');
+        }
+    }
     private boolean generatedReady() {
         File generatedDirectory = new File(gameRoot, "generated");
         File cpp = new File(generatedDirectory, "recompiled_out.cpp");
@@ -612,7 +705,8 @@ public final class BootstrapActivity extends Activity {
         boolean toolVersionMatches = false;
         boolean configMatches = false;
         try {
-            String expectedGeneratedMarker = TOOL_VERSION + "\n" + sha256File(cpp) + "\n"
+            String expectedGeneratedMarker = TOOL_VERSION + "\n" + RUNTIME_CONFIG_VERSION + "\n"
+                + sha256File(cpp) + "\n"
                 + sha256File(generatedConfig) + "\n";
             toolVersionMatches = marker.isFile() && readText(marker).equals(expectedGeneratedMarker);
         } catch (Exception ignored) { }

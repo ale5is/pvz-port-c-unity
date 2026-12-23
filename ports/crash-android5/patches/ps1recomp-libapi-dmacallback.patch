@@ -1,0 +1,41 @@
+diff --git a/ps1Analyzer/src/psyq_hle_allowlist.cpp b/ps1Analyzer/src/psyq_hle_allowlist.cpp
+--- a/ps1Analyzer/src/psyq_hle_allowlist.cpp
++++ b/ps1Analyzer/src/psyq_hle_allowlist.cpp
+@@ -20,6 +20,7 @@
+     "libapi_CloseEvent",
+     "libapi_DeliverEvent",
+     "libapi_DisableEvent",
++    "libapi_DMACallback",
+     "libapi_EnableEvent",
+     "libapi_EnterCriticalSection",
+     "libapi_ExitCriticalSection",
+diff --git a/ps1Analyzer/data/psyq_signatures.toml b/ps1Analyzer/data/psyq_signatures.toml
+--- a/ps1Analyzer/data/psyq_signatures.toml
++++ b/ps1Analyzer/data/psyq_signatures.toml
+@@ -38093,3 +38093,12 @@
+ subsystem   = ""
+ stub_type   = ""
+ sources     = ["v3.3/LIBAPI/A53", "v3.5/LIBAPI/A53", "v3.6/LIBAPI/A53", "v3.6_dtls2002/LIBAPI/A53", "v4.0/LIBAPI/A53", "v4.0_usa/LIBAPI/A53", "v4.1/LIBAPI/A53", "v4.3/LIBAPI/A53", "v4.4/LIBAPI/A53", "v4.6/LIBAPI/A53", "v4.7/LIBAPI/A53"]
++[[signature]]
++name        = "DMACallback"
++library     = "libapi"
++size        = 48
++hash_full   = "98437abac53d9e33"
++match_mode  = "full"
++subsystem   = ""
++stub_type   = "stub"
++sources     = ["PSY-Q libapi import trampoline (48-byte wrapper)"]
+diff --git a/ps1Runtime/src/psyq/psyq_libetc.cpp b/ps1Runtime/src/psyq/psyq_libetc.cpp
+--- a/ps1Runtime/src/psyq/psyq_libetc.cpp
++++ b/ps1Runtime/src/psyq/psyq_libetc.cpp
+@@ -139,6 +139,10 @@
+   psyq_register("libetc_CheckCallback",     &hle_libetc_CheckCallback);
+   psyq_register("libetc_InterruptCallback", &hle_libetc_InterruptCallback);
+   psyq_register("libetc_DMACallback",       &hle_libetc_DMACallback);
++  // Crash 1 imports these callback APIs from libapi, not libetc. Keep both
++  // library aliases wired to the same shared callback state.
++  psyq_register("libapi_InterruptCallback", &hle_libetc_InterruptCallback);
++  psyq_register("libapi_DMACallback",       &hle_libetc_DMACallback);
+   psyq_register("libetc_SetIntrMask",       &hle_libetc_SetIntrMask);
+   psyq_register("libetc_GetIntrMask",       &hle_libetc_GetIntrMask);
+   psyq_register("libetc_startIntr",         &hle_libetc_startIntr);

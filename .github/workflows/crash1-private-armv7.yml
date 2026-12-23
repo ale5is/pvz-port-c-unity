@@ -76,7 +76,8 @@ jobs:
             @{ Repo = 'build/psxrecomp-android'; Patch = 'psxrecomp-android-armv7.patch' },
             @{ Repo = 'build/tomba-android'; Patch = 'psxrecomp-game-template-armv7.patch' },
             @{ Repo = 'build/ps1-recomp'; Patch = 'ps1recomp-armv7-write-guard.patch' },
-            @{ Repo = 'build/ps1-recomp'; Patch = 'psxrecomp-android5-gles2.patch' }
+            @{ Repo = 'build/ps1-recomp'; Patch = 'psxrecomp-android5-gles2.patch' },
+            @{ Repo = 'build/ps1-recomp'; Patch = 'ps1recomp-libapi-dmacallback.patch' }
           )
           foreach ($item in $patches) {
             $path = Join-Path $env:GITHUB_WORKSPACE "ports/crash-android5/patches/$($item.Patch)"

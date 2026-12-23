@@ -8,6 +8,7 @@ This directory contains several independent Android port patch sets. The dguillo
 - `psxrecomp-game-template-armv7.patch`: changes the game app ABI filters/cache path to ARMv7 and selects the CPU software renderer.
 - `ps1recomp-armv7-write-guard.patch`: isolates PS1Recomp's x86-64 Linux write-watch and stall-sampler diagnostics, including `execinfo`, `ucontext`, `REG_RIP`/`REG_EFL`, and `mprotect`, and supplies no-op write-guard hooks on ARM.
 - `psxrecomp-android5-gles2.patch`: adds the Android-only SDL2 2.30.12 shared-library host, `libmain.so` target, app-private working directory and default `game.toml` entrypoint, and a GLES2 SDL_Renderer presentation path for PS1 VRAM. It also gates BIOS/GPU `execinfo` diagnostics and the generated dispatch stack trace for ARM, enables SDL's C sources, explicitly disables Vulkan for API 22, and leaves desktop SDL2/OpenGL selected on non-Android platforms.
+- `ps1recomp-libapi-dmacallback.patch`: adds the exact full-hash `libapi_DMACallback` signature and analyzer allowlist entry, then registers `libapi` aliases to the existing shared PSY-Q callback handlers. Full-hash matching is intentional because the masked import hash collides with unrelated slots.
 
 ## Apply
 
@@ -46,6 +47,7 @@ The shared framework is PolyForm Noncommercial 1.0.0. Respect its license. These
 ```sh
 git apply --unidiff-zero /path/to/ps1recomp-armv7-write-guard.patch
 git apply --unidiff-zero /path/to/psxrecomp-android5-gles2.patch
+git apply --unidiff-zero /path/to/ps1recomp-libapi-dmacallback.patch
 ```
 
 - The Android patch fetches SDL2 at commit `8236e01a9f758d15927624925c6043f84d8a261f`, builds SDL2 shared + the runtime as `libmain.so`, and uses the SDL2 `opengles2` renderer. It expands only the active display rectangle (up to 640x480) from PS1 5551 VRAM to RGBA32 before upload; it does not use GLES3, desktop OpenGL, or Vulkan.

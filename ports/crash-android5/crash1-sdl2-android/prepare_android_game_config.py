@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import tomllib
 from pathlib import Path
@@ -11,6 +12,64 @@ from pathlib import Path
 
 ANDROID_EXE_PATH = "disc/Crash Bandicoot (USA).bin.boot.exe"
 ANDROID_CUE_PATH = "disc/Crash Bandicoot (USA).cue"
+ANDROID_MEMORY_INIT = {
+    "0x80055864": "0x1F801800",
+    "0x80055868": "0x1F801801",
+    "0x8005586C": "0x1F801802",
+    "0x80055870": "0x1F801803",
+}
+ANDROID_BSS_MIRRORS = {
+    "cd_sync_byte": "0x8005587C",
+    "cd_ready_byte": "0x8005587D",
+}
+ANDROID_TIMING = {
+    "rcnt_tick_addr": "0x80034520",
+    "rcnt_ticks_per_vblank": 16,
+    "gpu_env_addr": "0x80054A6C",
+    "intr_stack_top": "0x8005494C",
+}
+
+
+def _ensure_required_table(text: str, table_name: str, required: dict[str, str | int]) -> str:
+    parsed = tomllib.loads(text)
+    existing = parsed.get(table_name)
+    if existing is not None and not isinstance(existing, dict):
+        raise ValueError(f"generated [{table_name}] table is invalid")
+    if existing is not None:
+        for key, value in required.items():
+            if key in existing and existing[key] != value:
+                raise ValueError(
+                    f"generated [{table_name}].{key} conflicts with the required Android runtime value"
+                )
+    missing = {key: value for key, value in required.items() if existing is None or key not in existing}
+    if not missing:
+        return text
+
+    additions = [
+        f"{json.dumps(key) if key.startswith('0x') else key} = "
+        f"{json.dumps(value) if isinstance(value, str) else value}\n"
+        for key, value in missing.items()
+    ]
+    header_pattern = re.compile(r"^\s*\[([^\]]+)\]\s*(?:#.*)?$")
+    lines = text.splitlines(keepends=True)
+    header_index = None
+    for index, line in enumerate(lines):
+        match = header_pattern.match(line.rstrip("\r\n"))
+        if match and match.group(1).strip() == table_name:
+            header_index = index
+            break
+    if header_index is None:
+        if text and not text.endswith("\n"):
+            text += "\n"
+        return text + f"\n[{table_name}]\n" + "".join(additions)
+
+    insert_at = len(lines)
+    for index in range(header_index + 1, len(lines)):
+        if header_pattern.match(lines[index].rstrip("\r\n")):
+            insert_at = index
+            break
+    lines[insert_at:insert_at] = additions
+    return "".join(lines)
 
 
 def prepare_config(source: Path, destination: Path) -> None:
@@ -67,6 +126,9 @@ def prepare_config(source: Path, destination: Path) -> None:
         raise ValueError(f"could not rewrite expected path keys: {sorted(expected - replaced)}")
 
     rewritten = "".join(output)
+    rewritten = _ensure_required_table(rewritten, "memory_init", ANDROID_MEMORY_INIT)
+    rewritten = _ensure_required_table(rewritten, "bss_mirrors", ANDROID_BSS_MIRRORS)
+    rewritten = _ensure_required_table(rewritten, "timing", ANDROID_TIMING)
     checked = tomllib.loads(rewritten)
     if checked["binary"]["path"] != ANDROID_EXE_PATH:
         raise ValueError("rewritten [binary].path failed validation")

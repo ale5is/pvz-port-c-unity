@@ -191,6 +191,15 @@ jobs:
           grep -q 'pavo_recomp_load_module' build/ps1-recomp/ps1Runtime/src/main_host.cpp
           grep -q 'pavo_game_get_api' build/ps1-recomp/ps1Runtime/src/recomp_game_module.cpp
           grep -q 'src/pavo_recomp_api.cpp' build/ps1-recomp/ps1Runtime/CMakeLists.txt
+
+      - name: Apply PSY-Q libapi DMACallback import fix
+        run: |
+          git -C build/ps1-recomp apply --unidiff-zero --check \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-libapi-dmacallback.patch"
+          git -C build/ps1-recomp apply --unidiff-zero \
+            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-libapi-dmacallback.patch"
+          grep -q '"libapi_DMACallback"' build/ps1-recomp/ps1Analyzer/src/psyq_hle_allowlist.cpp
+          grep -q '98437abac53d9e33' build/ps1-recomp/ps1Analyzer/data/psyq_signatures.toml
       - uses: android-actions/setup-android@v4
       - name: Install Android NDK and CMake
         run: sdkmanager "ndk;28.2.13676358" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0"
