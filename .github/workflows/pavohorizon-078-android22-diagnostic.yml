@@ -29,7 +29,19 @@ on:
       - "!tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp"
       - "!tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h"
       - "!tools/gles2-hud-prototype/app/src/main/cpp/horizon_terrain_adapter.cpp"
-  workflow_dispatch:
+  pull_request:
+    branches:
+      - port/android-5-low-end
+    paths:
+      - ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
+      - ".github/workflows/svc-client-check.yml"
+      - "patches/horizon-078/**"
+      - "upstream/horizon-078/**"
+      - "tools/check_android5_*.py"
+      - "tools/test_android5_*.py"
+      - "tools/check_gles2_*.py"
+      - "tools/gles2-hud-prototype/app/src/main/cpp/**"
+      - "tools/gles2-hud-prototype/app/src/test/cpp/**"  workflow_dispatch:
     inputs:
       run_validation:
         description: Run the complete API-22 patcher chain and source validators
@@ -271,7 +283,7 @@ jobs:
         run: cargo test -p horizon-client-render --lib gles2_hud::tests
 
   armv7-api22:
-    if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}
+    if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}
     name: Android 5 API-22 source integration and optional ARMv7 library build
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -796,7 +808,7 @@ jobs:
       # The marker is intentionally required on push: ordinary source/docs updates
       # stay static-only; a commit carrying [armv7-validation] opts into the NDK build.
       - name: Install API-22 NDK and Rust ARMv7 target for the explicitly requested library build
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'pull_request') || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
         uses: android-actions/setup-android@v3
         with:
           # setup-android@v3 defaults to the removed SDK Manager `tools` package.
@@ -804,7 +816,7 @@ jobs:
           packages: platform-tools
 
       - name: Configure ARMv7 Android API-22 cross-compilation
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'pull_request') || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
         run: |
           set -euo pipefail
           sdkmanager --install "ndk;27.2.12479018"
@@ -830,14 +842,14 @@ jobs:
           echo "VALIDATION_MODE=armv7-api22-library" >> "$GITHUB_ENV"
 
       - name: Build the ARMv7 API-22 Android native library (no APK)
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'pull_request') || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
         working-directory: ${{ runner.temp }}/horizon-078
         env:
           CARGO_BUILD_JOBS: 2
         run: cargo "+$RUST_TOOLCHAIN" build --release --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio,android5-low-memory
 
       - name: Stage and checksum the ARMv7 native library
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'pull_request') || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
         working-directory: ${{ runner.temp }}/horizon-078
         run: |
           set -euo pipefail
@@ -868,7 +880,7 @@ jobs:
           } > "$artifact_dir/BUILD-INFO.txt"
 
       - name: Upload the ARMv7 API-22 native library artifact
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'pull_request') || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
         uses: actions/upload-artifact@v4
         with:
           name: horizon-078-android5-armv7-api22-${{ github.sha }}
