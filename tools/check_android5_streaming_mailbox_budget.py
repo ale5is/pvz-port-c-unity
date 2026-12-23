@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Fail-closed source audit for Android's worker-to-Game mesh reservation."""
+"""Fail-closed source audit for Android's worker-to-Game mesh reservation.
+
+The byte/count lease remains owned through Streaming and Game upload queues;
+save-drain notifications keep only a bounded count slot so workers can resume
+priority-queue work without allowing completed mesh results to accumulate.
+"""
 from pathlib import Path
 import re
 import sys
