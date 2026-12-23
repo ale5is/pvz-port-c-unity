@@ -48,10 +48,11 @@ def main() -> None:
             and "mailbox_bounds_zero_byte_results_by_count_until_game_releases_them" in streaming
             and "mailbox.release_mesh_results(0, 1);" in streaming,
             "zero-byte meshes must retain a bounded result slot until the Game releases them")
-    require("fn wait_mesh_drain_end(&self, stop: &AtomicBool) -> bool" in streaming
-            and "fn reserve_deferred_mesh_result(&self, stop: &AtomicBool) -> bool" in streaming
-            and "mailbox_defers_one_mesh_job_per_worker_until_save_drain_ends" in streaming,
-            "workers must pause after one deferred mesh result while a save drains, rather than flooding Done")
+    require("fn reserve_deferred_mesh_result(&self, stop: &AtomicBool) -> bool" in streaming
+            and "mailbox_deferred_results_are_count_bounded_during_save_drain" in streaming
+            and "used.count >= self.mesh_count_budget" in streaming
+            and "used.count += 1;" in streaming,
+            "deferred mesh notifications must retain count-only slots while draining and remain bounded")
     reserve = streaming[streaming.index("fn reserve_mesh_bytes<'a>"):streaming.index("fn release_mesh_results(")]
     require("checked_add(bytes)" in reserve and "self.mesh_budget" in reserve
             and "used.count >= self.mesh_count_budget" in reserve
@@ -70,6 +71,7 @@ def main() -> None:
     worker_start = streaming.index("Job::Mesh(x, sy, z, region, seq, settings) => {")
     worker_end = streaming.index("shared.done.send(done);", worker_start)
     worker = streaming[worker_start:worker_end]
+    update = streaming[streaming.index("pub fn update("):streaming.index("pub fn save(")]
     require(worker.index("reserve_mesh_bytes(") < worker.index("mesher.mesh_reusing(")
             and "mesh.capacity_bytes()" in worker,
             "worker must reserve before mesh output allocation and measure retained vector capacities")
@@ -80,13 +82,14 @@ def main() -> None:
             and "MeshDeferred(i32, i32, i32, u64)" in streaming,
             "mesh jobs blocked by an active save drain must defer without allocating or retaining a result")
     require("reserve_deferred_mesh_result(&shared.stop)" in worker
-            and "wait_mesh_drain_end(stop)" in streaming
-            and "reserve_mesh_bytes(stop, 0)" in streaming
-            and "deferred_slot.commit(0)" in streaming,
-            "workers must wait for save-drain completion and reserve a count slot before emitting one deferred mesh result")
+            and "Done::WorkerStopped" in worker
+            and "return;" not in worker
+            and "if let Done::WorkerStopped = &done" in streaming
+            and streaming.index("if let Done::WorkerStopped = &done") < streaming.index("shared.done.send(done);")
+            and "Done::WorkerStopped => unreachable!" in update,
+            "workers must publish bounded deferred results during save drain, then service non-mesh jobs; shutdown must exit outside the Done closure")
     require(re.search(r"drop\(mesh\);\s*let _ = mesh_reservation\.commit\(mesh_bytes\);", worker),
             "oversized output buffers must be dropped before their byte reservation is released")
-    update = streaming[streaming.index("pub fn update("):streaming.index("pub fn save(")]
     require("Done::MeshRejected(x, sy, z, bytes, seq)" in update
             and "Done::MeshDeferred(x, sy, z, seq)" in update
             and update.count("self.shared.done.release_mesh_results(0, 1);") == 2
@@ -167,8 +170,8 @@ def main() -> None:
         "mailbox_bounds_zero_byte_results_by_count_until_game_releases_them",
         "mailbox_rejects_mesh_larger_than_the_reservation_but_holds_count_until_consumed",
         "mailbox_mesh_drain_wakes_blocked_producers_and_restores_admission_after_save",
-        "mailbox_defers_one_mesh_job_per_worker_until_save_drain_ends",
-        "mailbox_shutdown_wakes_worker_waiting_for_save_drain_end",
+        "mailbox_deferred_results_are_count_bounded_during_save_drain",
+        "mailbox_shutdown_wakes_worker_waiting_for_deferred_count_capacity",
     ):
         require(name in streaming, f"Rust mailbox regression test is missing: {name}")
 

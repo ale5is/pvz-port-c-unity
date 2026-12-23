@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the Android worker-result mesh budget patcher and its reset paths."""
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -55,12 +56,15 @@ def main() -> None:
             "mesh_waiters: AtomicUsize",
             "fn waiting_mesh_workers(&self) -> usize",
             "fn reserved_mesh_count(&self) -> usize",
-            "fn wait_mesh_drain_end(&self, stop: &AtomicBool) -> bool",
             "fn reserve_deferred_mesh_result(&self, stop: &AtomicBool) -> bool",
+            "WorkerStopped,",
+            "if let Done::WorkerStopped = &done",
+            "Done::WorkerStopped => unreachable!",
             "meshes.reserve_exact(Self::COUNT);",
             "fn reserve_mesh_bytes<'a>(",
             "fn with_mesh_limits(mesh_budget: usize, mesh_count_budget: usize) -> Self",
             "used.count >= self.mesh_count_budget",
+            "used.count += 1;",
             "fn release_mesh_results(&self, bytes: usize, count: usize)",
             "pub fn release_mesh_results(&self, bytes: usize, count: usize)",
             "self.mailbox.release_mesh_results(self.bytes, self.count);",
@@ -84,15 +88,14 @@ def main() -> None:
             "mailbox.release_mesh_results(0, 1);",
             "mailbox_rejects_mesh_larger_than_the_reservation_but_holds_count_until_consumed",
             "mailbox_mesh_drain_wakes_blocked_producers_and_restores_admission_after_save",
-            "mailbox_defers_one_mesh_job_per_worker_until_save_drain_ends",
-            "mailbox_shutdown_wakes_worker_waiting_for_save_drain_end",
+            "mailbox_deferred_results_are_count_bounded_during_save_drain",
+            "mailbox_shutdown_wakes_worker_waiting_for_deferred_count_capacity",
             "while mailbox.waiting_mesh_workers() == 0",
             "self.shared.done.wake_mesh_waiters();",
             "self.shared.done.begin_mesh_drain();",
             "fn end_mesh_drain(&self)",
             "world.dirty_sections.insert(key);",
             "self.shared.done.end_mesh_drain();",
-            "if complete {\n            self.shared.done.end_mesh_drain();\n        }",
             "mailbox.end_mesh_drain();",
             "Err(TryLockError::WouldBlock) => Some(mesh)",
             "self.shared.done.release_mesh_results(released_bytes, released_count);",
@@ -106,13 +109,15 @@ def main() -> None:
         worker_source = streaming[worker_start:worker_end]
         if worker_source.index("reserve_mesh_bytes(") > worker_source.index("mesher.mesh_reusing("):
             raise AssertionError("worker must reserve before mesher output allocation")
-        if "reserve_deferred_mesh_result(&shared.stop)" not in worker_source or "wait_mesh_drain_end(stop)" not in streaming or "reserve_mesh_bytes(stop, 0)" not in streaming or "deferred_slot.commit(0)" not in streaming:
-            raise AssertionError("a worker must wait for the save drain and reserve a count slot before publishing one MeshDeferred result")
+        if "reserve_deferred_mesh_result(&shared.stop)" not in worker_source or "Done::WorkerStopped" not in worker_source or "return;" in worker_source or "if let Done::WorkerStopped = &done" not in streaming or streaming.index("if let Done::WorkerStopped = &done") > streaming.index("shared.done.send(done);"):
+            raise AssertionError("workers must publish count-bounded MeshDeferred results during save drain and exit outside the Done closure on shutdown")
         poll_start = streaming.index("pub fn poll_save(")
         poll_end = streaming.index("impl Drop for Streaming", poll_start)
         poll_source = streaming[poll_start:poll_end]
         if "let complete = self.saving == 0;" not in poll_source or "if complete {" not in poll_source:
             raise AssertionError("successful incremental saves must resume Android mesh production")
+        if not re.search(r"if complete\s*\{\s*self\.shared\.done\.end_mesh_drain\(\);\s*\}", poll_source):
+            raise AssertionError("incremental save must reopen mesh admission only after its save work completes")
         incoming_start = poll_source.index("while let Some(done) = self.shared.done.try_recv()")
         deferred_drain = poll_source[:incoming_start]
         if not (

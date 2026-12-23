@@ -112,28 +112,23 @@ impl Mailbox {
         drop(used);
         self.mesh_space.notify_all();
     }
-    fn wait_mesh_drain_end(&self, stop: &AtomicBool) -> bool {
+    fn reserve_deferred_mesh_result(&self, stop: &AtomicBool) -> bool {
         let mut used = self.mesh_usage.lock().unwrap();
-        while self.mesh_draining.load(Ordering::Relaxed) && !stop.load(Ordering::Relaxed) {
+        while used.count >= self.mesh_count_budget && !stop.load(Ordering::Relaxed) {
             #[cfg(test)]
             self.mesh_waiters.fetch_add(1, Ordering::SeqCst);
             used = self.mesh_space.wait(used).unwrap();
             #[cfg(test)]
             self.mesh_waiters.fetch_sub(1, Ordering::SeqCst);
         }
-        !stop.load(Ordering::Relaxed)
-    }
-    fn reserve_deferred_mesh_result(&self, stop: &AtomicBool) -> bool {
-        loop {
-            if !self.wait_mesh_drain_end(stop) {
-                return false;
-            }
-            match self.reserve_mesh_bytes(stop, 0) {
-                Some(deferred_slot) => return deferred_slot.commit(0),
-                None if stop.load(Ordering::Relaxed) => return false,
-                None => continue,
-            }
+        if stop.load(Ordering::Relaxed) {
+            return false;
         }
+        // This notification owns a count slot but no mesh bytes. It is allowed
+        // during save drain so the worker can return to the priority queue and
+        // service Job::Save rather than deadlocking behind its own mesh wait.
+        used.count += 1;
+        true
     }
     #[cfg(test)]
     fn reserved_mesh_bytes(&self) -> usize {
@@ -291,6 +286,13 @@ if deferred_variant not in text:
         raise SystemExit("Could not locate Done::MeshRejected for save-drain result")
     text = text.replace(rejected_anchor, rejected_anchor + deferred_variant, 1)
 
+worker_stopped_variant = "    /// Internal worker-loop sentinel; never published to the completion mailbox.\n    WorkerStopped,\n"
+if worker_stopped_variant not in text:
+    deferred_anchor = "    MeshDeferred(i32, i32, i32, u64),\n"
+    if text.count(deferred_anchor) != 1:
+        raise SystemExit("Could not locate Done::MeshDeferred for worker-stop sentinel")
+    text = text.replace(deferred_anchor, deferred_anchor + worker_stopped_variant, 1)
+
 mesh_arm_anchor = """                                Job::Mesh(x, sy, z, region, seq, settings) => {
                                     let context = shared.context.read().unwrap().clone();
 """
@@ -332,19 +334,33 @@ mesh_done_replacement = """                                    mesh.sort_solid()
                                         Done::MeshRejected(x, sy, z, mesh_bytes, seq)
                                     }
                                     } else if shared.stop.load(Ordering::Relaxed) {
-                                        return;
+                                        Done::WorkerStopped
                                     } else {
-                                        // A deferred notification owns a zero-byte result slot.
+                                        // Publish a count-only notification during the save
+                                        // drain, then return to the priority queue so this worker
+                                        // can still run Job::Save and other non-mesh work.
                                         if !shared.done.reserve_deferred_mesh_result(&shared.stop) {
-                                            return;
+                                            Done::WorkerStopped
+                                        } else {
+                                            Done::MeshDeferred(x, sy, z, seq)
                                         }
-                                        Done::MeshDeferred(x, sy, z, seq)
                                     }
 """
 if mesh_done_replacement not in text:
     if text.count(mesh_done_anchor) != 1:
         raise SystemExit("Could not uniquely locate worker mesh completion")
     text = text.replace(mesh_done_anchor, mesh_done_replacement, 1)
+
+worker_stop_send = """                            if let Done::WorkerStopped = &done {
+                                break;
+                            }
+                            shared.done.send(done);
+"""
+worker_send_anchor = "                            shared.done.send(done);\n"
+if worker_stop_send not in text:
+    if text.count(worker_send_anchor) != 1:
+        raise SystemExit("Could not locate worker completion send for stop-sentinel handling")
+    text = text.replace(worker_send_anchor, worker_stop_send, 1)
 
 rejected_match = """                Done::MeshRejected(x, sy, z, bytes, seq) => {
                     #[cfg(target_os = "android")]
@@ -368,6 +384,8 @@ deferred_match = """                Done::MeshDeferred(x, sy, z, seq) => {
                     }
                 }
 """
+worker_stopped_match = """                Done::WorkerStopped => unreachable!("worker stop sentinel must not enter the completion mailbox"),
+"""
 mesh_match_anchor = """                Done::Meshed(x, sy, z, mesh, seq) => {
 """
 if rejected_match not in text:
@@ -378,6 +396,10 @@ if deferred_match not in text:
     if text.count(mesh_match_anchor) != 1:
         raise SystemExit("Could not locate Streaming::update for deferred mesh result")
     text = text.replace(mesh_match_anchor, deferred_match + mesh_match_anchor, 1)
+if worker_stopped_match not in text:
+    if text.count(mesh_match_anchor) != 1:
+        raise SystemExit("Could not locate Streaming::update for worker-stop sentinel handling")
+    text = text.replace(mesh_match_anchor, worker_stopped_match + mesh_match_anchor, 1)
 
 free_anchor = """    pub fn free(&mut self, meshes: Vec<((i32, i32, i32), SectionMesh)>) {
         if !meshes.is_empty() {
@@ -857,8 +879,10 @@ tests = """    #[test]
     }
 
     #[test]
-    fn mailbox_defers_one_mesh_job_per_worker_until_save_drain_ends() {
-        let mailbox = Arc::new(Mailbox::with_mesh_budget(32));
+    fn mailbox_deferred_results_are_count_bounded_during_save_drain() {
+        let mut budgeted = Mailbox::with_mesh_budget(32);
+        budgeted.mesh_count_budget = 2;
+        let mailbox = Arc::new(budgeted);
         let stop = Arc::new(AtomicBool::new(false));
         mailbox.begin_mesh_drain();
         let (waiting, is_waiting) = std::sync::mpsc::channel();
@@ -868,36 +892,38 @@ tests = """    #[test]
         let worker = thread::spawn(move || {
             waiting.send(()).unwrap();
             assert!(worker_mailbox.reserve_mesh_bytes(&worker_stop, 16).is_none());
-            if !worker_mailbox.reserve_deferred_mesh_result(&worker_stop) {
-                sent.send((0, 0)).unwrap();
-                return;
-            }
-            let next_job = worker_mailbox
-                .reserve_mesh_bytes(&worker_stop, 16)
-                .expect("the next queued mesh job should resume after the save drain");
-            sent.send((worker_mailbox.reserved_mesh_count(), worker_mailbox.reserved_mesh_bytes())).unwrap();
-            drop(next_job);
+            assert!(worker_mailbox.reserve_deferred_mesh_result(&worker_stop));
+            sent.send(worker_mailbox.reserved_mesh_count()).unwrap();
+            assert!(worker_mailbox.reserve_deferred_mesh_result(&worker_stop));
+            sent.send(worker_mailbox.reserved_mesh_count()).unwrap();
+            assert!(worker_mailbox.reserve_deferred_mesh_result(&worker_stop));
+            sent.send(worker_mailbox.reserved_mesh_count()).unwrap();
         });
         is_waiting.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
+        assert_eq!(received.recv_timeout(std::time::Duration::from_secs(1)).unwrap(), 1);
+        assert_eq!(received.recv_timeout(std::time::Duration::from_secs(1)).unwrap(), 2);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
         while mailbox.waiting_mesh_workers() == 0 {
-            assert!(std::time::Instant::now() < deadline, "mesh worker did not wait for save drain completion");
+            assert!(std::time::Instant::now() < deadline, "deferred worker did not wait at the count cap");
             thread::yield_now();
         }
-        assert!(received.try_recv().is_err());
-        mailbox.end_mesh_drain();
-        assert_eq!(received.recv_timeout(std::time::Duration::from_secs(1)).unwrap(), (2, 16));
-        worker.join().unwrap();
-        assert_eq!(mailbox.reserved_mesh_count(), 1);
+        assert!(received.try_recv().is_err(), "deferred results must not exceed the shared count cap");
         mailbox.release_mesh_results(0, 1);
+        assert_eq!(received.recv_timeout(std::time::Duration::from_secs(1)).unwrap(), 2);
+        worker.join().unwrap();
+        assert_eq!(mailbox.reserved_mesh_count(), 2);
+        mailbox.release_mesh_results(0, 2);
         assert_eq!(mailbox.reserved_mesh_count(), 0);
     }
 
     #[test]
-    fn mailbox_shutdown_wakes_worker_waiting_for_save_drain_end() {
-        let mailbox = Arc::new(Mailbox::with_mesh_budget(32));
+    fn mailbox_shutdown_wakes_worker_waiting_for_deferred_count_capacity() {
+        let mut budgeted = Mailbox::with_mesh_budget(32);
+        budgeted.mesh_count_budget = 1;
+        let mailbox = Arc::new(budgeted);
         let stop = Arc::new(AtomicBool::new(false));
         mailbox.begin_mesh_drain();
+        assert!(mailbox.reserve_deferred_mesh_result(&stop));
         let (waiting, is_waiting) = std::sync::mpsc::channel();
         let (sent, received) = std::sync::mpsc::channel();
         let worker_mailbox = mailbox.clone();
@@ -909,13 +935,15 @@ tests = """    #[test]
         is_waiting.recv_timeout(std::time::Duration::from_secs(1)).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
         while mailbox.waiting_mesh_workers() == 0 {
-            assert!(std::time::Instant::now() < deadline, "mesh worker did not enter the save-drain wait");
+            assert!(std::time::Instant::now() < deadline, "mesh worker did not enter the deferred count wait");
             thread::yield_now();
         }
         stop.store(true, Ordering::Relaxed);
         mailbox.wake_mesh_waiters();
         assert!(!received.recv_timeout(std::time::Duration::from_secs(1)).unwrap());
         worker.join().unwrap();
+        assert_eq!(mailbox.reserved_mesh_count(), 1);
+        mailbox.release_mesh_results(0, 1);
         assert_eq!(mailbox.reserved_mesh_count(), 0);
     }
 
