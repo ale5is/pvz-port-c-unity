@@ -2292,6 +2292,7 @@ impl FrameArenaWriter {{
         let mut fields = Vec::new();
         fields.try_reserve_exact(FIELD_COUNT).map_err(|_| FrameError::FrameTooLarge)?;
         let storage_len = layout.storage_bytes / size_of::<AlignedBytes>();
+        // Observe/inject the exact request before the fallible final Vec reservation.
         before_payload_storage(storage_len.checked_mul(size_of::<AlignedBytes>())
             .ok_or(FrameError::FrameTooLarge)?)?;
         let mut storage = Vec::new();
