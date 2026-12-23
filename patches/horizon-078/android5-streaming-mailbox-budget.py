@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Bound Android completed section-mesh ownership from worker to Game release."""
 import argparse
+import re
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
@@ -694,11 +695,15 @@ for relative in (
     release_targets: set[int] = set()
     for index, line in enumerate(lines):
         if line.strip() == "self.pending_uploads.clear();":
-            start = max(0, index - 80)
+            function_start = 0
+            for candidate in range(index - 1, -1, -1):
+                if re.match(r"^(?:pub(?:\([^)]*\))?\s+)?fn\s+[A-Za-z_][A-Za-z0-9_]*\s*\(", lines[candidate].lstrip()):
+                    function_start = candidate
+                    break
             replacement = next(
                 (
                     candidate
-                    for candidate in range(index - 1, start - 1, -1)
+                    for candidate in range(index - 1, function_start - 1, -1)
                     if lines[candidate].strip() == "self.streaming = streaming;"
                     or lines[candidate].strip().startswith("self.streaming = Streaming::new(")
                 ),
