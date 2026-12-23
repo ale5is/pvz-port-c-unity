@@ -3131,10 +3131,14 @@ mod tests {{
         ).unwrap();
         assert_eq!(accepted_storage_bytes, largest_storage,
             "the sole payload arena request must equal the preflighted aligned byte budget");
-        let peak_requested_bytes = descriptor_bytes + accepted_storage_bytes;
-        assert_eq!(peak_requested_bytes, largest_aggregate,
-            "peak simultaneous descriptor, payload and top-level frame request must match the accounted aggregate");
-        assert!(peak_requested_bytes as u64 <= MAX_FRAME_BYTES);
+        let field_descriptor_request_bytes = size_of::<PavoFrameFieldV1>() * FIELD_COUNT;
+        let peak_requested_bytes = field_descriptor_request_bytes + accepted_storage_bytes;
+        assert_eq!(peak_requested_bytes, field_descriptor_request_bytes + largest_storage,
+            "peak simultaneous heap requests must equal the field-descriptor and final-payload reservations");
+        let aggregate_accounted_bytes = peak_requested_bytes + size_of::<PavoGles2FrameV1>();
+        assert_eq!(aggregate_accounted_bytes, largest_aggregate,
+            "the top-level descriptor must be included in the aggregate wire budget");
+        assert!(aggregate_accounted_bytes as u64 <= MAX_FRAME_BYTES);
         assert_eq!(
             accepted.storage.len() * size_of::<AlignedBytes>(),
             largest_storage,

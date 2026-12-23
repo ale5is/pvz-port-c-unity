@@ -256,8 +256,9 @@ require(re.search(r"largest_aggregate\s*\+\s*size_of::<AlignedBytes>\(\)", bound
 require(re.search(r"assert!\s*\(\s*!rejected_storage_started\s*,", boundary_test) is not None,
         "direct-writer budget test must prove the over-budget frame is rejected before final storage reservation")
 require("accepted_storage_bytes, largest_storage" in boundary_test
-        and "peak_requested_bytes = descriptor_bytes + accepted_storage_bytes" in boundary_test
-        and "peak_requested_bytes, largest_aggregate" in boundary_test
+        and "peak_requested_bytes = field_descriptor_request_bytes + accepted_storage_bytes" in boundary_test
+        and "aggregate_accounted_bytes = peak_requested_bytes + size_of::<PavoGles2FrameV1>()" in boundary_test
+        and "aggregate_accounted_bytes, largest_aggregate" in boundary_test
         and "injected_failure_requested, largest_storage" in boundary_test
         and "allocation_failure.err(), Some(FrameError::FrameTooLarge)" in boundary_test,
         "direct-writer budget test must measure the exact single-arena request and inject a fallible reservation error")
