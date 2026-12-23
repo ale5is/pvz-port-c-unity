@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Remove desktop GPU backends from the Android dependency graph.
 
-The shared Horizon renderer is still wgpu-based at this stage. This patch keeps
-its GLES implementation available for the existing Android path, but prevents
-Android target resolution from enabling Vulkan, Metal or Direct3D backends.
-The native GLES2 renderer migration is a separate integration task.
+The shared renderer crates still compile WGPU APIs used by desktop and shared
+consumers, so their GLES feature remains in the Android dependency graph. This
+does not select WGPU GL as the Android Game renderer: the later Game split and
+live-renderer gates require the event-thread native GLES2 backend and forbid a
+WGPU fallback. Vulkan, Metal and Direct3D remain desktop-target-only.
 """
 import argparse
 from pathlib import Path

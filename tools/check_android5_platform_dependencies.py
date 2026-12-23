@@ -47,7 +47,7 @@ if any(x in android_base for x in ('"vulkan"', '"metal"', '"dx12"')):
 if '"gles"' not in android_base:
     raise SystemExit("FAIL: Android cdylib must retain wgpu GLES until native GLES2 is fully integrated")
 print("PASS: Android cdylib excludes Vulkan, Metal and Direct3D")
-print("PASS: wgpu GLES remains a transitional backend; native GLES2 is not yet the game renderer")
+print("PASS: Android cdylib retains the WGPU GLES compile feature; the separate Game runtime gate requires native GLES2 and forbids WGPU fallback")
 
 expected_armv7_features = "features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a' else"
 if expected_armv7_features not in android_build:

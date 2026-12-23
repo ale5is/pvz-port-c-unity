@@ -1,6 +1,8 @@
 # Android 5 GLES2 backend integration contract
 
-Status: the native GLES2 terrain backend is compiled into the Android cdylib and a Rust EGL runtime now exposes surface suspend/resume, context-generation recovery and draw-error propagation. It is still not selected by Horizon's Launcher/Game renderer, and the game has not been demonstrated on the Philips QM152E.
+Status (2026-12-23): the native GLES2 backend is selected by Android Launcher/Loading/Game through the event-thread `GameRendererBackend`; the same EGL Runtime is transferred from Launcher into Loading and retained for Game. The clean-upstream live-renderer gate and ARMv7/API-22 native-library build passed in #1984; API-22 package metadata/source checks passed in #1987. Desktop WGPU remains intact. This does not establish full Frame/shader-pack parity, an APK, or gameplay on the Philips QM152E/Mali-450.
+
+The implementation notes below began as a pre-integration prototype audit. Statements that the Runtime was not yet selected or called by Game describe that earlier checkpoint and are superseded by the current status above and the dated integration records at the end of this file.
 
 Pinned upstream source: `starling-client/starling` at `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
 

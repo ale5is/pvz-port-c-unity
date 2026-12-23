@@ -1,6 +1,8 @@
 # Android 5 EGL lifecycle and native-window ownership contract
 
-Status: native EGL owner and Rust runtime now expose suspend/resume plus context-generation detection. Horizon Launcher/Game ownership transfer and call-site integration remain unimplemented.
+Status (2026-12-23): the native EGL owner and Rust Runtime are integrated into the Android Launcher → Loading → Game event-thread path. Launcher transfers the same owner to Loading; Loading reattaches it and transfers it to Game after startup. The Game backend uses that Runtime and enforces window/context generations. #1984 and #1987 passed the clean-source lifecycle/readiness checks. No physical API-22 suspend/resume or Mali-450 context-loss test has been performed.
+
+Sections below preserve the original pre-integration source audit. Statements that Launcher/Game handoff is unimplemented are historical and are superseded by the current status and the dated integration checkpoint at the end of this document.
 
 - Upstream: `starling-client/starling`
 - Revision: `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`
