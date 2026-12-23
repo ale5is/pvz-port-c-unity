@@ -84,13 +84,13 @@ def main() -> None:
     require("begin_mesh_drain" in save and "end_mesh_drain" in save
             and "Some(Done::Meshed" in save and "self.free(vec![(key, mesh)])" in save
             and "world.dirty_sections.insert(key);" in save
-            and save.count("Done::MeshDeferred(x, sy, z, seq)") >= 2
-            and save.count("Done::Meshed(x, sy, z, mesh, seq)") >= 2,
+            and save.count("Done::MeshDeferred(x, sy, z, seq)") == 2
+            and save.count("Done::Meshed(x, sy, z, mesh, seq)") == 2,
             "blocking saves must release completed results, restore deferred dirty sections and resume the mailbox on return")
     require("begin_mesh_drain" in poll and "Done::Meshed" in poll
             and "self.free(vec![(key, mesh)])" in poll
-            and poll.count("Done::MeshDeferred") >= 2
-            and poll.count("Done::Meshed") >= 2
+            and poll.count("Done::MeshDeferred") == 2
+            and poll.count("Done::Meshed") == 2
             and "world.dirty_sections.insert(key);" in poll
             and "if complete {\n            self.shared.done.end_mesh_drain();\n        }" in poll,
             "incremental saves must drain completed meshes during the save and resume producers only after all writes finish")
@@ -122,7 +122,7 @@ def main() -> None:
                     f"{label}: reset-only release must not change desktop WGPU cleanup")
             offset = found + len(call)
 
-    assert_release_before_clear(game, 3, "Game")
+    assert_release_before_clear(game, 4, "Game")
     assert_release_before_clear(remote, 1, "remote lifecycle")
     assert_release_before_clear(packs, 1, "resource-pack reload")
     require("self.streaming.release_mesh_bytes(" in game
@@ -148,6 +148,13 @@ def main() -> None:
         game.index("self.streaming.save(&mut self.world, true);") - 120:
         game.index("self.streaming.save(&mut self.world, true);")
     ], "dimension save must release pending Game uploads before waiting for Streaming workers")
+    save_level_start = game.index("fn save_level(&mut self, wait: bool)")
+    save_level_call = game.index("self.streaming.save(&mut self.world, wait);", save_level_start)
+    save_level_release = game.rfind("self.streaming.free(std::mem::take(&mut self.pending_uploads));",
+                                   save_level_start, save_level_call)
+    require(save_level_release >= save_level_start
+            and '#[cfg(target_os = "android")]' in game[save_level_release - 80:save_level_release],
+            "in-place, autosave and parked-level saves must release pending Game uploads before Streaming::save")
     saving = (SOURCE / "crates/horizon-client/src/game/saving.rs").read_text(encoding="utf-8")
     require('#[cfg(target_os = "android")]' in saving[
         saving.index("self.streaming.poll_save(&mut self.world)") - 140:

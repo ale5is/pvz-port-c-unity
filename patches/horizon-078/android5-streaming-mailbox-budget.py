@@ -724,6 +724,14 @@ if save_release not in game_text:
     game_text = game_text.replace(save_call, save_release, 1)
     game_path.write_text(game_text, encoding="utf-8")
 
+save_level_call = "        self.streaming.save(&mut self.world, wait);\n"
+save_level_release = "        #[cfg(target_os = \"android\")]\n        self.streaming.free(std::mem::take(&mut self.pending_uploads));\n" + save_level_call
+if save_level_release not in game_text:
+    if game_text.count(save_level_call) != 1:
+        raise SystemExit("Could not locate save_level's wait-parameter Streaming::save call")
+    game_text = game_text.replace(save_level_call, save_level_release, 1)
+    game_path.write_text(game_text, encoding="utf-8")
+
 saving_path = root / "crates/horizon-client/src/game/saving.rs"
 saving_text = saving_path.read_text(encoding="utf-8")
 poll_call = "                    if self.streaming.poll_save(&mut self.world) {\n"

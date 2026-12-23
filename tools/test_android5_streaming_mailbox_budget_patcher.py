@@ -85,19 +85,19 @@ def main() -> None:
         poll_source = streaming[poll_start:poll_end]
         if "let complete = self.saving == 0;" not in poll_source or "if complete {" not in poll_source:
             raise AssertionError("successful incremental saves must resume Android mesh production")
-        if poll_source.count("Done::MeshDeferred(x, sy, z, seq)") < 2 or poll_source.count(
+        if poll_source.count("Done::MeshDeferred(x, sy, z, seq)") != 2 or poll_source.count(
             "Done::Meshed(x, sy, z, mesh, seq)"
-        ) < 2:
-            raise AssertionError("poll_save must drain both deferred and newly received worker meshes")
+        ) != 2:
+            raise AssertionError("poll_save must contain exactly one deferred-drain and one incoming-mailbox arm for each mesh result")
         save_start = streaming.index("pub fn save(")
         save_end = streaming.index("pub fn poll_save(", save_start)
         save_source = streaming[save_start:save_end]
         if "self.shared.done.end_mesh_drain();" not in save_source:
             raise AssertionError("blocking saves must resume mesh admission before returning")
-        if save_source.count("Done::MeshDeferred(x, sy, z, seq)") < 2 or save_source.count(
+        if save_source.count("Done::MeshDeferred(x, sy, z, seq)") != 2 or save_source.count(
             "Done::Meshed(x, sy, z, mesh, seq)"
-        ) < 2:
-            raise AssertionError("blocking save must drain both deferred and newly received worker meshes")
+        ) != 2:
+            raise AssertionError("blocking save must contain exactly one deferred-drain and one incoming-mailbox arm for each mesh result")
         for label, source in (("update", streaming[streaming.index("pub fn update("):save_start]),
                                ("save", save_source), ("poll_save", poll_source)):
             deferred_start = source.find("Done::MeshDeferred(x, sy, z, seq)")
@@ -109,12 +109,18 @@ def main() -> None:
         game = (fixture / FILES[1]).read_text(encoding="utf-8")
         remote = (fixture / FILES[2]).read_text(encoding="utf-8")
         packs = (fixture / FILES[3]).read_text(encoding="utf-8")
-        if game.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 3:
-            raise AssertionError("same-Streaming Game resets and blocking dimension save must release pending result queues")
+        if game.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 4:
+            raise AssertionError("same-Streaming Game resets, blocking dimension save and in-place save_level must release pending result queues")
         if remote.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 1:
             raise AssertionError("remote reset must release the old queue only before Streaming replacement")
         if packs.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 1:
             raise AssertionError("resource reload must release old pending meshes before clearing the queue")
+        save_level = game[game.index("fn save_level(&mut self, wait: bool)"):]
+        save_level_call = "self.streaming.save(&mut self.world, wait);"
+        if save_level_call not in save_level or save_level.rfind(
+            "self.streaming.free(std::mem::take(&mut self.pending_uploads));", 0, save_level.index(save_level_call)
+        ) < 0:
+            raise AssertionError("in-place/autosave save_level must release pending meshes before Streaming::save")
         saving = (fixture / FILES[4]).read_text(encoding="utf-8")
         if "self.streaming.free(std::mem::take(&mut self.pending_uploads));" not in saving or saving.index(
             "self.streaming.free(std::mem::take(&mut self.pending_uploads));"

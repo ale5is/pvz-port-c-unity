@@ -280,7 +280,7 @@
         "game-stream-upload-drain.py",
         "android5-sprite-policy.py"
       ],
-      "reason": "Reserves 16 MiB per Android mesh job before output allocation against a 32 MiB producer-result/deferred/Game-pending cap, rejects one oversized result without retry loops, releases exact bytes for Game upload-queue discards and returns successful meshes through nonblocking event-thread MeshPool reuse. Save/close drains wake blocked workers and keep new mesh jobs deferred until the old Streaming instance is dropped/replaced. Desktop keeps its original asynchronous WGPU worker pool path."
+      "reason": "Reserves 16 MiB per Android mesh job before output allocation against a 32 MiB producer-result/deferred/Game-pending cap, rejects one oversized result without retry loops, releases exact bytes for Game upload-queue discards and returns successful meshes through nonblocking event-thread MeshPool reuse. Save/close drains wake blocked workers and defer new mesh jobs while writes are active; blocking saves reopen admission on return, incremental saves reopen only after all writes finish and restore dirty keys for deferred sections. Game returns pending queues before dimension, save_level/autosave, parked-level and incremental close-save paths. Desktop keeps its original asynchronous WGPU worker pool path."
     },
     {
       "file": "renderer-display-backend.py",
@@ -977,12 +977,12 @@
     {
       "file": "test_android5_streaming_mailbox_budget_patcher.py",
       "runs_after": "android5-streaming-mailbox-budget.py",
-      "purpose": "Copies the pinned Streaming and Game sources, applies the producer-result reservation patcher twice, verifies exact 16/32 MiB ownership and nonblocking release, and proves reset paths never release old meshes through a replacement Streaming."
+      "purpose": "Copies the pinned Streaming and Game sources, applies the producer-result reservation patcher twice, verifies exact 16/32 MiB ownership, save_level/dimension/close-save queue release, nonblocking reuse, dirty-key restoration and that reset paths never release old meshes through a replacement Streaming."
     },
     {
       "file": "check_android5_streaming_mailbox_budget.py",
       "runs_after": "android5-streaming-mailbox-budget.py",
-      "purpose": "Checks reservation before meshing, bounded bytes retained through deferred/Game queues, terminal oversize handling, shutdown wakeups, nonblocking Android pool return and unchanged desktop asynchronous recycling."
+      "purpose": "Checks reservation before meshing, bounded bytes retained through deferred/Game queues, terminal oversize handling, save and shutdown wakeups, dirty-key restoration, nonblocking Android pool return and unchanged desktop asynchronous recycling."
     },
     {
       "file": "test_android5_display_backend_patcher.py",
