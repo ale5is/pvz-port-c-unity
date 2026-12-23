@@ -429,6 +429,38 @@ extern "C" int pavo_gles2_draw_sky_background(
     return 1;
 }
 
+extern "C" int pavo_gles2_initialize_title_panorama(PavoGles2Handle* handle) {
+    if (!handle) { set_error(handle, "Invalid GLES2 title panorama handle"); return 0; }
+    if (!handle->sky_background.initialize_title_panorama()) {
+        set_error(handle, handle->sky_background.last_error()); return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_set_title_panorama(
+    PavoGles2Handle* handle, std::uint32_t size, const std::uint8_t* rgba, std::size_t length) {
+    if (!handle || !rgba || size == 0) {
+        set_error(handle, "Invalid GLES2 title panorama upload input"); return 0;
+    }
+    if (!handle->sky_background.set_title_panorama(size, rgba, length)) {
+        set_error(handle, handle->sky_background.last_error()); return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_draw_title_panorama(PavoGles2Handle* handle, const float view_proj[16]) {
+    if (!handle || !view_proj) {
+        set_error(handle, "Invalid GLES2 title panorama draw input"); return 0;
+    }
+    if (!handle->sky_background.draw_title_panorama(view_proj)) {
+        set_error(handle, handle->sky_background.last_error()); return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
 extern "C" int pavo_gles2_draw_sections(
     PavoGles2Handle* handle,
     const float mvp[16],
@@ -467,6 +499,55 @@ extern "C" int pavo_gles2_set_colored_lights(
         return 0;
     }
     if (!handle->renderer.set_colored_lights(records, count)) {
+        set_error(handle, handle->renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_set_dynamic_lights(
+    PavoGles2Handle* handle, const float* records, std::size_t count) {
+    if (!handle || !handle->initialized || (count != 0 && !records)) {
+        set_error(handle, "Invalid or uninitialized GLES2 dynamic-light frame");
+        return 0;
+    }
+    if (!handle->renderer.set_dynamic_lights(records, count)) {
+        set_error(handle, handle->renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_set_frame_shader_state(
+    PavoGles2Handle* handle, float game_clock, float shader_game_time,
+    const float end_portal_sprites[8]) {
+    if (!handle || !handle->initialized || !end_portal_sprites) {
+        set_error(handle, "Invalid or uninitialized GLES2 frame shader state");
+        return 0;
+    }
+    if (!handle->renderer.set_frame_shader_state(game_clock, shader_game_time, end_portal_sprites)) {
+        set_error(handle, handle->renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_supports_energy_swirl(
+    PavoGles2Handle* handle, int atlas_width, int atlas_height) {
+    if (!handle || !handle->initialized) return 0;
+    return handle->renderer.supports_energy_swirl(atlas_width, atlas_height) ? 1 : 0;
+}
+
+extern "C" int pavo_gles2_set_emissive_layers(
+    PavoGles2Handle* handle, const std::uint32_t* records, std::size_t count) {
+    if (!handle || !handle->initialized || (count != 0 && !records)) {
+        set_error(handle, "Invalid or uninitialized GLES2 emissive-layer frame");
+        return 0;
+    }
+    if (!handle->renderer.set_emissive_layers(records, count, handle->atlas.layer_count)) {
         set_error(handle, handle->renderer.last_error());
         return 0;
     }

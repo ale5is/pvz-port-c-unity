@@ -35,7 +35,15 @@ for name in ("gles2-stars-renderer.h", "gles2-stars-renderer.cpp"):
     source = cpp_source / name
     target = native / name
     if target.exists() and target.read_bytes() != source.read_bytes():
-        target.write_bytes(source.read_bytes())
+        current = target.read_text(encoding="utf-8")
+        required = (
+            ("class Gles2StarsRenderer", "bool prepare(", "bool draw(", "void release()")
+            if name.endswith(".h")
+            else ("Gles2StarsRenderer::prepare", "Gles2StarsRenderer::draw", "Gles2StarsRenderer::release")
+        )
+        if any(marker not in current for marker in required):
+            raise SystemExit(f"Existing production {name} has an unknown API; refusing to replace it")
+        print(f"Preserving canonical native {name}; bridge/runtime adapters are installed separately.")
     elif not target.exists():
         shutil.copyfile(source, target)
 

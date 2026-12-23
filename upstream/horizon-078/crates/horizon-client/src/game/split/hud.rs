@@ -3,7 +3,7 @@
 use super::*;
 use horizon_client::gamepad::Button;
 use horizon_client::hud::{HudBatch, rgba};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What splitscreen draws over a player's view (`Game::split_hud`): its corner badge (who, for a
 /// moment, with why), a question its controller answers, and notices nobody has to answer.
@@ -173,6 +173,7 @@ impl Game<'_> {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl<'a> Split<'a> {
     /// The join question on every player's view in the world (a strip at the top), or gone.
     pub(super) fn prompt_join(&mut self, prompt: Option<Prompt>) {

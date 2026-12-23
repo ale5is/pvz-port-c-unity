@@ -93,6 +93,96 @@ pub(crate) fn entity_quad_metadata_is_valid(
     })
 }
 
+/// Reject non-finite entity payloads before begin_frame clears the presentable
+/// back buffer. The converter repeats this check at upload, but that is too late
+/// to preserve the previous complete frame after a malformed Frame v1 record.
+pub(crate) fn entity_vertices_are_finite(
+    source: &[horizon_client_render::mesher::Vertex],
+) -> bool {
+    source.iter().all(|vertex| {
+        vertex.pos.iter().chain(vertex.uv.iter()).chain(vertex.glint_uv.iter())
+            .all(|value| value.is_finite())
+    })
+}
+
+pub(crate) fn dynamic_lights_are_finite(source: &[[f32; 4]]) -> bool {
+    source.iter().flatten().all(|value| value.is_finite())
+}
+
+pub(crate) fn dynamic_lights_are_valid(source: &[[f32; 4]]) -> bool {
+    source.len() <= horizon_client_render::dynamic_light::MAX
+        && dynamic_lights_are_finite(source)
+        && source.iter().all(|light| {
+            light[3] >= 1.0 && light[3] <= 15.0 && light[3].fract() == 0.0
+        })
+}
+
+/// Validate vanilla EnergySwirl overlay 34 while the FrameArena is still
+/// borrowed. Its colour bytes encode the sprite extent and glint_uv the origin.
+pub(crate) fn energy_swirl_layers_supported(
+    source: &[horizon_client_render::mesher::Vertex],
+) -> bool {
+    source.len() % 4 == 0 && source.chunks_exact(4).all(|quad| {
+        let first = quad[0];
+        if first.layer & 0xffff != 34 { return true; }
+        if first.layer & 0xffff != 34 || first.layer & 0xffff_0000 != 0 ||
+            first.normal != [0; 4] ||
+            !first.uv.iter().all(|value| value.is_finite() && value.abs() <= 2.0) ||
+            !first.glint_uv.iter().all(|value| value.is_finite()) {
+            return false;
+        }
+        let bytes = first.color.to_le_bytes();
+        let width = u16::from_le_bytes([bytes[0], bytes[1]]) as f32 / 65535.0;
+        let height = u16::from_le_bytes([bytes[2], bytes[3]]) as f32 / 65535.0;
+        let origin_u = (first.light & 0xffff) as f32 / 65535.0;
+        let origin_v = (first.light >> 16) as f32 / 65535.0;
+        if width <= 0.0 || height <= 0.0 ||
+            origin_u + width > 1.00001 || origin_v + height > 1.00001 {
+            return false;
+        }
+        quad.iter().all(|vertex| {
+            vertex.layer == first.layer && vertex.color == first.color &&
+                vertex.light == first.light && vertex.normal == [0; 4] &&
+                vertex.glint_uv == [0.0; 2] &&
+                vertex.uv.iter().all(|value| value.is_finite() && value.abs() <= 2.0) &&
+                vertex.pos.iter().all(|value| value.is_finite())
+        })
+    })
+}
+
+/// End portal cubes use the vanilla position-only vertex format. The two
+/// animated atlas rectangles are validated separately in Frame fields 59..61.
+pub(crate) fn end_portal_layers_supported(
+    source: &[horizon_client_render::mesher::Vertex],
+) -> bool {
+    source.len() % 4 == 0 && source.chunks_exact(4).all(|quad| {
+        let layer = quad[0].layer;
+        let overlay = layer & 0xffff;
+        if overlay != 9 && overlay != 10 { return true; }
+        layer & 0xffff_0000 == 0 && quad.iter().all(|vertex| {
+            vertex.layer == layer && vertex.uv == [0.0; 2] && vertex.color == 0 &&
+                vertex.light == 0 && vertex.normal == [0; 4] && vertex.glint_uv == [0.0; 2] &&
+                vertex.pos.iter().all(|value| value.is_finite())
+        })
+    })
+}
+
+pub(crate) fn end_portal_sprites_supported(
+    rects: &[f32; 8], atlas_width: u32, atlas_height: u32,
+) -> bool {
+    if atlas_width == 0 || atlas_height == 0 { return false; }
+    (0..2).all(|index| {
+        let u = rects[index * 4];
+        let v = rects[index * 4 + 1];
+        let width = rects[index * 4 + 2];
+        let height = rects[index * 4 + 3];
+        u.is_finite() && v.is_finite() && width.is_finite() && height.is_finite() &&
+            u >= 0.0 && v >= 0.0 && width > 0.0 && height > 0.0 &&
+            u + width <= 1.00001 && v + height <= 1.00001 &&
+            width * atlas_width as f32 >= 1.0 && height * atlas_height as f32 >= 1.0
+    })
+}
+
 /// Maximum reusable triangle staging capacity for entity, additive,
 /// see-through, first-person hand, celestial, End-sky and crumbling batches. Every quad
 /// expands to six triangle vertices; the largest batch owns the reusable scratch.
@@ -673,7 +763,14 @@ pub(crate) fn decode_frame_v1_entity_outline_vertices_into(
     Ok(())
 }
 
-pub(crate) fn decode_frame_v1_dynamic_lights(field: &NativeFrameFieldViewV1) -> Result<Vec<[f32; 4]>, String> {
+pub(crate) fn decode_frame_v1_dynamic_lights_into(
+    field: &NativeFrameFieldViewV1,
+    output: &mut [[f32; 4]; horizon_client_render::gles2_frame_v1::MAX_DYNAMIC_LIGHTS],
+) -> Result<usize, String> {
+    let bytes = frame_v1_field_bytes(field, 44, 16)?;
+    horizon_client_render::gles2_frame_v1::decode_dynamic_lights_into(bytes, field.element_count, output)
+        .map_err(|error| format!("Frame v1 dynamic-light decode failed: {error:?}"))
+}pub(crate) fn decode_frame_v1_dynamic_lights(field: &NativeFrameFieldViewV1) -> Result<Vec<[f32; 4]>, String> {
     let bytes = frame_v1_field_bytes(field, 44, 16)?;
     horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 dynamic-light decode failed: {error:?}"))
@@ -734,6 +831,48 @@ pub(crate) fn decode_frame_v1_stars(field: &NativeFrameFieldViewV1) -> Result<Op
         _ => Err("Frame v1 stars field must contain zero or one matrix/brightness record".to_owned()),
     }
 }
+
+pub(crate) fn decode_frame_v1_emissive_layers_into(
+    field: &NativeFrameFieldViewV1,
+    output: &mut [[u32; 4]; horizon_client_render::gles2_frame_v1::MAX_EMISSIVE_LAYERS],
+) -> Result<usize, String> {
+    const FIELD_ID: u32 = 46;
+    const VALUE_TYPE: u32 = 29;
+    const STRIDE: u32 = 16;
+    if field.value_type != VALUE_TYPE || field.element_type != VALUE_TYPE {
+        return Err("Frame v1 emissive layers have an unexpected value/element type".to_owned());
+    }
+    if field.element_count == 0 && (field.payload_bytes != 0 || !field.data.is_null()) {
+        return Err("Frame v1 empty emissive layers are not canonical".to_owned());
+    }
+    let count = field.element_count as usize;
+    if count > horizon_client_render::gles2_frame_v1::MAX_EMISSIVE_LAYERS {
+        return Err("Frame v1 emissive layer count exceeds 32".to_owned());
+    }
+    let bytes = frame_v1_field_bytes(field, FIELD_ID, STRIDE)?;
+    let mut next = [[0u32; 4]; horizon_client_render::gles2_frame_v1::MAX_EMISSIVE_LAYERS];
+    let mut previous_base = None;
+    for (index, record) in bytes.chunks_exact(STRIDE as usize).enumerate() {
+        let mut words = [0u32; 4];
+        for (word, chunk) in words.iter_mut().zip(record.chunks_exact(4)) {
+            *word = u32::from_le_bytes(chunk.try_into().unwrap());
+        }
+        if words[2] != 0 || words[3] != 0 {
+            return Err(format!("Frame v1 emissive layer record {index} has nonzero reserved words"));
+        }
+        if words[0] > 0x7fff || words[1] > 0x7fff {
+            return Err(format!("Frame v1 emissive layer record {index} exceeds the 15-bit terrain atlas layer range"));
+        }
+        if previous_base.is_some_and(|previous| words[0] <= previous) {
+            return Err("Frame v1 emissive layer base IDs must be strictly increasing".to_owned());
+        }
+        previous_base = Some(words[0]);
+        next[index] = words;
+    }
+    *output = next;
+    Ok(count)
+}
+
 
 // Game::weather_geometry clamps radius to 15 and visits an inclusive 31x31 grid.
 const MAX_WEATHER_SOURCE_VERTICES: usize = 31 * 31 * 4;
@@ -1230,21 +1369,23 @@ pub(crate) fn copy_entity_vertices_filtered_into(
             }
             let overlay = vertex.layer & 0xffff;
             let crumbling = matches!(overlay, 11 | 12);
+            let energy_swirl = overlay == 34;
+            let packed_sprite_origin = crumbling || energy_swirl;
             if crumbling && overlay_filter.is_empty() {
                 return Err("Crumbling overlays require their dedicated ordered material pass".to_owned());
             }
             if crumbling && vertex.color != 0xffff_ffff {
                 return Err("Crumbling overlay has a non-vanilla tint payload".to_owned());
             }
-            let dynamic_block_light = if crumbling { 0.0 } else { dynamic_lights.iter().fold(0.0f32, |level, light| {
+            let dynamic_block_light = if packed_sprite_origin { 0.0 } else { dynamic_lights.iter().fold(0.0f32, |level, light| {
                 let distance = (0..3).map(|axis| {
                     (vertex.pos[axis] - light[axis]).powi(2)
                 }).sum::<f32>().sqrt();
                 level.max(light[3] - distance)
             }).clamp(0.0, 15.0) * 16.0 };
             let packed_light = vertex.light as u16;
-            let sky = if crumbling { 0 } else { (packed_light & 0xff) as u8 };
-            let block = if crumbling { 0 } else { ((packed_light >> 8) as f32).max(dynamic_block_light).round() as u8 };
+            let sky = if packed_sprite_origin { 0 } else { (packed_light & 0xff) as u8 };
+            let block = if packed_sprite_origin { 0 } else { ((packed_light >> 8) as f32).max(dynamic_block_light).round() as u8 };
             vertices[index] = Gles2EntityVertex {
                 // Horizon entity vertices are already camera-relative. Adding
                 // the camera here would translate them twice and break view projection.
@@ -1277,7 +1418,7 @@ pub(crate) fn copy_entity_vertices_filtered_into(
                 // into both 16-bit halves of Vertex::light. Cracks are unlit, so
                 // move that exact normalized origin into the otherwise-unused
                 // glint UV slot instead of interpreting it as sky/block light.
-                glint_uv: if crumbling {
+                glint_uv: if packed_sprite_origin {
                     [
                         (vertex.light & 0xffff) as f32 / 65535.0,
                         (vertex.light >> 16) as f32 / 65535.0,
@@ -1368,6 +1509,45 @@ mod entity_vertex_tests {
         assert_eq!(output[5].position, output[0].position);
         assert_eq!(output[0].uv, [0.0, 0.0]);
         assert_eq!(output[2].uv, [1.0, 1.0]);
+    }
+
+    #[test]
+    fn energy_swirl_quad_requires_consistent_packed_sprite_metadata() {
+        let width = 16_384u16.to_le_bytes();
+        let height = 32_768u16.to_le_bytes();
+        let color = u32::from_le_bytes([width[0], width[1], height[0], height[1]]);
+        let packed_origin = (8_192u32 << 16) | 16_384u32;
+        let mut quad = [horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 34,
+            color, light: packed_origin, normal: [0; 4], glint_uv: [0.0; 2],
+        }; 4];
+        assert!(energy_swirl_layers_supported(&quad));
+        let converted = copy_entity_vertices(&quad, &[]).unwrap();
+        assert_eq!(converted.len(), 6);
+        assert_eq!(converted[0].light, [0, 0]);
+        assert!((converted[0].glint_uv[0] - 0.25).abs() < 0.00001);
+        assert!((converted[0].glint_uv[1] - 0.125).abs() < 0.00001);
+        quad[2].color ^= 1;
+        assert!(!energy_swirl_layers_supported(&quad));
+        quad[2].color = color;
+        quad[0].light = u32::MAX;
+        assert!(!energy_swirl_layers_supported(&quad));
+        assert!(!energy_swirl_layers_supported(&quad[..3]));
+    }
+
+    #[test]
+    fn end_portal_quad_and_frame_rectangles_fail_closed() {
+        let quad = [horizon_client_render::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 9,
+            color: 0, light: 0, normal: [0; 4], glint_uv: [0.0; 2],
+        }; 4];
+        assert!(end_portal_layers_supported(&quad));
+        let sprites = [0.0, 0.0, 0.25, 0.25, 0.25, 0.25, 0.5, 0.5];
+        assert!(end_portal_sprites_supported(&sprites, 256, 256));
+        assert!(!end_portal_sprites_supported(&[0.0; 8], 256, 256));
+        let mut malformed = quad;
+        malformed[1].uv[0] = 0.5;
+        assert!(!end_portal_layers_supported(&malformed));
     }
 
     #[test]
@@ -1781,6 +1961,85 @@ mod frame_v1_player_camera_tests {
         assert!(decode_frame_v1_player_camera(
             &field(5, 16, &eye), &field(6, 8, &[0; 8]), &field(7, 4, &1u32.to_le_bytes()),
         ).is_err());
+    }
+}
+
+#[cfg(test)]
+mod emissive_layer_frame_v1_tests {
+    use super::*;
+
+    fn payload(records: &[[u32; 4]]) -> Vec<u8> {
+        records.iter().flat_map(|record| record.iter().flat_map(|word| word.to_le_bytes())).collect()
+    }
+
+    fn field(bytes: &[u8], count: u32) -> NativeFrameFieldViewV1 {
+        NativeFrameFieldViewV1 {
+            field_id: 46, value_type: 29, element_count: count,
+            element_stride: 16, element_type: 29, payload_bytes: bytes.len() as u32,
+            data: if bytes.is_empty() { std::ptr::null() } else { bytes.as_ptr() },
+        }
+    }
+
+    #[test]
+    fn emissive_layer_decoder_accepts_empty_single_and_full_fixed_capacity() {
+        let mut output = [[99u32; 4]; horizon_client_render::gles2_frame_v1::MAX_EMISSIVE_LAYERS];
+        assert_eq!(decode_frame_v1_emissive_layers_into(&field(&[], 0), &mut output).unwrap(), 0);
+        assert!(output.iter().all(|record| *record == [0; 4]));
+
+        let one = payload(&[[7, 19, 0, 0]]);
+        assert_eq!(decode_frame_v1_emissive_layers_into(&field(&one, 1), &mut output).unwrap(), 1);
+        assert_eq!(output[0], [7, 19, 0, 0]);
+
+        let maximum = (0..32u32).map(|index| [index, index + 64, 0, 0]).collect::<Vec<_>>();
+        let bytes = payload(&maximum);
+        assert_eq!(decode_frame_v1_emissive_layers_into(&field(&bytes, 32), &mut output).unwrap(), 32);
+        assert_eq!(&output[..32], maximum.as_slice());
+    }
+
+    #[test]
+    fn emissive_layer_decoder_rejects_bad_descriptors_records_and_count_atomically() {
+        let valid = payload(&[[2, 8, 0, 0], [7, 11, 0, 0]]);
+        let mut output = [[0xfeed_beefu32; 4]; horizon_client_render::gles2_frame_v1::MAX_EMISSIVE_LAYERS];
+        let preserved = output;
+
+        let mut wrong = field(&valid, 2);
+        wrong.field_id = 45;
+        assert!(decode_frame_v1_emissive_layers_into(&wrong, &mut output).is_err());
+        wrong = field(&valid, 2);
+        wrong.value_type = 28;
+        assert!(decode_frame_v1_emissive_layers_into(&wrong, &mut output).is_err());
+        wrong = field(&valid, 2);
+        wrong.element_type = 28;
+        assert!(decode_frame_v1_emissive_layers_into(&wrong, &mut output).is_err());
+        wrong = field(&valid, 2);
+        wrong.element_stride = 20;
+        assert!(decode_frame_v1_emissive_layers_into(&wrong, &mut output).is_err());
+        wrong = field(&valid[..valid.len() - 1], 2);
+        assert!(decode_frame_v1_emissive_layers_into(&wrong, &mut output).is_err());
+        wrong = field(&[0; 16], 1);
+        wrong.data = std::ptr::null();
+        assert!(decode_frame_v1_emissive_layers_into(&wrong, &mut output).is_err());
+        wrong = field(&[], 0);
+        wrong.data = valid.as_ptr();
+        assert!(decode_frame_v1_emissive_layers_into(&wrong, &mut output).is_err());
+
+        let too_many_records = (0..33u32).map(|index| [index, index + 64, 0, 0]).collect::<Vec<_>>();
+        let too_many_bytes = payload(&too_many_records);
+        assert!(decode_frame_v1_emissive_layers_into(&field(&too_many_bytes, 33), &mut output).is_err());
+
+        for invalid in [
+            vec![[2, 8, 1, 0]],
+            vec![[2, 8, 0, 1]],
+            vec![[0x8000, 8, 0, 0]],
+            vec![[2, 0x8000, 0, 0]],
+            vec![[2, 8, 0, 0], [2, 9, 0, 0]],
+            vec![[7, 8, 0, 0], [2, 9, 0, 0]],
+        ] {
+            let bytes = payload(&invalid);
+            assert!(decode_frame_v1_emissive_layers_into(&field(&bytes, invalid.len() as u32), &mut output).is_err());
+            assert_eq!(output, preserved, "invalid emissive records must not partially replace the output");
+        }
+        assert_eq!(output, preserved);
     }
 }
 
@@ -2269,13 +2528,27 @@ unsafe extern "C" {
     fn pavo_gles2_set_lod_cutout(handle: *mut c_void, columns: *const i32, count: usize) -> i32;
     fn pavo_gles2_set_section_lod_retiring(handle: *mut c_void, key: *const i32, retiring: i32) -> i32;
     fn pavo_gles2_clear_sections(handle: *mut c_void);
+    fn pavo_gles2_set_dynamic_lights(handle: *mut c_void, records: *const f32, count: usize) -> i32;
+    fn pavo_gles2_set_frame_shader_state(
+        handle: *mut c_void, game_clock: f32, shader_game_time: f32,
+        end_portal_sprites: *const f32,
+    ) -> i32;
+    fn pavo_gles2_supports_energy_swirl(
+        handle: *mut c_void, atlas_width: i32, atlas_height: i32,
+    ) -> i32;
     fn pavo_gles2_set_colored_lights(handle: *mut c_void, records: *const f32, count: usize) -> i32;
+    fn pavo_gles2_set_emissive_layers(handle: *mut c_void, records: *const u32, count: usize) -> i32;
     fn pavo_gles2_initialize_sky_background(handle: *mut c_void) -> i32;
     fn pavo_gles2_draw_sky_background(
         handle: *mut c_void, inverse_view: *const f32, aspect: f32, tan_half_fov: f32,
         fog_color: *const f32, sky_color: *const f32, sunrise: *const f32,
         sunrise_fan: *const f32, sky_fog_end: f32, cloud_fog_end: f32, dark_disc: i32,
     ) -> i32;
+    fn pavo_gles2_initialize_title_panorama(handle: *mut c_void) -> i32;
+    fn pavo_gles2_set_title_panorama(
+        handle: *mut c_void, size: u32, rgba: *const u8, length: usize,
+    ) -> i32;
+    fn pavo_gles2_draw_title_panorama(handle: *mut c_void, view_proj: *const f32) -> i32;
     fn pavo_gles2_draw_sections(
         handle: *mut c_void, mvp: *const f32, camera: *const f64,
         fog_color: *const f32, fog_range: *const f32, max_section_distance: f32,
@@ -2667,6 +2940,46 @@ impl Backend {
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
     }
 
+    pub(crate) fn set_dynamic_lights(&mut self, lights: &[[f32; 4]]) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let records = if lights.is_empty() { std::ptr::null() } else { lights.as_ptr().cast::<f32>() };
+        let ok = unsafe { pavo_gles2_set_dynamic_lights(handle, records, lights.len()) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn set_frame_shader_state(
+        &mut self, game_clock: f32, shader_game_time: f32, end_portal_sprites: &[f32; 8],
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe {
+            pavo_gles2_set_frame_shader_state(
+                handle, game_clock, shader_game_time, end_portal_sprites.as_ptr(),
+            )
+        };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    /// Query the live GLES2 fragment-precision capability for normalized atlas
+    /// sampling. EndPortal shares this gate because its field-61 rects are UVs.
+    pub(crate) fn supports_energy_swirl(
+        &self, atlas_width: u32, atlas_height: u32,
+    ) -> Result<bool, String> {
+        let handle = self.check_owner()?;
+        let width = i32::try_from(atlas_width)
+            .map_err(|_| "Energy-swirl atlas width exceeds the native GLES2 range".to_owned())?;
+        let height = i32::try_from(atlas_height)
+            .map_err(|_| "Energy-swirl atlas height exceeds the native GLES2 range".to_owned())?;
+        let supported = unsafe { pavo_gles2_supports_energy_swirl(handle, width, height) };
+        Ok(supported == 1)
+    }
+
+    pub(crate) fn set_emissive_layers(&mut self, layers: &[[u32; 4]]) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let records = if layers.is_empty() { std::ptr::null() } else { layers.as_ptr().cast::<u32>() };
+        let ok = unsafe { pavo_gles2_set_emissive_layers(handle, records, layers.len()) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
     pub(crate) fn ensure_sky_initialized(&mut self) -> Result<(), String> {
         let handle = self.check_owner()?;
         let ok = unsafe { pavo_gles2_initialize_sky_background(handle) };
@@ -2683,6 +2996,26 @@ impl Backend {
             fan.as_ptr().cast(), sky_fog_end, cloud_fog_end, i32::from(dark_disc)) };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
     }
+    pub(crate) fn ensure_title_panorama_initialized(&mut self) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe { pavo_gles2_initialize_title_panorama(handle) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn set_title_panorama(&mut self, size: u32, rgba: &[u8]) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe {
+            pavo_gles2_set_title_panorama(handle, size, rgba.as_ptr(), rgba.len())
+        };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    pub(crate) fn draw_title_panorama(&mut self, view_proj: &[f32; 16]) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe { pavo_gles2_draw_title_panorama(handle, view_proj.as_ptr()) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
     pub(crate) fn draw_sections(
         &mut self, mvp: &[f32; 16], camera: &[f64; 3],
         fog_color: &[f32; 4], fog_range: &[f32; 4], max_section_distance: f32,

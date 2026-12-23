@@ -550,9 +550,9 @@ def main() -> None:
         "decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)",
         "decode_frame_v1_entity_vertices(native_frame_fields.field(49)?, 49)",
         "decode_frame_v1_entity_vertices(native_frame_fields.field(50)?, 50)",
-        "decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)",
+        "decode_frame_v1_dynamic_lights_into(",
         "horizon_client_render::gles2_frame_v1::decode_entity_vertices(bytes, field.element_count)",
-        "horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)",
+        "horizon_client_render::gles2_frame_v1::decode_dynamic_lights_into(bytes, field.element_count, output)",
     ):
         if marker not in native_build:
             raise SystemExit(f"Frame v1 native entity decoder is missing {marker}")
@@ -865,7 +865,7 @@ def main() -> None:
         "const STRIDE: usize = 16;",
         "entity_vertex_decoder_round_trips_the_complete_wire_record",
         "entity_vertex_decoder_rejects_wrong_count_and_truncated_records",
-        "dynamic_light_decoder_rejects_more_than_the_native_sixteen_light_limit",
+        "dynamic_light_decoder_uses_fixed_storage_and_rejects_invalid_records_atomically",
         "pub const MAX_DYNAMIC_LIGHTS: usize = {max_dynamic_lights};",
         "fn preflight_dynamic_light_count(count: usize)",
         "fn checked_wire_count(count: usize)",
@@ -983,7 +983,7 @@ def main() -> None:
         "counts: [usize; 6]",
         "entity_scratch_capacity_is_checked_before_frame_clear",
         "partial entity/celestial/glowing quads, mixed per-quad material metadata, or reserved entity layer bits",
-        "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
+        "&frame_see_through, frame_dynamic_lights, &mut self.entity_scratch",
         "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
 
 
@@ -1088,10 +1088,10 @@ def main() -> None:
     terrain_draw_at = native_build.find("self.draw_sections(generation, &native_mvp", celestial_draw_at)
     if min(end_sky_prepare_at, end_sky_draw_at, celestial_draw_at, terrain_draw_at) < 0 or not end_sky_prepare_at < capacity_reserve_at < clear_at < end_sky_draw_at < celestial_draw_at < terrain_draw_at:
         raise SystemExit("End sky cache must be prepared/reserved before clear and draw before End flash and terrain")
-    opaque_items_at = native_build.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]")
+    opaque_items_at = native_build.find("&frame_entities, frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]")
     opaque_crumbling_at = native_build.find("if has_opaque_crumbling {")
-    entity_shadow_at = native_build.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]")
-    water_mask_at = native_build.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]")
+    entity_shadow_at = native_build.find("&frame_entities, frame_dynamic_lights, &mut self.entity_scratch, &[14]")
+    water_mask_at = native_build.find("&frame_entities, frame_dynamic_lights, &mut self.entity_scratch, &[13]")
     if min(opaque_items_at, opaque_crumbling_at, entity_shadow_at, water_mask_at) < 0 or not opaque_items_at < opaque_crumbling_at < entity_shadow_at < water_mask_at:
         raise SystemExit("Opaque crumbling must draw after translucent items and before entity shadows/water mask")
     translucent_terrain_at = native_build.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;")
@@ -1100,7 +1100,7 @@ def main() -> None:
     weather_at = native_build.find("if !self.weather_scratch.is_empty()", translucent_crumbling_at)
     if min(translucent_terrain_at, deferred_outline_at, translucent_crumbling_at, weather_at) < 0 or not translucent_terrain_at < deferred_outline_at < translucent_crumbling_at < weather_at:
         raise SystemExit("Translucent crumbling must draw after translucent terrain/outlines and before weather")
-    see_through_copy_at = native_build.find("&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch")
+    see_through_copy_at = native_build.find("&frame_see_through, frame_dynamic_lights, &mut self.entity_scratch")
     see_through_draw_at = native_build.find("frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,", see_through_copy_at)
     hand_draw_at = native_build.find("if !frame_hand.is_empty()", see_through_draw_at)
     hand_clear_at = native_build.find("self.renderer.clear_depth_for_hand()?;", hand_draw_at)

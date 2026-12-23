@@ -278,6 +278,51 @@ bool rgba_byte_size(int width, int height, std::size_t* bytes) {
     return *bytes <= static_cast<std::size_t>(std::numeric_limits<GLsizeiptr>::max());
 }
 
+bool valid_end_portal_sprites(const float* rects) {
+    if (!rects) return false;
+    bool all_zero = true;
+    for (int index = 0; index < 8; ++index) all_zero = all_zero && rects[index] == 0.0f;
+    if (all_zero) return true; // No portal in this frame; geometry preflight rejects this sentinel.
+    for (int index = 0; index < 2; ++index) {
+        const float* rect = rects + index * 4;
+        if (!std::isfinite(rect[0]) || !std::isfinite(rect[1]) ||
+            !std::isfinite(rect[2]) || !std::isfinite(rect[3]) ||
+            rect[0] < 0.0f || rect[1] < 0.0f || rect[2] <= 0.0f || rect[3] <= 0.0f ||
+            rect[0] + rect[2] > 1.00001f || rect[1] + rect[3] > 1.00001f) return false;
+    }
+    return true;
+}
+
+int end_portal_layer_count(float overlay) {
+    if (!std::isfinite(overlay)) return 0;
+    if (std::fabs(overlay - 9.0f) <= 0.001f) return 15;
+    if (std::fabs(overlay - 10.0f) <= 0.001f) return 16;
+    return 0;
+}
+
+bool valid_energy_swirl_sprite(const Gles2TerrainVertex* vertices,
+                               int atlas_width, int atlas_height) {
+    if (!vertices || atlas_width <= 0 || atlas_height <= 0) return false;
+    const std::uint32_t packed_size =
+        static_cast<std::uint32_t>(vertices[0].color[0]) |
+        (static_cast<std::uint32_t>(vertices[0].color[1]) << 8u) |
+        (static_cast<std::uint32_t>(vertices[0].color[2]) << 16u) |
+        (static_cast<std::uint32_t>(vertices[0].color[3]) << 24u);
+    const float origin_u = vertices[0].glint_uv[0];
+    const float origin_v = vertices[0].glint_uv[1];
+    const float size_u = static_cast<float>(packed_size & 0xffffu) / 65535.0f;
+    const float size_v = static_cast<float>((packed_size >> 16u) & 0xffffu) / 65535.0f;
+    if (!std::isfinite(origin_u) || !std::isfinite(origin_v) ||
+        origin_u < 0.0f || origin_v < 0.0f || origin_u > 1.0f || origin_v > 1.0f ||
+        !std::isfinite(size_u) || !std::isfinite(size_v)) return false;
+    const int x = static_cast<int>(std::lround(origin_u * atlas_width));
+    const int y = static_cast<int>(std::lround(origin_v * atlas_height));
+    const int width = static_cast<int>(std::lround(size_u * atlas_width));
+    const int height = static_cast<int>(std::lround(size_v * atlas_height));
+    return width >= 1 && height >= 1 && x >= 0 && y >= 0 &&
+        x <= atlas_width - width && y <= atlas_height - height;
+}
+
 const char* kVertexShader = R"GLSL(#version 100
 precision highp float;
 attribute vec3 a_position;
@@ -291,20 +336,50 @@ attribute vec2 a_opaque;
 uniform mat4 u_mvp;
 uniform vec3 u_section_origin;
 uniform vec3 u_camera_position;
+uniform vec2 u_atlas_size;
+uniform float u_direct_uv;
+uniform float u_sprite_size;
+uniform float u_crumbling;
 uniform int u_colored_light_count;
 uniform vec4 u_colored_light_position_radius[16];
 uniform vec4 u_colored_light_color_intensity[16];
+uniform int u_dynamic_light_count;
+uniform vec4 u_dynamic_lights[16];
+// 93 vectors: 10 core (including crumbling) + 32 colored + 16 dynamic
+// + 32 emissive + 3 counts.
+// The GLES2 minimum is 128; the matching compile-time guard lives in the header.
+uniform int u_emissive_layer_count;
+uniform vec2 u_emissive_layers[32];
 varying mediump vec2 v_uv;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_atlas_origin;
+varying highp vec2 v_atlas_scale;
+varying highp vec4 v_color;
+#else
 varying mediump vec2 v_atlas_origin;
 varying mediump vec2 v_atlas_scale;
 varying mediump vec4 v_color;
+#endif
 varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 varying mediump vec2 v_glint_uv;
 varying mediump vec2 v_opaque;
-varying mediump float v_distance;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_fog_distance;
+#else
+varying mediump vec2 v_fog_distance;
+#endif
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec3 v_local;
+#else
 varying mediump vec3 v_local;
+#endif
 varying mediump vec3 v_colored_light;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_emissive_origin;
+#else
+varying mediump vec2 v_emissive_origin;
+#endif
 vec3 native_colored_light(vec3 camera_relative_position) {
     vec3 accumulated = vec3(0.0);
     for (int i = 0; i < 16; ++i) {
@@ -317,6 +392,15 @@ vec3 native_colored_light(vec3 camera_relative_position) {
     }
     return min(accumulated, vec3(1.0));
 }
+float native_dynamic_block_light(vec3 camera_relative_position) {
+    float level = 0.0;
+    for (int i = 0; i < 16; ++i) {
+        if (i >= u_dynamic_light_count) break;
+        vec4 light = u_dynamic_lights[i];
+        level = max(level, light.w - length(camera_relative_position - light.xyz));
+    }
+    return level * 16.0;
+}
 void main() {
     vec3 world_position = a_position + u_section_origin;
     // Horizon section/LOD keys and uploaded vertices stay in world coordinates.
@@ -328,18 +412,63 @@ void main() {
     clip.z = 2.0 * clip.z - clip.w;
     gl_Position = clip;
     v_uv = a_uv;
-    v_local = a_position;
+    // EndPortal uses textureProj from the clip-space screen position. Terrain
+    // LOD fade still consumes the original local position when direct UV is off.
+    v_local = u_direct_uv > 0.5
+        ? vec3(clip.xy * 0.5 + vec2(clip.w * 0.5), clip.w)
+        : a_position;
     v_atlas_origin = a_atlas_origin;
     v_atlas_scale = a_atlas_scale;
     v_color = a_color;
     v_light = a_light * 255.0;
+    // Field 44 is already applied on CPU for direct-UV entities/weather and
+    // intentionally excluded from the dedicated crumbling pass.
+    if (u_direct_uv < 0.5 && u_crumbling < 0.5) {
+        v_light.y = max(v_light.y, native_dynamic_block_light(world_position - u_camera_position));
+    }
     v_material = a_material;
     // Attribute 7 is a normalized byte pair for terrain, but direct-UV entity
     // draws bind the same slot as two floats containing Vertex::glint_uv.
     v_glint_uv = a_material;
     v_opaque = a_opaque;
-    v_distance = length(world_position - u_camera_position);
+    vec3 camera_relative_position = world_position - u_camera_position;
+    v_fog_distance = vec2(
+        length(camera_relative_position),
+        max(length(camera_relative_position.xz), abs(camera_relative_position.y)));
     v_colored_light = native_colored_light(world_position - u_camera_position);
+    v_emissive_origin = vec2(-1.0);
+    if (u_direct_uv < 0.5 && u_emissive_layer_count > 0 && u_sprite_size > 0.0 &&
+        u_atlas_size.x > 0.0 && u_atlas_size.y > 0.0) {
+        float cell_size = u_sprite_size + 2.0;
+        float columns = floor(u_atlas_size.x / cell_size + 0.5);
+        vec2 base_cell = floor((a_atlas_origin * u_atlas_size - 1.0) / cell_size + 0.5);
+        float base_layer = base_cell.y * columns + base_cell.x;
+        float overlay_layer = -1.0;
+        // Field 46 is strictly sorted by base layer. A fixed six-step
+        // lower-bound search avoids 32 comparisons for every terrain vertex.
+        int low = 0;
+        int high = u_emissive_layer_count;
+        for (int step = 0; step < 6; ++step) {
+            if (low < high) {
+                int middle = low + (high - low) / 2;
+                if (u_emissive_layers[middle].x < base_layer) {
+                    low = middle + 1;
+                } else {
+                    high = middle;
+                }
+            }
+        }
+        if (low < u_emissive_layer_count) {
+            float candidate_layer = u_emissive_layers[low].x;
+            if (abs(candidate_layer - base_layer) < 0.5) {
+                overlay_layer = u_emissive_layers[low].y;
+            }
+        }
+        if (overlay_layer >= 0.0 && columns > 0.0) {
+            vec2 overlay_cell = vec2(mod(overlay_layer, columns), floor(overlay_layer / columns));
+            v_emissive_origin = (overlay_cell * cell_size + 1.0) / u_atlas_size;
+        }
+    }
 }
 )GLSL";
 
@@ -358,19 +487,38 @@ uniform float u_nether_lighting;
 uniform vec4 u_fog_color;
 uniform vec4 u_fog_range;
 varying mediump vec2 v_uv;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_atlas_origin;
+varying highp vec2 v_atlas_scale;
+varying highp vec4 v_color;
+#else
 varying mediump vec2 v_atlas_origin;
 varying mediump vec2 v_atlas_scale;
 varying mediump vec4 v_color;
+#endif
 varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 varying mediump vec2 v_opaque;
-varying mediump float v_distance;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_fog_distance;
+#else
+varying mediump vec2 v_fog_distance;
+#endif
 varying mediump vec3 v_colored_light;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_emissive_origin;
+#else
+varying mediump vec2 v_emissive_origin;
+#endif
 
 uniform float u_lod_fade_code;
 uniform float u_lod_level;
 uniform float u_section_visibility;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec3 v_local;
+#else
 varying mediump vec3 v_local;
+#endif
 #ifdef PAVO_NO_STANDARD_DERIVATIVES
 bool lod_faded() { return false; }
 #else
@@ -412,12 +560,13 @@ bool lod_faded() {
 void main() {
     if (lod_faded()) discard;
     vec2 atlas_uv;
+    vec2 half_texel = 0.5 / u_atlas_size;
+    vec2 tile_uv = vec2(0.0);
     if (u_direct_uv > 0.5) {
         atlas_uv = v_uv;
     } else {
         vec2 local_uv = v_uv - max(ceil(v_uv) - 1.0, vec2(0.0));
-        vec2 half_texel = 0.5 / u_atlas_size;
-        vec2 tile_uv = (local_uv * max(u_sprite_size - 1.0, 0.0) + 0.5) / u_atlas_size;
+        tile_uv = (local_uv * max(u_sprite_size - 1.0, 0.0) + 0.5) / u_atlas_size;
         atlas_uv = clamp(v_atlas_origin + tile_uv,
                          v_atlas_origin + half_texel,
                          v_atlas_origin + v_atlas_scale - half_texel);
@@ -447,10 +596,19 @@ void main() {
     vec4 color = vec4(texel.rgb * v_color.rgb * light, 1.0);
     float environmental_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
     float distance_span = max(u_fog_range.w - u_fog_range.z, 0.0001);
-    float environmental_fog = clamp((v_distance - u_fog_range.x) / environmental_span, 0.0, 1.0);
-    float distance_fog = clamp((v_distance - u_fog_range.z) / distance_span, 0.0, 1.0);
+    float environmental_fog = clamp((v_fog_distance.x - u_fog_range.x) / environmental_span, 0.0, 1.0);
+    float distance_fog = clamp((v_fog_distance.y - u_fog_range.z) / distance_span, 0.0, 1.0);
     float fog = max(environmental_fog, distance_fog);
     color.rgb = mix(u_fog_color.rgb, color.rgb, clamp(u_section_visibility, 0.0, 1.0));
+    // terrain.wgsl fades section visibility first, then solid_finish applies
+    // the emissive mask, and only then applies environmental/distance fog.
+    if (u_direct_uv < 0.5 && v_emissive_origin.x >= 0.0) {
+        vec2 emissive_uv = clamp(v_emissive_origin + tile_uv,
+                                 v_emissive_origin + half_texel,
+                                 v_emissive_origin + vec2(u_sprite_size) / u_atlas_size - half_texel);
+        vec4 emissive_mask = texture2D(u_terrain_atlas, emissive_uv);
+        color.rgb = mix(color.rgb, emissive_mask.rgb, emissive_mask.a);
+    }
     color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);
     gl_FragColor = color;
 }
@@ -470,11 +628,21 @@ uniform float u_direct_uv;
 uniform vec4 u_fog_color;
 uniform vec4 u_fog_range;
 varying mediump vec2 v_uv;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_atlas_origin;
+varying highp vec2 v_atlas_scale;
+varying highp vec4 v_color;
+#else
 varying mediump vec2 v_atlas_origin;
 varying mediump vec2 v_atlas_scale;
 varying mediump vec4 v_color;
+#endif
 varying mediump vec2 v_light;
-varying mediump float v_distance;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_fog_distance;
+#else
+varying mediump vec2 v_fog_distance;
+#endif
 varying mediump vec3 v_colored_light;
 
 void main() {
@@ -501,8 +669,8 @@ void main() {
     color.rgb *= light;
     float environmental_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
     float distance_span = max(u_fog_range.w - u_fog_range.z, 0.0001);
-    float environmental_fog = clamp((v_distance - u_fog_range.x) / environmental_span, 0.0, 1.0);
-    float distance_fog = clamp((v_distance - u_fog_range.z) / distance_span, 0.0, 1.0);
+    float environmental_fog = clamp((v_fog_distance.x - u_fog_range.x) / environmental_span, 0.0, 1.0);
+    float distance_fog = clamp((v_fog_distance.y - u_fog_range.z) / distance_span, 0.0, 1.0);
     float fog = max(environmental_fog, distance_fog);
     color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);
     // Unlike ordinary entities, shadow blobs deliberately do not alpha-discard.
@@ -523,6 +691,50 @@ void main() {
 }
 )GLSL";
 
+const char* kEnergySwirlFragmentShader = R"GLSL(#version 100
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D u_terrain_atlas;
+uniform vec2 u_atlas_size;
+uniform vec4 u_fog_color;
+uniform vec4 u_fog_range;
+varying mediump vec2 v_uv;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec4 v_color;
+#else
+varying mediump vec4 v_color;
+#endif
+varying mediump vec2 v_glint_uv;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_fog_distance;
+#else
+varying mediump vec2 v_fog_distance;
+#endif
+void main() {
+    vec4 bytes = floor(v_color * 255.0 + 0.5);
+    vec2 low = vec2(bytes.r, bytes.b) / 255.0;
+    vec2 high = vec2(bytes.g, bytes.a) / 255.0;
+    vec2 sprite_size = (low + high * 256.0) / 257.0;
+    vec2 origin = floor(v_glint_uv * u_atlas_size + vec2(0.5));
+    vec2 extent = max(floor(sprite_size * u_atlas_size + vec2(0.5)), vec2(1.0));
+    vec2 local = min(floor(fract(v_uv) * extent), extent - vec2(1.0));
+    vec2 atlas_uv = (origin + local + vec2(0.5)) / u_atlas_size;
+    vec4 texel = texture2D(u_terrain_atlas, atlas_uv);
+    if (texel.a < 0.1) discard;
+    vec4 color = vec4(texel.rgb * (128.0 / 255.0), texel.a);
+    float environmental_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
+    float distance_span = max(u_fog_range.w - u_fog_range.z, 0.0001);
+    float environmental_fog = clamp((v_fog_distance.x - u_fog_range.x) / environmental_span, 0.0, 1.0);
+    float distance_fog = clamp((v_fog_distance.y - u_fog_range.z) / distance_span, 0.0, 1.0);
+    float fog = max(environmental_fog, distance_fog) * u_fog_color.a;
+    color.rgb = mix(color.rgb, u_fog_color.rgb, fog);
+    gl_FragColor = color;
+}
+)GLSL";
+
 const char* kTranslucentFragmentShader = R"GLSL(#version 100
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -539,23 +751,70 @@ uniform float u_glint_offset_v;
 uniform vec2 u_atlas_size;
 uniform float u_sprite_size;
 uniform float u_direct_uv;
+uniform vec4 u_end_portal_sprites[2];
+uniform float u_shader_game_time;
 uniform float u_celestial;
 uniform float u_crumbling;
 uniform vec2 u_crumbling_sprite;
 uniform vec4 u_fog_color;
 uniform vec4 u_fog_range;
 varying mediump vec2 v_uv;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_atlas_origin;
+varying highp vec2 v_atlas_scale;
+varying highp vec4 v_color;
+#else
 varying mediump vec2 v_atlas_origin;
 varying mediump vec2 v_atlas_scale;
 varying mediump vec4 v_color;
+#endif
 varying mediump vec2 v_light;
 varying mediump vec2 v_material;
 varying mediump vec2 v_opaque;
 varying mediump vec2 v_glint_uv;
-varying mediump float v_distance;
+varying mediump vec3 v_local;
+#if PAVO_FRAGMENT_HIGHP
+varying highp vec2 v_fog_distance;
+#else
+varying mediump vec2 v_fog_distance;
+#endif
 varying mediump vec3 v_colored_light;
 uniform float u_nether_lighting;
 uniform float u_section_visibility;
+
+vec3 portal_color(int index) {
+    if (index == 0) return vec3(0.022087, 0.098399, 0.110818);
+    if (index == 1) return vec3(0.011892, 0.095924, 0.089485);
+    if (index == 2) return vec3(0.027636, 0.101689, 0.100326);
+    if (index == 3) return vec3(0.046564, 0.109883, 0.114838);
+    if (index == 4) return vec3(0.064901, 0.117696, 0.097189);
+    if (index == 5) return vec3(0.063761, 0.086895, 0.123646);
+    if (index == 6) return vec3(0.084817, 0.111994, 0.166380);
+    if (index == 7) return vec3(0.097489, 0.154120, 0.091064);
+    if (index == 8) return vec3(0.106152, 0.131144, 0.195191);
+    if (index == 9) return vec3(0.097721, 0.110188, 0.187229);
+    if (index == 10) return vec3(0.133516, 0.138278, 0.148582);
+    if (index == 11) return vec3(0.070006, 0.243332, 0.235792);
+    if (index == 12) return vec3(0.196766, 0.142899, 0.214696);
+    if (index == 13) return vec3(0.047281, 0.315338, 0.321970);
+    if (index == 14) return vec3(0.204675, 0.390010, 0.302066);
+    if (index == 15) return vec3(0.080955, 0.314821, 0.661491);
+    return vec3(0.0);
+}
+vec3 portal_sample(vec4 rect, vec4 projected) {
+    vec2 st = fract(projected.xy / projected.w);
+    return texture2D(u_terrain_atlas, rect.xy + st * rect.zw).rgb;
+}
+vec4 portal_layer(vec4 p, float layer) {
+    float a = radians(mod(layer * layer * 2.0 + layer * 18.0, 360.0));
+    float c = cos(a);
+    float s = sin(a);
+    float k = (4.5 - layer / 4.0) * 2.0;
+    vec4 v = vec4(k * (c * p.x - s * p.y), k * (s * p.x + c * p.y), p.z, p.w);
+    v = vec4(v.x + 17.0 / layer * v.w,
+             v.y + (2.0 + layer / 1.5) * (u_shader_game_time * 1.5) * v.w, v.z, v.w);
+    return vec4(0.5 * v.x + 0.25 * v.w, 0.5 * v.y + 0.25 * v.w, v.z, v.w);
+}
 
 float entity_directional_light(vec3 normal) {
     // Match Horizon's shipped entity.wgsl / light.glsl exactly: Nether
@@ -569,6 +828,24 @@ float entity_directional_light(vec3 normal) {
 void main() {
     float overlay = mix(floor(v_material.y * 255.0 + 0.5),
                         floor(v_opaque.x + 0.5), step(0.5, u_direct_uv));
+    if (u_direct_uv > 0.5 && (overlay == 9.0 || overlay == 10.0)) {
+        if (v_local.z <= 0.0001) discard;
+        vec4 projected = vec4(v_local.xy, 0.0, v_local.z);
+        vec3 portal = portal_sample(u_end_portal_sprites[0], projected) * portal_color(0);
+        float layers = overlay == 9.0 ? 15.0 : 16.0;
+        for (int i = 0; i < 16; ++i) {
+            if (float(i) >= layers) break;
+            portal += portal_sample(u_end_portal_sprites[1], portal_layer(projected, float(i + 1))) * portal_color(i);
+        }
+        float environmental_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
+        float distance_span = max(u_fog_range.w - u_fog_range.z, 0.0001);
+        float environmental_fog = clamp((v_fog_distance.x - u_fog_range.x) / environmental_span, 0.0, 1.0);
+        float distance_fog = clamp((v_fog_distance.y - u_fog_range.z) / distance_span, 0.0, 1.0);
+        float fog = max(environmental_fog, distance_fog);
+        vec3 color = mix(portal, u_fog_color.rgb, fog * u_fog_color.a);
+        gl_FragColor = vec4(color, 1.0);
+        return;
+    }
     bool is_crumbling = u_crumbling > 0.5 && (overlay == 11.0 || overlay == 12.0);
     vec2 atlas_uv;
     if (u_direct_uv > 0.5) {
@@ -672,8 +949,8 @@ void main() {
     }
     float environmental_span = max(u_fog_range.y - u_fog_range.x, 0.0001);
     float distance_span = max(u_fog_range.w - u_fog_range.z, 0.0001);
-    float environmental_fog = clamp((v_distance - u_fog_range.x) / environmental_span, 0.0, 1.0);
-    float distance_fog = clamp((v_distance - u_fog_range.z) / distance_span, 0.0, 1.0);
+    float environmental_fog = clamp((v_fog_distance.x - u_fog_range.x) / environmental_span, 0.0, 1.0);
+    float distance_fog = clamp((v_fog_distance.y - u_fog_range.z) / distance_span, 0.0, 1.0);
     float fog = max(environmental_fog, distance_fog);
     color.rgb = mix(u_fog_color.rgb, color.rgb, clamp(u_section_visibility, 0.0, 1.0));
     color.rgb = mix(color.rgb, u_fog_color.rgb, fog * u_fog_color.a);
@@ -681,7 +958,8 @@ void main() {
 }
 )GLSL";
 
-GLuint compile_shader(GLenum type, const char* source, char* error, std::size_t error_size) {
+GLuint compile_shader(GLenum type, const char* source, bool fragment_highp,
+                      char* error, std::size_t error_size) {
     // A stale error from an earlier GLES2 operation must not be attributed to
     // this allocation. Capture the result immediately, before any other GL call.
     clear_gl_errors();
@@ -693,7 +971,25 @@ GLuint compile_shader(GLenum type, const char* source, char* error, std::size_t 
         if (shader) glDeleteShader(shader);
         return 0;
     }
-    glShaderSource(shader, 1, &source, nullptr);
+    std::string prepared_source(source);
+    std::size_t define_at = prepared_source.find('\n');
+    if (define_at == std::string::npos) {
+        std::snprintf(error, error_size, "Shader source is missing its #version line");
+        glDeleteShader(shader);
+        return 0;
+    }
+    ++define_at;
+    // Keep any #extension directive ahead of the shared precision define.
+    while (prepared_source.compare(define_at, 10, "#extension") == 0) {
+        const std::size_t extension_end = prepared_source.find('\n', define_at);
+        if (extension_end == std::string::npos) break;
+        define_at = extension_end + 1;
+    }
+    prepared_source.insert(define_at, fragment_highp
+        ? "#define PAVO_FRAGMENT_HIGHP 1\n"
+        : "#define PAVO_FRAGMENT_HIGHP 0\n");
+    const char* prepared_source_ptr = prepared_source.c_str();
+    glShaderSource(shader, 1, &prepared_source_ptr, nullptr);
     const GLenum source_error = glGetError();
     if (source_error != GL_NO_ERROR) {
         std::snprintf(error, error_size, "glShaderSource failed: 0x%x", source_error);
@@ -734,10 +1030,10 @@ GLuint compile_shader(GLenum type, const char* source, char* error, std::size_t 
     return shader;
 }
 
-GLuint link_program(const char* fragment, char* error, std::size_t error_size) {
-    GLuint vertex_shader = compile_shader(GL_VERTEX_SHADER, kVertexShader, error, error_size);
+GLuint link_program(const char* fragment, bool fragment_highp, char* error, std::size_t error_size) {
+    GLuint vertex_shader = compile_shader(GL_VERTEX_SHADER, kVertexShader, fragment_highp, error, error_size);
     if (!vertex_shader) return 0;
-    GLuint fragment_shader = compile_shader(GL_FRAGMENT_SHADER, fragment, error, error_size);
+    GLuint fragment_shader = compile_shader(GL_FRAGMENT_SHADER, fragment, fragment_highp, error, error_size);
     if (!fragment_shader) {
         glDeleteShader(vertex_shader);
         return 0;
@@ -847,7 +1143,24 @@ bool Gles2TerrainRenderer::create_programs() {
                       extensions_error);
         return false;
     }
+    GLint max_varying_vectors = 0;
+    clear_gl_errors();
+    glGetIntegerv(GL_MAX_VARYING_VECTORS, &max_varying_vectors);
+    const GLenum varying_query_error = glGetError();
+    if (varying_query_error != GL_NO_ERROR || max_varying_vectors < 12) {
+        std::snprintf(error_, sizeof(error_),
+                      "GLES2 terrain shaders require 12 varying vectors; driver reports %d (query error 0x%x)",
+                      max_varying_vectors, varying_query_error);
+        return false;
+    }
     const bool derivatives = has_gl_extension(extensions, "GL_OES_standard_derivatives");
+    GLint fragment_highp_range[2] = {0, 0};
+    GLint fragment_highp_precision = 0;
+    clear_gl_errors();
+    glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT,
+                               fragment_highp_range, &fragment_highp_precision);
+    const GLenum precision_query_error = glGetError();
+    fragment_highp_available_ = precision_query_error == GL_NO_ERROR && fragment_highp_precision > 0;
     const auto prepare_fragment = [derivatives](const char* source) {
         std::string prepared(source);
         const std::size_t version_end = prepared.find('\n');
@@ -870,21 +1183,29 @@ bool Gles2TerrainRenderer::create_programs() {
     const std::string translucent_fragment = prepare_fragment(kTranslucentFragmentShader);
     const std::string water_mask_fragment = prepare_fragment(kWaterMaskFragmentShader);
     const std::string entity_shadow_fragment = prepare_fragment(kEntityShadowFragmentShader);
-    opaque_program_ = link_program(opaque_fragment.c_str(), error_, sizeof(error_));
+    const std::string energy_swirl_fragment = prepare_fragment(kEnergySwirlFragmentShader);
+    opaque_program_ = link_program(opaque_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));
     if (!opaque_program_) return false;
-    solid_program_ = link_program(solid_fragment.c_str(), error_, sizeof(error_));
+    solid_program_ = link_program(solid_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));
     if (!solid_program_) return false;
-    translucent_program_ = link_program(translucent_fragment.c_str(), error_, sizeof(error_));
+    translucent_program_ = link_program(translucent_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));
     if (!translucent_program_) return false;
-    water_mask_program_ = link_program(water_mask_fragment.c_str(), error_, sizeof(error_));
+    water_mask_program_ = link_program(water_mask_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));
     if (!water_mask_program_) return false;
-    entity_shadow_program_ = link_program(entity_shadow_fragment.c_str(), error_, sizeof(error_));
+    entity_shadow_program_ = link_program(entity_shadow_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));
     if (!entity_shadow_program_) return false;
+    energy_swirl_program_ = link_program(energy_swirl_fragment.c_str(), fragment_highp_available_, error_, sizeof(error_));
+    if (!energy_swirl_program_) return false;
     if (!cache_uniforms(opaque_program_, &opaque_uniforms_)) return false;
     if (!cache_uniforms(solid_program_, &solid_uniforms_)) return false;
     if (!cache_uniforms(translucent_program_, &translucent_uniforms_)) return false;
     if (!cache_uniforms(water_mask_program_, &water_mask_uniforms_)) return false;
     if (!cache_uniforms(entity_shadow_program_, &entity_shadow_uniforms_)) return false;
+    if (!cache_uniforms(energy_swirl_program_, &energy_swirl_uniforms_)) return false;
+    if (translucent_uniforms_.end_portal_sprites < 0 || translucent_uniforms_.shader_game_time < 0) {
+        std::snprintf(error_, sizeof(error_), "GLES2 translucent program is missing required End portal uniforms");
+        return false;
+    }
     return true;
 }
 
@@ -916,10 +1237,24 @@ bool Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
     uniforms->celestial = glGetUniformLocation(program, "u_celestial");
     uniforms->crumbling = glGetUniformLocation(program, "u_crumbling");
     uniforms->crumbling_sprite = glGetUniformLocation(program, "u_crumbling_sprite");
+    uniforms->dynamic_light_count = glGetUniformLocation(program, "u_dynamic_light_count");
+    uniforms->dynamic_lights = glGetUniformLocation(program, "u_dynamic_lights[0]");
+    uniforms->dynamic_lights_revision = 0;
     uniforms->colored_light_count = glGetUniformLocation(program, "u_colored_light_count");
     uniforms->colored_light_position_radius = glGetUniformLocation(program, "u_colored_light_position_radius[0]");
     uniforms->colored_light_color_intensity = glGetUniformLocation(program, "u_colored_light_color_intensity[0]");
     uniforms->colored_lights_revision = 0;
+    const bool dynamic_count_active = uniforms->dynamic_light_count >= 0;
+    const bool dynamic_array_active = uniforms->dynamic_lights >= 0;
+    if (dynamic_count_active != dynamic_array_active) {
+        std::snprintf(error_, sizeof(error_), "GLES2 dynamic-light uniform contract is only partially linked");
+        return false;
+    }
+    uniforms->emissive_layer_count = glGetUniformLocation(program, "u_emissive_layer_count");
+    uniforms->emissive_layers = glGetUniformLocation(program, "u_emissive_layers[0]");
+    uniforms->emissive_layers_revision = 0;
+    uniforms->end_portal_sprites = glGetUniformLocation(program, "u_end_portal_sprites[0]");
+    uniforms->shader_game_time = glGetUniformLocation(program, "u_shader_game_time");
     const bool colored_count_active = uniforms->colored_light_count >= 0;
     const bool colored_arrays_active = uniforms->colored_light_position_radius >= 0 &&
                                        uniforms->colored_light_color_intensity >= 0;
@@ -927,6 +1262,18 @@ bool Gles2TerrainRenderer::cache_uniforms(GLuint program, UniformLocations* unif
         (uniforms->colored_light_position_radius >= 0) !=
             (uniforms->colored_light_color_intensity >= 0)) {
         std::snprintf(error_, sizeof(error_), "GLES2 colored-light uniform contract is only partially linked");
+        return false;
+    }
+    const bool emissive_count_active = uniforms->emissive_layer_count >= 0;
+    const bool emissive_array_active = uniforms->emissive_layers >= 0;
+    if (emissive_count_active != emissive_array_active) {
+        std::snprintf(error_, sizeof(error_), "GLES2 emissive-layer uniform contract is only partially linked");
+        return false;
+    }
+    const bool portal_sprites_active = uniforms->end_portal_sprites >= 0;
+    const bool portal_time_active = uniforms->shader_game_time >= 0;
+    if (portal_sprites_active != portal_time_active) {
+        std::snprintf(error_, sizeof(error_), "GLES2 End portal uniform contract is only partially linked");
         return false;
     }
     const GLenum query_error = glGetError();
@@ -1811,6 +2158,36 @@ void Gles2TerrainRenderer::clear_sections() {
     for (const auto& entry : lods_) resident_bytes_ += entry.second.byte_size;
 }
 
+bool Gles2TerrainRenderer::set_dynamic_lights(const float* records, std::size_t count) {
+    if (!check_owner_thread("set_dynamic_lights")) return false;
+    Gles2DynamicLightArray next{};
+    const auto validation = decode_gles2_dynamic_light_records(records, count, next);
+    if (validation != Gles2DynamicLightDecodeError::None) {
+        const char* reason = validation == Gles2DynamicLightDecodeError::TooMany ? "count exceeds 16" :
+            validation == Gles2DynamicLightDecodeError::MissingRecords ? "record pointer is null" :
+            validation == Gles2DynamicLightDecodeError::NonFinite ? "record contains a non-finite value" :
+            "record level is not an integer in 1..=15";
+        std::snprintf(error_, sizeof(error_), "Frame v1 dynamic-light %s", reason);
+        return false;
+    }
+    if (dynamic_light_count_ == count && dynamic_lights_ == next) {
+        error_[0] = '\0';
+        return true;
+    }
+    dynamic_lights_ = next;
+    dynamic_light_count_ = count;
+    if (++dynamic_lights_revision_ == 0) {
+        dynamic_lights_revision_ = 1;
+        opaque_uniforms_.dynamic_lights_revision = 0;
+        solid_uniforms_.dynamic_lights_revision = 0;
+        translucent_uniforms_.dynamic_lights_revision = 0;
+        water_mask_uniforms_.dynamic_lights_revision = 0;
+        entity_shadow_uniforms_.dynamic_lights_revision = 0;
+    }
+    error_[0] = '\0';
+    return true;
+}
+
 bool Gles2TerrainRenderer::set_colored_lights(const float* records, std::size_t count) {
     if (!check_owner_thread("set_colored_lights")) return false;
     std::array<std::array<float, 4>, kMaxColoredLights> positions{};
@@ -1837,6 +2214,74 @@ bool Gles2TerrainRenderer::set_colored_lights(const float* records, std::size_t 
     }
     error_[0] = '\0';
     return true;
+}
+
+bool Gles2TerrainRenderer::set_emissive_layers(
+    const std::uint32_t* records, std::size_t count, std::size_t atlas_layer_count) {
+    if (!check_owner_thread("set_emissive_layers")) return false;
+    Gles2EmissiveLayerArray next{};
+    const auto validation = decode_gles2_emissive_layer_records(
+        records, count, atlas_layer_count, next);
+    if (validation != Gles2EmissiveLayerDecodeError::None) {
+        const char* reason = validation == Gles2EmissiveLayerDecodeError::TooMany ? "count exceeds 32" :
+            validation == Gles2EmissiveLayerDecodeError::MissingRecords ? "record pointer is null" :
+            validation == Gles2EmissiveLayerDecodeError::AtlasRange ? "atlas layer count is outside the 15-bit range" :
+            validation == Gles2EmissiveLayerDecodeError::ReservedWords ? "record has nonzero reserved words" :
+            validation == Gles2EmissiveLayerDecodeError::LayerRange ? "base or overlay layer is outside the atlas" :
+            "base layers are not strictly increasing";
+        std::snprintf(error_, sizeof(error_), "Frame v1 emissive layers %s", reason);
+        return false;
+    }
+    if (!gles2_emissive_layers_highp_supported(
+            count, atlas_width_, atlas_height_, fragment_highp_available_)) {
+        std::snprintf(error_, sizeof(error_), "Frame v1 emissive layers disabled: fragment highp unavailable for atlas %ux%u (mediump limit 512 px)", atlas_width_, atlas_height_);
+        return false;
+    }
+    if (!gles2_emissive_layers_changed(emissive_layer_count_, emissive_layers_, count, next)) {
+        error_[0] = '\0';
+        return true;
+    }
+    emissive_layers_ = next;
+    emissive_layer_count_ = count;
+    if (++emissive_layers_revision_ == 0) {
+        emissive_layers_revision_ = 1;
+        opaque_uniforms_.emissive_layers_revision = 0;
+        solid_uniforms_.emissive_layers_revision = 0;
+        translucent_uniforms_.emissive_layers_revision = 0;
+        water_mask_uniforms_.emissive_layers_revision = 0;
+        entity_shadow_uniforms_.emissive_layers_revision = 0;
+    }
+    error_[0] = '\0';
+    return true;
+}
+
+bool Gles2TerrainRenderer::set_frame_shader_state(
+    float game_clock, float shader_game_time, const float* end_portal_sprites) {
+    if (!check_owner_thread("set_frame_shader_state")) return false;
+    // Invalidate first. The new snapshot becomes visible only after all three
+    // fields pass validation and the complete rect array has been copied.
+    frame_shader_state_valid_ = false;
+    frame_game_clock_ = 0.0f;
+    frame_shader_game_time_ = 0.0f;
+    frame_end_portal_sprites_.fill(0.0f);
+    if (!std::isfinite(game_clock) || !std::isfinite(shader_game_time) ||
+        shader_game_time < 0.0f || shader_game_time > 1.0f ||
+        !valid_end_portal_sprites(end_portal_sprites)) {
+        std::snprintf(error_, sizeof(error_),
+                      "Frame v1 shader state fields 59/60/61 are non-finite or contain invalid portal rectangles");
+        return false;
+    }
+    std::copy(end_portal_sprites, end_portal_sprites + 8, frame_end_portal_sprites_.begin());
+    frame_game_clock_ = game_clock;
+    frame_shader_game_time_ = shader_game_time;
+    frame_shader_state_valid_ = true;
+    error_[0] = '\0';
+    return true;
+}
+
+bool Gles2TerrainRenderer::supports_energy_swirl(int atlas_width, int atlas_height) const {
+    return energy_swirl_program_ != 0 && atlas_width > 0 && atlas_height > 0 &&
+        (fragment_highp_available_ || (atlas_width <= 512 && atlas_height <= 512));
 }
 
 void Gles2TerrainRenderer::draw_sections(const float* mvp, const double camera_position[3],
@@ -2158,6 +2603,15 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
                                              float section_visibility) {
     if (!program || !buffer || count <= 0) return;
     glUseProgram(program);
+    if (uniforms.dynamic_light_count >= 0 &&
+        uniforms.dynamic_lights_revision != dynamic_lights_revision_) {
+        glUniform1i(uniforms.dynamic_light_count, static_cast<GLint>(dynamic_light_count_));
+        if (dynamic_light_count_ != 0) {
+            glUniform4fv(uniforms.dynamic_lights, static_cast<GLsizei>(dynamic_light_count_),
+                         dynamic_lights_[0].data());
+        }
+        uniforms.dynamic_lights_revision = dynamic_lights_revision_;
+    }
     if (uniforms.colored_light_count >= 0 &&
         uniforms.colored_lights_revision != colored_lights_revision_) {
         glUniform1i(uniforms.colored_light_count, static_cast<GLint>(colored_light_count_));
@@ -2171,11 +2625,26 @@ void Gles2TerrainRenderer::draw_buffer_range(GLuint program, const UniformLocati
         }
         uniforms.colored_lights_revision = colored_lights_revision_;
     }
+    if (uniforms.emissive_layer_count >= 0 &&
+        uniforms.emissive_layers_revision != emissive_layers_revision_) {
+        glUniform1i(uniforms.emissive_layer_count, static_cast<GLint>(emissive_layer_count_));
+        if (emissive_layer_count_ != 0) {
+            glUniform2fv(uniforms.emissive_layers, static_cast<GLsizei>(emissive_layer_count_),
+                         emissive_layers_[0].data());
+        }
+        uniforms.emissive_layers_revision = emissive_layers_revision_;
+    }
     if (uniforms.mvp >= 0) glUniformMatrix4fv(uniforms.mvp, 1, GL_FALSE, mvp);
     if (uniforms.section_origin >= 0) glUniform3fv(uniforms.section_origin, 1, section_origin);
     if (uniforms.camera_position >= 0) glUniform3fv(uniforms.camera_position, 1, camera_position);
     if (uniforms.fog_color >= 0) glUniform4fv(uniforms.fog_color, 1, fog_color);
     if (uniforms.fog_range >= 0) glUniform4fv(uniforms.fog_range, 1, fog_range);
+    if (uniforms.end_portal_sprites >= 0) {
+        glUniform4fv(uniforms.end_portal_sprites, 2, frame_end_portal_sprites_.data());
+    }
+    if (uniforms.shader_game_time >= 0) {
+        glUniform1f(uniforms.shader_game_time, frame_shader_game_time_);
+    }
     if (uniforms.lod_fade_code >= 0) glUniform1f(uniforms.lod_fade_code, static_cast<float>(lod_fade_code));
     if (uniforms.lod_level >= 0) glUniform1f(uniforms.lod_level, static_cast<float>(lod_level));
     if (uniforms.section_visibility >= 0) {
@@ -2313,7 +2782,7 @@ bool Gles2TerrainRenderer::draw_entity_batch(
                            [](float value) { return std::isfinite(value); });
     };
     if (!finite(mvp, 16) || !finite(camera_position, 3) ||
-        !finite(fog_color, 4) || !finite(fog_range, 2)) {
+        !finite(fog_color, 4) || !finite(fog_range, 4)) {
         std::snprintf(error_, sizeof(error_), "GLES2 entity frame contains non-finite camera or fog values");
         return false;
     }
@@ -2321,6 +2790,89 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         std::snprintf(error_, sizeof(error_),
                       "GLES2 entity batch contains a non-finite position, UV, atlas coordinate, or material value");
         return false;
+    }
+    bool has_energy_swirl = false;
+    bool has_end_portal = false;
+    for (std::size_t index = 0; index < count; ++index) {
+        has_energy_swirl = has_energy_swirl || std::fabs(vertices[index].opaque_layer - 34.0f) <= 0.001f;
+        has_end_portal = has_end_portal || end_portal_layer_count(vertices[index].opaque_layer) != 0;
+    }
+    if (has_energy_swirl && has_end_portal) {
+        std::snprintf(error_, sizeof(error_), "End portal and EnergySwirl overlays require separate ordered entity batches");
+        return false;
+    }
+    if (has_energy_swirl) {
+        if (count % 6 != 0 || !energy_swirl_program_ || additive || see_through ||
+            polygon_offset || water_mask || entity_shadow || translucent_item || celestial || crumbling ||
+            (!fragment_highp_available_ && (entity_atlas_width > 512 || entity_atlas_height > 512))) {
+            std::snprintf(error_, sizeof(error_), "Invalid GLES2 EnergySwirl batch, atlas precision, or render state");
+            return false;
+        }
+        for (std::size_t quad = 0; quad < count; quad += 6) {
+            const Gles2TerrainVertex& first = vertices[quad];
+            if (std::fabs(first.opaque_layer - 34.0f) > 0.001f ||
+                !valid_energy_swirl_sprite(&first, entity_atlas_width, entity_atlas_height)) {
+                std::snprintf(error_, sizeof(error_), "EnergySwirl sprite rectangle is invalid for the live entity atlas");
+                return false;
+            }
+            for (std::size_t corner = 0; corner < 6; ++corner) {
+                const Gles2TerrainVertex& vertex = vertices[quad + corner];
+                if (std::fabs(vertex.opaque_layer - 34.0f) > 0.001f || vertex.entity_tier != 0.0f ||
+                    vertex.material_flags != 34 || vertex.emission != 0 ||
+                    vertex.light[0] != 0 || vertex.light[1] != 0 ||
+                    vertex.atlas_origin[0] != 0.0f || vertex.atlas_origin[1] != 0.0f ||
+                    vertex.atlas_scale[0] != 0.0f || vertex.atlas_scale[1] != 0.0f ||
+                    std::fabs(vertex.glint_uv[0] - first.glint_uv[0]) > 0.000001f ||
+                    std::fabs(vertex.glint_uv[1] - first.glint_uv[1]) > 0.000001f ||
+                    std::memcmp(vertex.color, first.color, sizeof(first.color)) != 0 ||
+                    std::fabs(vertex.uv[0]) > 2.0f || std::fabs(vertex.uv[1]) > 2.0f) {
+                    std::snprintf(error_, sizeof(error_), "EnergySwirl quad has mixed sprite metadata or unsupported material flags");
+                    return false;
+                }
+            }
+        }
+    }
+    if (has_end_portal) {
+        if (count % 6 != 0 || additive || see_through || polygon_offset || water_mask ||
+            entity_shadow || translucent_item || celestial || crumbling || !frame_shader_state_valid_ ||
+            !valid_end_portal_sprites(frame_end_portal_sprites_.data())) {
+            std::snprintf(error_, sizeof(error_), "End portal geometry has no valid Frame 59/60/61 shader state");
+            return false;
+        }
+        for (int sprite = 0; sprite < 2; ++sprite) {
+            const float pixel_width = frame_end_portal_sprites_[sprite * 4 + 2] * entity_atlas_width;
+            const float pixel_height = frame_end_portal_sprites_[sprite * 4 + 3] * entity_atlas_height;
+            if (pixel_width < 1.0f || pixel_height < 1.0f) {
+                std::snprintf(error_, sizeof(error_), "End portal sprite rectangle is smaller than one entity-atlas texel");
+                return false;
+            }
+        }
+        for (std::size_t quad = 0; quad < count; quad += 6) {
+            const int layers = end_portal_layer_count(vertices[quad].opaque_layer);
+            if (layers == 0) continue; // Ordinary entities share WGPU's base entity pass.
+            for (std::size_t corner = 0; corner < 6; ++corner) {
+                const Gles2TerrainVertex& vertex = vertices[quad + corner];
+                if (end_portal_layer_count(vertex.opaque_layer) != layers || vertex.entity_tier != 0.0f ||
+                    vertex.uv[0] != 0.0f || vertex.uv[1] != 0.0f ||
+                    vertex.color[0] != 0 || vertex.color[1] != 0 || vertex.color[2] != 0 || vertex.color[3] != 0 ||
+                    vertex.light[0] != 0 || vertex.light[1] != 0 ||
+                    vertex.atlas_origin[0] != 0.0f || vertex.atlas_origin[1] != 0.0f ||
+                    vertex.atlas_scale[0] != 0.0f || vertex.atlas_scale[1] != 0.0f ||
+                    vertex.glint_uv[0] != 0.0f || vertex.glint_uv[1] != 0.0f) {
+                    std::snprintf(error_, sizeof(error_), "End portal quad violates the vanilla position-only vertex contract");
+                    return false;
+                }
+            }
+        }
+    }
+    if (!has_energy_swirl && !has_end_portal) {
+        for (std::size_t index = 0; index < count; ++index) {
+            if (std::fabs(vertices[index].opaque_layer - 34.0f) <= 0.001f ||
+                end_portal_layer_count(vertices[index].opaque_layer) != 0) {
+                std::snprintf(error_, sizeof(error_), "Special entity overlay escaped its dedicated material batch");
+                return false;
+            }
+        }
     }
     bool lightning = false;
     if (additive) {
@@ -2518,9 +3070,13 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         }
         glEnable(GL_DEPTH_TEST);
         glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);
-        glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling);
+        glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling && !has_energy_swirl);
         glColorMask(!water_mask, !water_mask, !water_mask, !water_mask);
-        if (celestial) {
+        if (has_energy_swirl) {
+            glEnable(GL_BLEND);
+            glBlendEquation(GL_FUNC_ADD);
+            glBlendFunc(GL_ONE, GL_ONE);
+        } else if (celestial) {
             glDisable(GL_SCISSOR_TEST);
             glEnable(GL_BLEND);
             glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
@@ -2537,9 +3093,9 @@ bool Gles2TerrainRenderer::draw_entity_batch(
             glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
         }
         const GLuint entity_program = water_mask ? water_mask_program_ :
-            (entity_shadow ? entity_shadow_program_ : translucent_program_);
+            (entity_shadow ? entity_shadow_program_ : (has_energy_swirl ? energy_swirl_program_ : translucent_program_));
         const UniformLocations& entity_uniforms = water_mask ? water_mask_uniforms_ :
-            (entity_shadow ? entity_shadow_uniforms_ : translucent_uniforms_);
+            (entity_shadow ? entity_shadow_uniforms_ : (has_energy_swirl ? energy_swirl_uniforms_ : translucent_uniforms_));
         if (crumbling) {
             const float local_sprite_size[2] = {
                 static_cast<float>(crumbling_sprite_width) / crumbling_stage_texture_width_,
@@ -2659,11 +3215,20 @@ void Gles2TerrainRenderer::abandon_context() noexcept {
     translucent_program_ = 0;
     water_mask_program_ = 0;
     entity_shadow_program_ = 0;
+    energy_swirl_program_ = 0;
     opaque_uniforms_ = {};
     solid_uniforms_ = {};
     translucent_uniforms_ = {};
     water_mask_uniforms_ = {};
     entity_shadow_uniforms_ = {};
+    energy_swirl_uniforms_ = {};
+    frame_game_clock_ = 0.0f;
+    frame_shader_game_time_ = 0.0f;
+    frame_end_portal_sprites_.fill(0.0f);
+    frame_shader_state_valid_ = false;
+    dynamic_lights_ = {};
+    dynamic_light_count_ = 0;
+    dynamic_lights_revision_ = 1;
     colored_light_position_radius_ = {};
     colored_light_color_intensity_ = {};
     colored_light_count_ = 0;
@@ -2698,6 +3263,7 @@ void Gles2TerrainRenderer::release() {
     if (translucent_program_) glDeleteProgram(translucent_program_);
     if (water_mask_program_) glDeleteProgram(water_mask_program_);
     if (entity_shadow_program_) glDeleteProgram(entity_shadow_program_);
+    if (energy_swirl_program_) glDeleteProgram(energy_swirl_program_);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, 0);
@@ -2716,12 +3282,20 @@ void Gles2TerrainRenderer::release() {
     crumbling_stage_count_ = 0;
     std::fill(std::begin(crumbling_stage_origin_x_), std::end(crumbling_stage_origin_x_), 0);
     std::fill(std::begin(crumbling_stage_origin_y_), std::end(crumbling_stage_origin_y_), 0);
-    opaque_program_ = solid_program_ = translucent_program_ = water_mask_program_ = entity_shadow_program_ = 0;
+    opaque_program_ = solid_program_ = translucent_program_ = water_mask_program_ = entity_shadow_program_ = energy_swirl_program_ = 0;
     opaque_uniforms_ = {};
     solid_uniforms_ = {};
     translucent_uniforms_ = {};
     water_mask_uniforms_ = {};
     entity_shadow_uniforms_ = {};
+    energy_swirl_uniforms_ = {};
+    frame_game_clock_ = 0.0f;
+    frame_shader_game_time_ = 0.0f;
+    frame_end_portal_sprites_.fill(0.0f);
+    frame_shader_state_valid_ = false;
+    dynamic_lights_ = {};
+    dynamic_light_count_ = 0;
+    dynamic_lights_revision_ = 1;
     colored_light_position_radius_ = {};
     colored_light_color_intensity_ = {};
     colored_light_count_ = 0;

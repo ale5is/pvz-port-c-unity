@@ -810,6 +810,56 @@
   ],
   "module_sources": [
     {
+      "file": "patches/horizon-078/android5-field46-native.patch",
+      "installer": "gles2-native-build.py",
+      "reason": "Selective Frame v1 field-46 patch for an existing compatible native baseline. Missing production files are copied from the checked-in native Pavo renderer/bridge, never from the ABI-incompatible HUD prototype."
+    },
+    {
+      "file": "upstream/horizon-078/crates/horizon-android/gles2-native/gles2_terrain_renderer.cpp",
+      "installer": "gles2-native-build.py",
+      "reason": "Canonical production GLES2 terrain renderer; preserves the native section/LOD and bridge ABI while receiving Android feature ports."
+    },
+    {
+      "file": "upstream/horizon-078/crates/horizon-android/gles2-native/gles2_terrain_renderer.h",
+      "installer": "gles2-native-build.py",
+      "reason": "Canonical production renderer declarations and native section/LOD interfaces."
+    },
+    {
+      "file": "upstream/horizon-078/crates/horizon-android/gles2-native/horizon_gles2_bridge.cpp",
+      "installer": "gles2-native-build.py",
+      "reason": "Production C ABI bridge with sky, stars, lifecycle and LOD exports; prototype bridge is not ABI-compatible."
+    },
+    {
+      "file": "upstream/horizon-078/crates/horizon-android/gles2-native/horizon_gles2_bridge.h",
+      "installer": "gles2-native-build.py",
+      "reason": "Production bridge declarations preserving existing Rust FFI signatures."
+    },
+    {
+      "file": "upstream/horizon-078/crates/horizon-android/gles2-native/horizon_gles2_frame_v1.h",
+      "installer": "gles2-native-build.py",
+      "reason": "Canonical Frame v1 native ABI view and bounded field contracts."
+    },
+    {
+      "file": "upstream/horizon-078/crates/horizon-android/gles2-native/gles2-sky-background.h",
+      "installer": "gles2-native-build.py",
+      "reason": "Native sky background header required by the production bridge."
+    },
+    {
+      "file": "upstream/horizon-078/crates/horizon-android/gles2-native/gles2-sky-background.cpp",
+      "installer": "gles2-native-build.py",
+      "reason": "Native sky background implementation retained with the production bridge."
+    },
+    {
+      "file": "upstream/horizon-078/crates/horizon-android/gles2-native/gles2-stars-renderer.h",
+      "installer": "gles2-native-build.py",
+      "reason": "Native stars renderer header required by the production bridge."
+    },
+    {
+      "file": "upstream/horizon-078/crates/horizon-android/gles2-native/gles2-stars-renderer.cpp",
+      "installer": "gles2-native-build.py",
+      "reason": "Native stars renderer implementation retained with the production bridge."
+    },
+    {
       "file": "patches/horizon-078/gles2_lightning.rs",
       "installer": "gles2-lightning-module.py",
       "reason": "Host-testable CPU implementation of bounded seeded bolt geometry and f64 camera-relative conversion."
@@ -1172,7 +1222,7 @@
     {
       "file": "check_android5_emissive_pass.py",
       "runs_after": "gles2-native-build.py",
-      "purpose": "Checks Frame v1 field-46 schema/decoder bounds, the real Rust-to-C++ fixture bytes, atomic atlas/highp validation, fixed-storage state commit, shader texel clamping/pass order/translucent exclusion, and GLSL ES 1.00 highp/mediump links."
+      "purpose": "Checks Frame v1 field-46 schema/decoder bounds, C++ type-29/stride-16/order/max-32/reserved-word validation, the real Rust-to-C++ fixture bytes, atomic atlas/highp validation, fixed-storage state commit, shader texel clamping/pass order/translucent exclusion, selective native patching, and GLSL ES 1.00 highp/mediump links."
     },
     {
       "file": "check_android5_terrain_fog_metrics.py",

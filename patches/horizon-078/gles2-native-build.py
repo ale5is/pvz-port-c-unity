@@ -3,14 +3,32 @@
 import argparse
 from pathlib import Path
 import shutil
+import subprocess
 
 parser = argparse.ArgumentParser()
 parser.add_argument("source", type=Path)
 root = parser.parse_args().source.resolve()
 repo = Path(__file__).resolve().parents[2]
-cpp_source = repo / "tools/gles2-hud-prototype/app/src/main/cpp"
+prototype_cpp_source = repo / "tools/gles2-hud-prototype/app/src/main/cpp"
+native_cpp_source = repo / "upstream/horizon-078/crates/horizon-android/gles2-native"
 destination = root / "crates/horizon-android/gles2-native"
 destination.mkdir(parents=True, exist_ok=True)
+
+# The prototype is a shader/test harness, not the production bridge ABI.
+# Preserve the checked-in native bridge (sky/stars/LOD/entity signatures) as
+# the production source; copy its coupled bridge/renderer files as one compatible set.
+# Other reusable renderer modules still come from the prototype tree.
+SELECTIVE_NATIVE_FILES = {
+    "gles2_terrain_renderer.h",
+    "gles2_terrain_renderer.cpp",
+    "horizon_gles2_bridge.h",
+    "horizon_gles2_bridge.cpp",
+    "horizon_gles2_frame_v1.h",
+    "gles2-sky-background.h",
+    "gles2-sky-background.cpp",
+    "gles2-stars-renderer.h",
+    "gles2-stars-renderer.cpp",
+}
 
 for name in (
     "gles2_mesh_bounds.h",
@@ -39,19 +57,61 @@ for name in (
     "horizon_terrain_adapter.cpp",
     "horizon_gles2_bridge.h",
     "horizon_gles2_frame_v1.h",
+    "gles2-sky-background.h",
+    "gles2-sky-background.cpp",
+    "gles2-stars-renderer.h",
+    "gles2-stars-renderer.cpp",
     "horizon_gles2_bridge.cpp",
     "horizon_egl_owner.h",
     "horizon_egl_owner.cpp",
 ):
-    source_file = cpp_source / name
+    source_root = native_cpp_source if name in SELECTIVE_NATIVE_FILES else prototype_cpp_source
+    source_file = source_root / name
     if not source_file.is_file():
         raise SystemExit(f"Missing native GLES2 source: {source_file}")
     target = destination / name
     content = source_file.read_bytes()
+    if name in SELECTIVE_NATIVE_FILES:
+        # These files are one reviewed production ABI/renderer set. The CI
+        # target is a clean upstream clone whose same-named files are stale;
+        # always install the local set together before checking field markers.
+        target.write_bytes(content)
+        continue
     if target.exists() and target.read_bytes() != content:
         target.write_bytes(content)
     elif not target.exists():
         target.write_bytes(content)
+
+field46_markers = {
+    "gles2_terrain_renderer.cpp": "Gles2TerrainRenderer::set_emissive_layers(",
+    "gles2_terrain_renderer.h": "kMaxEmissiveLayers = 32",
+    "horizon_gles2_bridge.cpp": "pavo_gles2_set_emissive_layers(",
+    "horizon_gles2_bridge.h": "pavo_gles2_set_emissive_layers(",
+    "horizon_gles2_frame_v1.h": "kMaxFrameV1EmissiveLayers = 32u",
+}
+field46_states = {
+    name: marker in (destination / name).read_text(encoding="utf-8")
+    for name, marker in field46_markers.items()
+}
+if not all(field46_states.values()):
+    if any(field46_states.values()):
+        missing = [name for name, present in field46_states.items() if not present]
+        raise SystemExit(
+            "Partially installed native field-46 backend; refusing a mixed patch: "
+            + ", ".join(missing)
+        )
+    field46_patch = repo / "patches/horizon-078/android5-field46-native.patch"
+    if not field46_patch.is_file():
+        raise SystemExit(f"Missing reviewed field-46 native patch: {field46_patch}")
+    applied = subprocess.run(
+        ["git", "apply", "-p1", "--whitespace=nowarn", str(field46_patch)],
+        cwd=root, capture_output=True, text=True,
+    )
+    if applied.returncode != 0:
+        raise SystemExit(
+            "Could not apply the selective Frame v1 field-46 native patch:\n"
+            + applied.stdout + applied.stderr
+        )
 
 lightmap_module = root / "crates/horizon-client-render/src/gles2_lightmap.rs"
 lightmap_source = r'''//! CPU lightmap generation shared by the Android GLES2 renderer.
@@ -238,6 +298,10 @@ fn main() {
         "horizon_terrain_adapter.cpp",
         "horizon_gles2_bridge.h",
         "horizon_gles2_frame_v1.h",
+        "gles2-sky-background.h",
+        "gles2-sky-background.cpp",
+        "gles2-stars-renderer.h",
+        "gles2-stars-renderer.cpp",
         "horizon_gles2_bridge.cpp",
         "horizon_egl_owner.h",
         "horizon_egl_owner.cpp",
@@ -256,6 +320,8 @@ fn main() {
         .file(native.join("gles2_entity_outline_renderer.cpp"))
         .file(native.join("gles2-line-renderer.cpp"))
         .file(native.join("horizon_terrain_adapter.cpp"))
+        .file(native.join("gles2-sky-background.cpp"))
+        .file(native.join("gles2-stars-renderer.cpp"))
         .file(native.join("horizon_gles2_bridge.cpp"))
         .file(native.join("horizon_egl_owner.cpp"))
         .compile("pavo_horizon_gles2");
@@ -332,6 +398,22 @@ if build_rs.exists():
             existing_build = existing_build.replace(anchor, anchor + "\n        " + border_source, 1)
         if existing_build.count(border_source) != 1:
             raise SystemExit("Border renderer translation unit appears more than once in the Android build")
+        sky_source = '.file(native.join("gles2-sky-background.cpp"))'
+        if sky_source not in existing_build:
+            anchor = '.file(native.join("horizon_terrain_adapter.cpp"))'
+            if existing_build.count(anchor) != 1:
+                raise SystemExit("Could not uniquely add sky background renderer translation unit to the Android build")
+            existing_build = existing_build.replace(anchor, anchor + "\n        " + sky_source, 1)
+        if existing_build.count(sky_source) != 1:
+            raise SystemExit("Sky background renderer translation unit appears more than once in the Android build")
+        stars_source = '.file(native.join("gles2-stars-renderer.cpp"))'
+        if stars_source not in existing_build:
+            anchor = sky_source
+            if existing_build.count(anchor) != 1:
+                raise SystemExit("Could not uniquely add stars renderer translation unit to the Android build")
+            existing_build = existing_build.replace(anchor, anchor + "\n        " + stars_source, 1)
+        if existing_build.count(stars_source) != 1:
+            raise SystemExit("Stars renderer translation unit appears more than once in the Android build")
         outline_source = '.file(native.join("gles2_entity_outline_renderer.cpp"))'
         if outline_source not in existing_build:
             anchor = '.file(native.join("gles2_border_renderer.cpp"))'
@@ -778,12 +860,20 @@ pub(crate) fn decode_frame_v1_entity_outline_vertices_into(
     Ok(())
 }
 
+pub(crate) fn decode_frame_v1_dynamic_lights_into(
+    field: &NativeFrameFieldViewV1,
+    output: &mut [[f32; 4]; horizon_client_render::gles2_frame_v1::MAX_DYNAMIC_LIGHTS],
+) -> Result<usize, String> {
+    let bytes = frame_v1_field_bytes(field, 44, 16)?;
+    horizon_client_render::gles2_frame_v1::decode_dynamic_lights_into(bytes, field.element_count, output)
+        .map_err(|error| format!("Frame v1 dynamic-light decode failed: {error:?}"))
+}
+
 pub(crate) fn decode_frame_v1_dynamic_lights(field: &NativeFrameFieldViewV1) -> Result<Vec<[f32; 4]>, String> {
     let bytes = frame_v1_field_bytes(field, 44, 16)?;
     horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)
         .map_err(|error| format!("Frame v1 dynamic-light decode failed: {error:?}"))
 }
-
 pub(crate) fn decode_frame_v1_colored_lights_into(
     field: &NativeFrameFieldViewV1,
     output: &mut [horizon_client_render::dynamic_light::Colored; horizon_client_render::dynamic_light::MAX],
@@ -3356,6 +3446,16 @@ if rust_module.exists():
         if not all(marker in existing_rust for marker in recognized):
             raise SystemExit("Existing gles2_native.rs is not the recognized generated Runtime; refusing to overwrite")
         existing_rust = existing_rust.replace("{{", "{").replace("}}", "}")
+        # Replace the old allocating field-44 decoder with the generated fixed-array path.
+        if "pub(crate) fn decode_frame_v1_dynamic_lights_into(" not in existing_rust:
+            old_start = "pub(crate) fn decode_frame_v1_dynamic_lights(field: &NativeFrameFieldViewV1)"
+            old_at = existing_rust.find(old_start)
+            old_end = existing_rust.find("\n}\n", old_at)
+            new_start = rust_source.find("pub(crate) fn decode_frame_v1_dynamic_lights_into(")
+            new_end = rust_source.find("pub(crate) fn decode_frame_v1_colored_lights_into(", new_start)
+            if min(old_at, old_end, new_start, new_end) < 0:
+                raise SystemExit("Could not safely replace the allocating Frame v1 dynamic-light decoder")
+            existing_rust = existing_rust[:old_at] + rust_source[new_start:new_end] + existing_rust[old_end + 3:]
         # Later native patchers extend this generated module. Preserve those
         # additions while synchronizing generated ABI and Frame decoder regions
         # that must match the current C++ bridge and frame call sites.
@@ -3576,10 +3676,18 @@ egl_source = r'''use horizon_render_api::{WindowGeneration, WindowGenerationCloc
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::NonNull;
-use std::sync::Arc;
+use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 use winit::window::Window;
+
+static WARNED_EMISSIVE_LAYERS_DISABLED: AtomicBool = AtomicBool::new(false);
+
+fn warn_emissive_layers_disabled(reason: &str) {
+    if !WARNED_EMISSIVE_LAYERS_DISABLED.swap(true, Ordering::Relaxed) {
+        log::warn!("GLES2 emissive terrain overlays disabled; continuing without them: {reason}");
+    }
+}
 
 unsafe extern "C" {
     fn pavo_egl_create(native_window: *mut c_void) -> *mut c_void;
@@ -5674,8 +5782,12 @@ impl Runtime {
         super::gles2_native::decode_frame_v1_entity_outline_vertices_into(
             native_frame_fields.field(40)?, &mut self.glowing_scratch,
         )?;
-        let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)?;
-        if !super::gles2_native::dynamic_lights_are_valid(&frame_dynamic_lights) {
+        let mut frame_dynamic_lights_storage = [[0.0f32; 4]; horizon_client_render::gles2_frame_v1::MAX_DYNAMIC_LIGHTS];
+        let frame_dynamic_light_count = super::gles2_native::decode_frame_v1_dynamic_lights_into(
+            native_frame_fields.field(44)?, &mut frame_dynamic_lights_storage,
+        )?;
+        let frame_dynamic_lights = &frame_dynamic_lights_storage[..frame_dynamic_light_count];
+        if !super::gles2_native::dynamic_lights_are_valid(frame_dynamic_lights) {
             return Err("Frame v1 dynamic lights must contain at most 16 finite positions with integer levels 1..=15 before GLES2 frame work".to_owned());
         }
         let mut frame_colored_lights = [[[0.0f32; 4]; 2]; horizon_client_render::dynamic_light::MAX];
@@ -5683,9 +5795,15 @@ impl Runtime {
             native_frame_fields.field(45)?, &mut frame_colored_lights,
         )?;
         let mut frame_emissive_layers = [[0u32; 4]; horizon_client_render::gles2_frame_v1::MAX_EMISSIVE_LAYERS];
-        let frame_emissive_layer_count = super::gles2_native::decode_frame_v1_emissive_layers_into(
-            native_frame_fields.field(46)?, &mut frame_emissive_layers,
-        )?;
+        let frame_emissive_layer_count = match native_frame_fields.field(46).and_then(|field| {
+            super::gles2_native::decode_frame_v1_emissive_layers_into(field, &mut frame_emissive_layers)
+        }) {
+            Ok(count) => count,
+            Err(error) => {
+                warn_emissive_layers_disabled(&error);
+                0
+            }
+        };
         let (frame_lightning_bolts, frame_lightning_uv) = super::gles2_native::decode_frame_v1_lightning(
             native_frame_fields.field(48)?, 48,
         )?;
@@ -5756,7 +5874,7 @@ impl Runtime {
         );
         super::gles2_native::decode_frame_v1_weather_vertices_into(
             native_frame_fields.field(42)?, native_frame_fields.field(43)?,
-            &frame_dynamic_lights, &frame_lightmap, frame_hud.atlas_width,
+            frame_dynamic_lights, &frame_lightmap, frame_hud.atlas_width,
             frame_hud.atlas_height, &mut self.weather_scratch,
         )?;
         let resolved_frame_fog = native_frame_fog(
@@ -5928,13 +6046,16 @@ impl Runtime {
         // Copy the validated field-44 dynamic block lights into native fixed
         // storage before clear; the terrain vertex shader evaluates the same
         // max(level - distance) rule as Horizon's WGPU path.
-        self.renderer.set_dynamic_lights(&frame_dynamic_lights)?;
+        self.renderer.set_dynamic_lights(frame_dynamic_lights)?;
         // Copy the fixed, validated field-45 records into native renderer state
         // before clearing the surface. The C++ side retains no Rust pointers.
         self.renderer.set_colored_lights(&frame_colored_lights[..frame_colored_light_count])?;
         // Field 46 is validated into stack storage first; the C++ bridge checks
         // both atlas indices against the exact packed layer count and commits atomically.
-        self.renderer.set_emissive_layers(&frame_emissive_layers[..frame_emissive_layer_count])?;
+        if let Err(error) = self.renderer.set_emissive_layers(&frame_emissive_layers[..frame_emissive_layer_count]) {
+            warn_emissive_layers_disabled(&error);
+            self.renderer.set_emissive_layers(&[])?;
+        }
         let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };
         let framebuffer_size = self.begin_frame(generation, frame_clear)?;
         let relative_origin = [0.0f32; 3];
@@ -5961,7 +6082,7 @@ impl Runtime {
         self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, true, false)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas UVs.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36],
+            &frame_entities, frame_dynamic_lights, &mut self.entity_scratch, &[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36],
         )?;
         // Keep the vanilla armour-glint overlay 36 in the default material batch;
         // its separate HUD-owned texture and Frame::glint_ticks drive the scroll.
@@ -5971,7 +6092,7 @@ impl Runtime {
         )?;
         // Text displays use overlay 35 and the upstream TEXT_POLYGON_OFFSET pipeline.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35],
+            &frame_entities, frame_dynamic_lights, &mut self.entity_scratch, &[35],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, true, false, false,
@@ -5980,7 +6101,7 @@ impl Runtime {
         // Translucent item quads follow the solid entity/text batches and precede
         // translucent terrain, so glass behind a held item remains visible.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33],
+            &frame_entities, frame_dynamic_lights, &mut self.entity_scratch, &[32, 33],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
@@ -6001,7 +6122,7 @@ impl Runtime {
         }
         // Entity shadows use their dedicated shadow-colour pipeline, before the boat mask.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14],
+            &frame_entities, frame_dynamic_lights, &mut self.entity_scratch, &[14],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, true,
@@ -6009,7 +6130,7 @@ impl Runtime {
         )?;
         // BoatRenderer's WATER_MASK writes depth while masking every colour channel.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13],
+            &frame_entities, frame_dynamic_lights, &mut self.entity_scratch, &[13],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, true, false,
@@ -6041,7 +6162,7 @@ impl Runtime {
         }
         // Ordinary additive entities follow the vanilla energy-swirl pass.
         super::gles2_native::copy_entity_vertices_into(
-            &frame_additive, &frame_dynamic_lights, &mut self.entity_scratch,
+            &frame_additive, frame_dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, true, false, false, false, false,
@@ -6077,7 +6198,7 @@ impl Runtime {
         self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;
         // Translucent-layer particles are intentionally late: they write depth after glass/water.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15],
+            &frame_entities, frame_dynamic_lights, &mut self.entity_scratch, &[15],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
@@ -6136,7 +6257,7 @@ impl Runtime {
         // Match LevelRenderer.executeSeeThrough: name tags/text are drawn over
         // the completed world with depth testing forced to ALWAYS and no writes.
         super::gles2_native::copy_entity_vertices_into(
-            &frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch,
+            &frame_see_through, frame_dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,

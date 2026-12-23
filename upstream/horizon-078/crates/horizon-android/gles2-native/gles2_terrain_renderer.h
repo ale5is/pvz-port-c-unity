@@ -3,6 +3,7 @@
 #include <GLES2/gl2.h>
 #include "gles2_mesh_bounds.h"
 #include "gles2_lod_fade.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -18,11 +19,109 @@ namespace pavo {
 // 1 GiB Android profile: includes the per-sprite 1px filtering gutters.
 constexpr std::size_t kMaxPackedTerrainAtlasBytes = 2u * 1024u * 1024u;
 constexpr std::size_t kMaxColoredLights = 16;
+constexpr std::size_t kMaxDynamicLights = 16;
+constexpr std::size_t kMaxEmissiveLayers = 32;
+using Gles2DynamicLightVec4 = std::array<float, 4>;
+using Gles2DynamicLightArray = std::array<Gles2DynamicLightVec4, kMaxDynamicLights>;
+enum class Gles2DynamicLightDecodeError : std::uint8_t {
+    None, TooMany, MissingRecords, NonFinite, InvalidLevel,
+};
+
+// Frame v1 field 44 is camera-relative xyz plus an integer block-light level.
+// Decode into a temporary fixed array and commit only after every record passes.
+inline Gles2DynamicLightDecodeError decode_gles2_dynamic_light_records(
+    const float* records, std::size_t count, Gles2DynamicLightArray& output) noexcept {
+    if (count > kMaxDynamicLights) return Gles2DynamicLightDecodeError::TooMany;
+    if (count != 0 && !records) return Gles2DynamicLightDecodeError::MissingRecords;
+    Gles2DynamicLightArray next{};
+    for (std::size_t index = 0; index < count; ++index) {
+        const float* record = records + index * 4;
+        for (std::size_t component = 0; component < 4; ++component) {
+            if (!std::isfinite(record[component]))
+                return Gles2DynamicLightDecodeError::NonFinite;
+        }
+        if (record[3] < 1.0f || record[3] > 15.0f || std::floor(record[3]) != record[3])
+            return Gles2DynamicLightDecodeError::InvalidLevel;
+        next[index] = {record[0], record[1], record[2], record[3]};
+    }
+    output = next;
+    return Gles2DynamicLightDecodeError::None;
+}
+
+inline float gles2_dynamic_block_light_level_at(
+    const std::array<float, 3>& position,
+    const Gles2DynamicLightArray& lights, std::size_t count) noexcept {
+    float level = 0.0f;
+    count = std::min(count, kMaxDynamicLights);
+    for (std::size_t index = 0; index < count; ++index) {
+        const float dx = position[0] - lights[index][0];
+        const float dy = position[1] - lights[index][1];
+        const float dz = position[2] - lights[index][2];
+        const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+        level = std::max(level, lights[index][3] - distance);
+    }
+    return level * 16.0f;
+}
+
+// GLES2 guarantees at least 128 vertex-uniform vectors. The terrain vertex
+// stage uses 10 core + 32 colored-light + 16 dynamic-light + 32 emissive-table
+// + 3 count vectors. Keep this arithmetic adjacent to the fixed array limits.
+constexpr std::size_t kGles2TerrainVertexUniformVectors =
+    10u + (2u * kMaxColoredLights) + kMaxDynamicLights + kMaxEmissiveLayers + 3u;
+constexpr std::size_t kGles2MinimumVertexUniformVectors = 128u;
+static_assert(kGles2TerrainVertexUniformVectors == 93u,
+              "GLES2 terrain vertex-uniform accounting changed");
+static_assert(kGles2TerrainVertexUniformVectors <= kGles2MinimumVertexUniformVectors,
+              "GLES2 terrain shader exceeds the GLES2 minimum uniform budget");
 enum class Gles2ColoredLightDecodeError : std::uint8_t {
     None, TooMany, MissingRecords, NonFinite, OutOfRange,
 };
 using Gles2ColoredLightVec4 = std::array<float, 4>;
 using Gles2ColoredLightArray = std::array<Gles2ColoredLightVec4, kMaxColoredLights>;
+using Gles2EmissiveLayerArray = std::array<std::array<float, 2>, kMaxEmissiveLayers>;
+enum class Gles2EmissiveLayerDecodeError : std::uint8_t {
+    None, TooMany, MissingRecords, AtlasRange, ReservedWords, LayerRange, Unsorted,
+};
+
+// Frame v1 field 46 records are [base_layer, overlay_layer, 0, 0]. Convert
+// into fixed shader storage and commit only after every record passes.
+inline Gles2EmissiveLayerDecodeError decode_gles2_emissive_layer_records(
+    const std::uint32_t* records, std::size_t count, std::size_t atlas_layer_count,
+    Gles2EmissiveLayerArray& output) noexcept {
+    if (count > kMaxEmissiveLayers) return Gles2EmissiveLayerDecodeError::TooMany;
+    if (count != 0 && !records) return Gles2EmissiveLayerDecodeError::MissingRecords;
+    if (count != 0 && (atlas_layer_count == 0 || atlas_layer_count > 0x8000u))
+        return Gles2EmissiveLayerDecodeError::AtlasRange;
+    Gles2EmissiveLayerArray next{};
+    std::uint32_t previous_base = 0;
+    for (std::size_t index = 0; index < count; ++index) {
+        const std::uint32_t* record = records + index * 4;
+        if (record[2] != 0 || record[3] != 0)
+            return Gles2EmissiveLayerDecodeError::ReservedWords;
+        if (record[0] > 0x7fffu || record[1] > 0x7fffu ||
+            record[0] >= atlas_layer_count || record[1] >= atlas_layer_count)
+            return Gles2EmissiveLayerDecodeError::LayerRange;
+        if (index != 0 && record[0] <= previous_base)
+            return Gles2EmissiveLayerDecodeError::Unsorted;
+        previous_base = record[0];
+        next[index] = {static_cast<float>(record[0]), static_cast<float>(record[1])};
+    }
+    output = next;
+    return Gles2EmissiveLayerDecodeError::None;
+}
+
+inline bool gles2_emissive_layers_changed(
+    std::size_t current_count, const Gles2EmissiveLayerArray& current,
+    std::size_t next_count, const Gles2EmissiveLayerArray& next) noexcept {
+    return current_count != next_count || current != next;
+}
+
+inline bool gles2_emissive_layers_highp_supported(
+    std::size_t count, int atlas_width, int atlas_height,
+    bool fragment_highp_available) noexcept {
+    return count == 0 || fragment_highp_available ||
+        (atlas_width > 0 && atlas_height > 0 && atlas_width <= 512 && atlas_height <= 512);
+}
 
 // Pure fixed-capacity validator shared by the GL setter and host tests. Output
 // is committed only after every record passes, so invalid input cannot partially
@@ -169,9 +268,17 @@ public:
                        const std::int32_t (*visible_keys)[3], std::size_t visible_key_count,
                        bool apply_visibility,
                        bool draw_solid, bool draw_translucent);
-    // Copy the bounded Frame v1 field-45 records. The caller's frame storage is
+    // Copy bounded Frame v1 field-44/45 records. The caller's frame storage is
     // borrowed only for this call; fixed arrays are retained by the renderer.
+    bool set_dynamic_lights(const float* records, std::size_t count);
     bool set_colored_lights(const float* records, std::size_t count);
+    bool set_emissive_layers(const std::uint32_t* records, std::size_t count,
+                             std::size_t atlas_layer_count);
+    // Frame v1 fields 59/60/61 are copied into fixed storage before clear.
+    // A failed validation clears the previous snapshot atomically.
+    bool set_frame_shader_state(float game_clock, float shader_game_time,
+                                const float* end_portal_sprites);
+    bool supports_energy_swirl(int atlas_width, int atlas_height) const;
     // Match GameRenderer's first-person pass: clear the reversed-Z depth buffer
     // to zero across the full drawable while preserving the caller's GL state.
     bool clear_depth_for_hand();
@@ -254,10 +361,18 @@ private:
         GLint celestial = -1;
         GLint crumbling = -1;
         GLint crumbling_sprite = -1;
+        GLint dynamic_light_count = -1;
+        GLint dynamic_lights = -1;
+        mutable std::uint64_t dynamic_lights_revision = 0;
         GLint colored_light_count = -1;
         GLint colored_light_position_radius = -1;
         GLint colored_light_color_intensity = -1;
         mutable std::uint64_t colored_lights_revision = 0;
+        GLint emissive_layer_count = -1;
+        GLint emissive_layers = -1;
+        mutable std::uint64_t emissive_layers_revision = 0;
+        GLint end_portal_sprites = -1;
+        GLint shader_game_time = -1;
     };
 
     bool bind_or_check_owner_thread(const char* operation);
@@ -293,11 +408,13 @@ private:
     GLuint translucent_program_ = 0;
     GLuint water_mask_program_ = 0;
     GLuint entity_shadow_program_ = 0;
+    GLuint energy_swirl_program_ = 0;
     UniformLocations opaque_uniforms_;
     UniformLocations solid_uniforms_;
     UniformLocations translucent_uniforms_;
     UniformLocations water_mask_uniforms_;
     UniformLocations entity_shadow_uniforms_;
+    UniformLocations energy_swirl_uniforms_;
     GLuint atlas_texture_ = 0;
     GLuint lightmap_texture_ = 0;
     GLuint crumbling_framebuffer_ = 0;
@@ -326,10 +443,21 @@ private:
     // Capacity is retained across frames to avoid repeated visible-list heap churn.
     std::vector<VisibleSection> visible_scratch_;
     std::size_t resident_bytes_ = 0;
+    Gles2DynamicLightArray dynamic_lights_{};
+    std::size_t dynamic_light_count_ = 0;
+    std::uint64_t dynamic_lights_revision_ = 1;
     std::array<std::array<float, 4>, kMaxColoredLights> colored_light_position_radius_{};
     std::array<std::array<float, 4>, kMaxColoredLights> colored_light_color_intensity_{};
     std::size_t colored_light_count_ = 0;
     std::uint64_t colored_lights_revision_ = 1;
+    Gles2EmissiveLayerArray emissive_layers_{};
+    std::size_t emissive_layer_count_ = 0;
+    std::uint64_t emissive_layers_revision_ = 1;
+    float frame_game_clock_ = 0.0f;
+    float frame_shader_game_time_ = 0.0f;
+    std::array<float, 8> frame_end_portal_sprites_{};
+    bool frame_shader_state_valid_ = false;
+    bool fragment_highp_available_ = false;
     int atlas_width_ = 0;
     int atlas_height_ = 0;
     int sprite_size_ = 0;

@@ -548,6 +548,22 @@ inline bool validate_composite_payload(std::uint32_t id, const std::uint8_t* b, 
     }
 }
 
+inline bool validate_emissive_layers(const std::uint8_t* bytes, std::uint32_t count) noexcept {
+    std::uint32_t previous_base = 0u;
+    for (std::uint32_t index = 0; index < count; ++index) {
+        const std::uint32_t offset = index * 16u;
+        const std::uint32_t base_layer = read_u32_le(bytes, offset);
+        const std::uint32_t overlay_layer = read_u32_le(bytes, offset + 4u);
+        const std::uint32_t reserved_0 = read_u32_le(bytes, offset + 8u);
+        const std::uint32_t reserved_1 = read_u32_le(bytes, offset + 12u);
+        if (reserved_0 != 0u || reserved_1 != 0u ||
+            base_layer > 0x7fffu || overlay_layer > 0x7fffu ||
+            (index != 0u && base_layer <= previous_base)) return false;
+        previous_base = base_layer;
+    }
+    return true;
+}
+
 inline bool is_collection_field(std::uint32_t field_id) noexcept {
     switch (field_id) {
         case 29u: // outline
@@ -672,6 +688,8 @@ inline FrameValidation validate_frame(
         // any consumer can branch on attacker-controlled noncanonical bits.
         if (kExpectedValueTypes[expected_id] == 6u &&
             read_u32_le(bytes_ptr, 0u) > 1u)
+            return fail(FrameError::InvalidCount, expected_id);
+        if (expected_id == 46u && !validate_emissive_layers(bytes_ptr, payload.element_count))
             return fail(FrameError::InvalidCount, expected_id);
         if ((expected_id == 35u || expected_id == 47u || expected_id == 48u ||
              expected_id == 58u || expected_id == 71u) && payload.element_count == 1u) {

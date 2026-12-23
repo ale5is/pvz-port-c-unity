@@ -2,10 +2,18 @@ use horizon_render_api::{WindowGeneration, WindowGenerationClock};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::NonNull;
-use std::sync::Arc;
+use std::sync::{atomic::{AtomicBool, Ordering}, Arc};
 use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 use winit::window::Window;
+
+static WARNED_EMISSIVE_LAYERS_DISABLED: AtomicBool = AtomicBool::new(false);
+
+fn warn_emissive_layers_disabled(reason: &str) {
+    if !WARNED_EMISSIVE_LAYERS_DISABLED.swap(true, Ordering::Relaxed) {
+        log::warn!("GLES2 emissive terrain overlays disabled; continuing without them: {reason}");
+    }
+}
 
 unsafe extern "C" {
     fn pavo_egl_create(native_window: *mut c_void) -> *mut c_void;
@@ -714,6 +722,8 @@ pub(crate) struct Runtime {
     surface_attached: bool,
     initialized: bool,
     hud_ready: bool,
+    title_panorama: Option<Arc<horizon_client::gfx::panorama::Faces>>,
+    title_panorama_context_generation: Option<u64>,
     /// Last successfully uploaded atlas animation state, in atlas animation order.
     hud_animation_states: Vec<(usize, usize, u32)>,
     /// Transactional terrain sprite-animation state, committed only after every GL upload.
@@ -799,6 +809,22 @@ fn gles2_sunrise_fan_normals(alpha: f32, sun: glam::Vec3) -> [[f32; 4]; 32] {
     out
 }
 
+fn title_panorama_view_proj(width: u32, height: u32, yaw: f32, pitch: f32) -> Result<[f32; 16], String> {
+    if width == 0 || height == 0 || !yaw.is_finite() || !pitch.is_finite() {
+        return Err("Invalid GLES2 title panorama viewport or rotation".to_owned());
+    }
+    let aspect = width as f32 / height as f32;
+    let matrix = glam::Mat4::perspective_rh(85.0f32.to_radians(), aspect, 0.05, 10.0)
+        * glam::Mat4::from_rotation_x(std::f32::consts::PI)
+        * glam::Mat4::from_rotation_x(pitch.to_radians())
+        * glam::Mat4::from_rotation_y(yaw.to_radians());
+    let columns = matrix.to_cols_array();
+    if !columns.iter().all(|value| value.is_finite()) {
+        return Err("GLES2 title panorama projection contains non-finite values".to_owned());
+    }
+    Ok(columns)
+}
+
 impl Runtime {
     pub(crate) fn new(window: &Window) -> Result<Self, String> {
         let egl = EglOwner::new(window)?;
@@ -811,6 +837,7 @@ impl Runtime {
             player_camera: None,
             window_generation: WindowGenerationClock::default(),
             surface_attached: true, initialized: false, hud_ready: false,
+            title_panorama: None, title_panorama_context_generation: None,
             hud_animation_states: Vec::new(),
             sprite_animation_tracker: horizon_client_render::gles2_terrain::Gles2SpriteAnimationTracker::default(),
             sprite_animation_updates: Vec::new(),
@@ -1149,6 +1176,39 @@ impl Runtime {
         Ok(())
     }
 
+    /// Retain and upload the exact six-face menu cube on the EGL owner thread.
+    pub(crate) fn set_title_panorama(
+        &mut self,
+        faces: Arc<horizon_client::gfx::panorama::Faces>,
+    ) -> Result<(), String> {
+        let side = usize::try_from(faces.size)
+            .map_err(|_| "Title panorama face size exceeds usize".to_owned())?;
+        let expected = side.checked_mul(side).and_then(|pixels| pixels.checked_mul(24))
+            .ok_or_else(|| "Title panorama six-face RGBA byte count overflow".to_owned())?;
+        if side == 0 || side > 256 || faces.pixels.len() != expected {
+            return Err("Android GLES2 title panorama must contain six equal RGBA faces no larger than 256×256".to_owned());
+        }
+        self.ensure_context_current()?;
+        self.title_panorama = Some(faces);
+        self.title_panorama_context_generation = None;
+        self.ensure_title_panorama_current()
+    }
+
+    /// Upload retained CPU faces once per EGL context generation.
+    fn ensure_title_panorama_current(&mut self) -> Result<(), String> {
+        self.ensure_context_current()?;
+        let Some(faces) = self.title_panorama.as_ref() else {
+            return Err("GLES2 title Frame requested before the six panorama faces were installed".to_owned());
+        };
+        if self.title_panorama_context_generation == Some(self.context_generation) {
+            return Ok(());
+        }
+        self.renderer.ensure_title_panorama_initialized()?;
+        self.renderer.set_title_panorama(faces.size, &faces.pixels)?;
+        self.title_panorama_context_generation = Some(self.context_generation);
+        Ok(())
+    }
+
     pub(crate) fn window_generation(&self) -> WindowGeneration {
         self.window_generation.active()
     }
@@ -1432,8 +1492,23 @@ impl Runtime {
             }
             self.initialized = true;
         }
-        // Commit the new generation only after every cached GPU resource has
-        // been restored. On failure, the next frame must retry recovery.
+        if let Some(faces) = self.title_panorama.as_ref() {
+            let restored = self.renderer.ensure_title_panorama_initialized()
+                .and_then(|()| self.renderer.set_title_panorama(faces.size, &faces.pixels));
+            if let Err(error) = restored {
+                self.renderer.abandon();
+                self.renderer = super::gles2_native::Backend::new()
+                    .map_err(|reset| format!("{error}; additionally failed to reset GLES2 backend: {reset}"))?;
+                self.initialized = false;
+                self.title_panorama_context_generation = None;
+                return Err(error);
+            }
+            self.title_panorama_context_generation = Some(generation);
+        } else {
+            self.title_panorama_context_generation = None;
+        }
+        // Commit the generation only after every cached GPU resource, including
+        // the title cube map, has been restored in the new context.
         self.context_generation = generation;
         let restored_at = Instant::now();
         for (_, retired_at) in self.retiring_lods.values_mut() {
@@ -2242,7 +2317,7 @@ impl Runtime {
     ) -> Result<(), String> {
         static ANIMATION_EPOCH: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
         let tick = ANIMATION_EPOCH.get_or_init(Instant::now).elapsed().as_millis() / 50;
-        self.draw_pages_at(generation, batch, atlas, framebuffer_size, tick as u64)
+        self.draw_pages_at(generation, batch, atlas, framebuffer_size, tick as u64, 0.0, 10.0)
     }
 
     /// Loading screens can supply their own monotonic animation clock; Game will
@@ -2254,14 +2329,21 @@ impl Runtime {
         atlas: &horizon_client::hud::HudAtlas,
         _framebuffer_size: [u32; 2],
         tick: u64,
+        panorama_yaw: f32,
+        panorama_pitch: f32,
     ) -> Result<(), String> {
         self.ensure_window_generation(generation)?;
         self.ensure_surface_attached()?;
         self.hud_ready = false;
         self.ensure_context_current()?;
+        if self.title_panorama.is_some() { self.ensure_title_panorama_current()?; }
         self.frame_context_generation = self.context_generation;
         self.egl.begin_frame([0.0, 0.0, 0.0, 1.0])?;
         let framebuffer_size = self.egl.resize()?;
+        if self.title_panorama.is_some() {
+            let view_proj = title_panorama_view_proj(framebuffer_size[0], framebuffer_size[1], panorama_yaw, panorama_pitch)?;
+            self.renderer.draw_title_panorama(&view_proj)?;
+        }
         if self.hud_animation_states.len() != atlas.sprite_animations.len() {
             self.hud_animation_states.resize(
                 atlas.sprite_animations.len(),
@@ -2362,9 +2444,7 @@ impl Runtime {
         // the complete backend-neutral frame graph.
         // Reject unsupported frame inputs before begin_frame clears the surface.
         // This partial path must never silently present a world with dropped passes.
-        let unsupported = if frame.title {
-            Some("title panorama frames")
-        } else if !frame.hud.inline_profiles.is_empty() {
+        let unsupported = if !frame.hud.inline_profiles.is_empty() {
             Some("HUD inline player-profile resolution")
         } else if frame_hud.has_custom_text_shader {
             Some("resource-pack core/text shader")
@@ -2388,20 +2468,21 @@ impl Runtime {
             Some("partial entity/celestial/glowing quads, mixed per-quad material metadata, or reserved entity layer bits")
         } else if frame.glowing.len() > super::gles2_native::MAX_GLOWING_OUTLINE_VERTICES {
             Some("glowing entity outline exceeds the bounded GLES2 four-vertex quad budget")
-        } else if frame.entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9 | 10)) {
-            // End portal overlays 9/10 consume the animated sprite stack in Frame field 61.
-            Some("world End portal material overlays (Frame field 61)")
+        } else if !super::gles2_native::end_portal_layers_supported(frame.entities)
+            || !super::gles2_native::energy_swirl_layers_supported(frame.entities)
+        {
+            Some("EndPortal/EnergySwirl quads with incomplete or inconsistent vanilla metadata")
         } else if !super::gles2_native::crumbling_layers_supported(frame.entities) {
             Some("crumbling overlay metadata, stage origin or vanilla unlit vertex payload")
         } else if frame.entities.iter().any(|vertex| {
             let overlay = vertex.layer & 0xffff;
             let tier_or_oit = vertex.layer & 0x01ff_0000;
-            (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 11 && overlay != 12 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 35 && overlay != 36) || tier_or_oit != 0
+            (overlay != 0 && overlay != 7 && overlay != 8 && overlay != 9 && overlay != 10 && overlay != 11 && overlay != 12 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 34 && overlay != 35 && overlay != 36) || tier_or_oit != 0
         }) || frame.additive.iter()
             .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
             || !super::gles2_native::see_through_layers_supported(frame.see_through)
         {
-            Some("entity overlays other than item-glint and armor-glint, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, and breaking cracks; End portals, energy swirls, HDR tiers, or OIT materials")
+            Some("entity overlays outside the supported entity, EndPortal, EnergySwirl, glint, water-mask, shadow, translucent-item, text and crumbling passes")
         } else if !super::gles2_native::celestial_layers_supported(frame.celestial) {
             Some("celestial vertices outside the vanilla sky-body overlay or supported HDR tiers")
         } else if !super::gles2_native::hand_layers_supported(frame.hand) {
@@ -2410,8 +2491,6 @@ impl Runtime {
             Some("post-processing or menu blur")
         } else if frame.water_plane.is_some() {
             Some("shader-pack water-plane reflection pass")
-        } else if !frame.emissive_layers.is_empty() {
-            Some("emissive resource-pack layers")
         } else {
             None
         };
@@ -2427,6 +2506,10 @@ impl Runtime {
             return Err("GLES2 assets must be initialized before validating a Frame v1 packet".to_owned());
         }
         let drawable_size = self.egl.resize()?;
+        let title_view_proj = if frame.title {
+            self.ensure_title_panorama_current()?;
+            Some(title_panorama_view_proj(drawable_size[0], drawable_size[1], frame.yaw, frame.pitch)?)
+        } else { None };
         let abi_generation = u32::try_from(generation.get())
             .map_err(|_| "Window generation exceeds the Frame v1 ABI u32 range".to_owned())?;
         // Frame IDs are part of the borrowed Frame v1 identity. Never wrap:
@@ -2499,9 +2582,30 @@ impl Runtime {
         {{
             return Err("Frame v1 camera pose produced a non-finite GLES2 view-projection matrix".to_owned());
         }}
-        let _end_portal_sprites = super::gles2_native::decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)?;
+        let frame_game_clock = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(59)?, 59)?;
+        let frame_shader_game_time = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(60)?, 60)?;
+        let frame_end_portal_sprites = super::gles2_native::decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)?;
+        if !(0.0..=1.0).contains(&frame_shader_game_time) {
+            return Err("Frame v1 shader_game_time field 60 must be finite and normalized to [0, 1]".to_owned());
+        }
         let frame_crumbling_sprite = super::gles2_native::decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)?;
         let frame_entities = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)?;
+        let has_end_portal = frame_entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9 | 10));
+        let has_energy_swirl = frame_entities.iter().any(|vertex| (vertex.layer & 0xffff) == 34);
+        if (has_energy_swirl || has_end_portal)
+            && !self.renderer.supports_energy_swirl(frame_hud.atlas_width, frame_hud.atlas_height)?
+        {
+            return Err(format!(
+                "Frame v1 {} requires fragment highp for entity atlas {}x{}; mediump supports normalized atlas sampling only through 512x512",
+                if has_energy_swirl { "EnergySwirl overlay 34" } else { "EndPortal overlays 9/10" },
+                frame_hud.atlas_width, frame_hud.atlas_height,
+            ));
+        }
+        if has_end_portal && !super::gles2_native::end_portal_sprites_supported(
+            &frame_end_portal_sprites, frame_hud.atlas_width, frame_hud.atlas_height,
+        ) {
+            return Err("Frame v1 End portal geometry requires two valid, non-empty field-61 atlas rectangles before the EGL clear".to_owned());
+        }
         let has_opaque_crumbling = frame_entities.iter().any(|vertex| (vertex.layer & 0xffff) == 11);
         let has_translucent_crumbling = frame_entities.iter().any(|vertex| (vertex.layer & 0xffff) == 12);
         let has_crumbling = has_opaque_crumbling || has_translucent_crumbling;
@@ -2521,16 +2625,51 @@ impl Runtime {
             Some((clip_from_sky, brightness))
         } else { None };
         let frame_hand = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)?;
+        // These are the complete Frame v1 entity-vertex collections consumed by
+        // GLES2. Translucent-item (35) and water-mask (36) quads are subsets of
+        // frame_entities, not separately decoded Vecs, so this covers those
+        // passes as well as ordinary entities, overlays, shadows and crumbling.
+        for (pass, vertices) in [
+            ("entities (including translucent items and water mask)", frame_entities.as_slice()),
+            ("additive entities", frame_additive.as_slice()),
+            ("see-through entities", frame_see_through.as_slice()),
+            ("celestial entities", frame_celestial.as_slice()),
+            ("first-person hand", frame_hand.as_slice()),
+        ] {
+            if !super::gles2_native::entity_vertices_are_finite(vertices) {
+                return Err(format!("Frame v1 {pass} contain non-finite position, UV, or glint data before GLES2 frame clear"));
+            }
+        }
         // Decode field 40 directly into the four-vertex native outline layout.
         // This avoids a temporary Vec<Vertex> plus six-vertex triangle expansion.
         super::gles2_native::decode_frame_v1_entity_outline_vertices_into(
             native_frame_fields.field(40)?, &mut self.glowing_scratch,
         )?;
-        let frame_dynamic_lights = super::gles2_native::decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)?;
+        let mut frame_dynamic_lights_storage = [[0.0f32; 4]; horizon_client_render::gles2_frame_v1::MAX_DYNAMIC_LIGHTS];
+        let frame_dynamic_light_count = super::gles2_native::decode_frame_v1_dynamic_lights_into(
+            native_frame_fields.field(44)?, &mut frame_dynamic_lights_storage,
+        )?;
+        let frame_dynamic_lights = &frame_dynamic_lights_storage[..frame_dynamic_light_count];
+        if !super::gles2_native::dynamic_lights_are_valid(frame_dynamic_lights) {
+            return Err("Frame v1 dynamic lights must contain at most 16 finite positions with integer levels 1..=15 before GLES2 frame work".to_owned());
+        }
         let mut frame_colored_lights = [[[0.0f32; 4]; 2]; horizon_client_render::dynamic_light::MAX];
         let frame_colored_light_count = super::gles2_native::decode_frame_v1_colored_lights_into(
             native_frame_fields.field(45)?, &mut frame_colored_lights,
         )?;
+        // Field 46 is decoded into fixed stack storage before any frame clear.
+        // The native setter later validates both atlas indices against the live
+        // packed atlas and commits the mapping atomically.
+        let mut frame_emissive_layers = [[0u32; 4]; horizon_client_render::gles2_frame_v1::MAX_EMISSIVE_LAYERS];
+        let frame_emissive_layer_count = match native_frame_fields.field(46).and_then(|field| {
+            super::gles2_native::decode_frame_v1_emissive_layers_into(field, &mut frame_emissive_layers)
+        }) {
+            Ok(count) => count,
+            Err(error) => {
+                warn_emissive_layers_disabled(&error);
+                0
+            }
+        };
         let (frame_lightning_bolts, frame_lightning_uv) = super::gles2_native::decode_frame_v1_lightning(
             native_frame_fields.field(48)?, 48,
         )?;
@@ -2553,11 +2692,7 @@ impl Runtime {
         let frame_nether_lighting = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(38)?, 38)?;
         let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;
         let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;
-        let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;
-        let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;
         let frame_end_sky = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(23)?, 23)?;
-        let frame_sky_blocked = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(21)?, 21)?;
-        let frame_skybox = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(22)?, 22)?;
         let frame_dark_disc = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(28)?, 28)?;
         let frame_end_sky_sprite = super::gles2_native::decode_frame_v1_optional_f32x4(native_frame_fields.field(24)?, 24)?;
         if frame_end_sky {
@@ -2608,7 +2743,7 @@ impl Runtime {
         );
         super::gles2_native::decode_frame_v1_weather_vertices_into(
             native_frame_fields.field(42)?, native_frame_fields.field(43)?,
-            &frame_dynamic_lights, &frame_lightmap, frame_hud.atlas_width,
+            frame_dynamic_lights, &frame_lightmap, frame_hud.atlas_width,
             frame_hud.atlas_height, &mut self.weather_scratch,
         )?;
         let resolved_frame_fog = native_frame_fog(
@@ -2795,15 +2930,32 @@ impl Runtime {
         // from the shared terrain resource during its later world pass.
         self.update_lightmap(generation, &frame_lightmap)?;
         self.prepare_visible_sections(frame_cave_culling)?;
+        // Field 44 is already decoded and bounded; retain the camera-relative
+        // records in native state before begin_frame clears the surface.
+        self.renderer.set_dynamic_lights(frame_dynamic_lights)?;
+        // Fields 59/60/61 are copied atomically into native fixed frame state
+        // before clear; the native renderer retains no borrowed FrameArena data.
+        self.renderer.set_frame_shader_state(
+            frame_game_clock, frame_shader_game_time, &frame_end_portal_sprites,
+        )?;
         // Copy the fixed, validated field-45 records into native renderer state
         // before clearing the surface. The C++ side retains no Rust pointers.
         self.renderer.set_colored_lights(&frame_colored_lights[..frame_colored_light_count])?;
+        // The native setter validates the complete field-46 mapping against
+        // the initialized atlas before atomically replacing fixed renderer state.
+        if let Err(error) = self.renderer.set_emissive_layers(&frame_emissive_layers[..frame_emissive_layer_count]) {
+            warn_emissive_layers_disabled(&error);
+            self.renderer.set_emissive_layers(&[])?;
+        }
         let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };
         let framebuffer_size = self.begin_frame(generation, frame_clear)?;
         if draw_vanilla_sky {
             self.renderer.draw_sky_background(&sky_inverse_view, aspect, frame_view.tan_half_fov,
                 &native_fog_color, &frame_sky.sky_color, &frame_sky.sunrise_color,
                 &sky_sunrise_fan, sky_fog_end, cloud_fog_end, false)?;
+        }
+        if let Some(view_proj) = title_view_proj.as_ref() {
+            self.renderer.draw_title_panorama(view_proj)?;
         }
         let relative_origin = [0.0f32; 3];
         if frame_end_sky && !frame_underwater && !frame_sky_blocked {
@@ -2840,7 +2992,7 @@ impl Runtime {
         self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, true, false)?;
         // Horizon entity vertices are camera-relative and use direct shared-atlas UVs.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 36],
+            &frame_entities, frame_dynamic_lights, &mut self.entity_scratch, &[0, 7, 8, 9, 10, 36],
         )?;
         // Keep the vanilla armour-glint overlay 36 in the default material batch;
         // its separate HUD-owned texture and Frame::glint_ticks drive the scroll.
@@ -2850,7 +3002,7 @@ impl Runtime {
         )?;
         // Text displays use overlay 35 and the upstream TEXT_POLYGON_OFFSET pipeline.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35],
+            &frame_entities, frame_dynamic_lights, &mut self.entity_scratch, &[35],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, true, false, false,
@@ -2859,7 +3011,7 @@ impl Runtime {
         // Translucent item quads follow the solid entity/text batches and precede
         // translucent terrain, so glass behind a held item remains visible.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33],
+            &frame_entities, frame_dynamic_lights, &mut self.entity_scratch, &[32, 33],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
@@ -2880,7 +3032,7 @@ impl Runtime {
         }
         // Entity shadows use their dedicated shadow-colour pipeline, before the boat mask.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14],
+            &frame_entities, frame_dynamic_lights, &mut self.entity_scratch, &[14],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, true,
@@ -2888,15 +3040,25 @@ impl Runtime {
         )?;
         // BoatRenderer's WATER_MASK writes depth while masking every colour channel.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13],
+            &frame_entities, frame_dynamic_lights, &mut self.entity_scratch, &[13],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, true, false,
             false, frame_nether_lighting,
         )?;
+        // WGPU draws EnergySwirl after the water mask and before additive
+        // entities. Its UV already contains the vanilla animation scroll.
+        super::gles2_native::copy_entity_vertices_filtered_into(
+            &frame_entities, &[], &mut self.entity_scratch, &[34],
+        )?;
+        self.renderer.draw_entity_batch(
+            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
+            frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
+            false, frame_nether_lighting,
+        )?;
         // Horizon's additive entity slice is drawn before translucent terrain.
         super::gles2_native::copy_entity_vertices_into(
-            &frame_additive, &frame_dynamic_lights, &mut self.entity_scratch,
+            &frame_additive, frame_dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, true, false, false, false, false,
@@ -2941,7 +3103,7 @@ impl Runtime {
         self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;
         // Translucent-layer particles are intentionally late: they write depth after glass/water.
         super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15],
+            &frame_entities, frame_dynamic_lights, &mut self.entity_scratch, &[15],
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
@@ -3000,7 +3162,7 @@ impl Runtime {
         // Match LevelRenderer.executeSeeThrough: name tags/text are drawn over
         // the completed world with depth testing forced to ALWAYS and no writes.
         super::gles2_native::copy_entity_vertices_into(
-            &frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch,
+            &frame_see_through, frame_dynamic_lights, &mut self.entity_scratch,
         )?;
         self.renderer.draw_entity_batch(
             &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,
