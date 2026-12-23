@@ -72,8 +72,10 @@ jobs:
             -DCLANG_ENABLE_STATIC_ANALYZER=OFF -DCLANG_ENABLE_ARCMT=OFF \
             -DCLANG_ENABLE_FORMAT=OFF -DCLANG_ENABLE_REPL=OFF
           cmake --build build/llvm-host --parallel 2 --target llvm-tblgen clang-tblgen
-          readelf -h build/llvm-host/bin/llvm-tblgen | grep -q 'Machine:.*X86-64'
-          readelf -h build/llvm-host/bin/clang-tblgen | grep -q 'Machine:.*X86-64'
+          readelf -h build/llvm-host/bin/llvm-tblgen > build/llvm-host/llvm-tblgen.header
+          readelf -h build/llvm-host/bin/clang-tblgen > build/llvm-host/clang-tblgen.header
+          grep -q 'Machine:.*X86-64' build/llvm-host/llvm-tblgen.header
+          grep -q 'Machine:.*X86-64' build/llvm-host/clang-tblgen.header
           cmake -S build/llvm-project/llvm -B build/clang-android-armv7 -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=armeabi-v7a \
@@ -192,8 +194,9 @@ jobs:
             --sysroot="$OUT/sysroot" -resource-dir="$NDK_HOST/lib/clang/19" \
             -stdlib=libc++ -fuse-ld=lld -B"$NDK_HOST/bin" \
             -O0 "$OUT/smoke.cpp" -o "$OUT/smoke-api22-armv7"
-          "$NDK_HOST/bin/llvm-readelf" -h "$OUT/smoke-api22-armv7" | grep -q 'Class:.*ELF32'
-          "$NDK_HOST/bin/llvm-readelf" -h "$OUT/smoke-api22-armv7" | grep -q 'Machine:.*ARM'
+          "$NDK_HOST/bin/llvm-readelf" -h "$OUT/smoke-api22-armv7" > "$OUT/smoke-api22-armv7.header"
+          grep -q 'Class:.*ELF32' "$OUT/smoke-api22-armv7.header"
+          grep -q 'Machine:.*ARM' "$OUT/smoke-api22-armv7.header"
           rm -f "$OUT/smoke.cpp" "$OUT/smoke-api22-armv7"
           "$NDK_HOST/bin/llvm-strip" "$OUT/bin/clang" "$OUT/bin/clang++" "$OUT/bin/ld.lld"
           chmod 0755 "$OUT/bin/clang" "$OUT/bin/clang++" "$OUT/bin/ld.lld"
@@ -268,7 +271,8 @@ jobs:
             grep -q 'Class:.*ELF32' "$binary.header"
             grep -q 'Machine:.*ARM' "$binary.header"
             grep -q 'Type:.*DYN' "$binary.header"
-            "$READELF" -l "$binary" | grep -q '/system/bin/linker'
+            "$READELF" -l "$binary" > "$binary.program-headers"
+            grep -q '/system/bin/linker' "$binary.program-headers"
             "$READELF" -d "$binary" > "$binary.dynamic"
             while read -r dependency; do
               case "$dependency" in
@@ -598,8 +602,9 @@ jobs:
           test "$SMOKE_RESULT" = 'CRASH1_SMOKE_RESULT=3'
           adb -s emulator-5554 pull "$REMOTE/smoke" "$RUNNER_TEMP/crash1-api22-smoke"
           READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf"
-          "$READELF" -h "$RUNNER_TEMP/crash1-api22-smoke" | grep -q 'Class:.*ELF32'
-          "$READELF" -h "$RUNNER_TEMP/crash1-api22-smoke" | grep -q 'Machine:.*ARM'
+          "$READELF" -h "$RUNNER_TEMP/crash1-api22-smoke" > "$RUNNER_TEMP/crash1-api22-smoke.header"
+          grep -q 'Class:.*ELF32' "$RUNNER_TEMP/crash1-api22-smoke.header"
+          grep -q 'Machine:.*ARM' "$RUNNER_TEMP/crash1-api22-smoke.header"
 
       - name: Stop legacy Android emulator
         if: always()
