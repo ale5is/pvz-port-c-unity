@@ -239,6 +239,16 @@ Game pending-queue cap is a persistent queue/in-flight staging bound, not a
 whole-process peak guarantee for the producer's already-materialized batch.
 Strict end-to-end producer backpressure requires a later `Streaming` mailbox
 budget/reservation change; this block does not claim that path is byte-bounded.
+That change must account for ownership transfers, not only the mailbox deque:
+`save(true)` and `poll_save` remove non-save results from the mailbox and move
+them into `Streaming::deferred` for the next `update`. Releasing a mesh-byte
+reservation when either receive path pops `Done::Meshed` would therefore let
+workers refill the mailbox while the same mesh allocations remain retained in
+`deferred`, defeating the intended end-to-end bound. Keep the reservation until
+`update` consumes the deferred/received mesh (or explicitly release it when a
+shutdown path discards the result), and wake blocked producers when `Drop`
+sets `Shared::stop`; otherwise a bounded blocking sender can deadlock worker
+joins. The ordinary `update` path must remain nonblocking on the event thread.
 - Context recovery replays cached sections and LODs on the owner thread and
   must stop with a visible error if the cache cap prevented retaining required
   data. Never silently resume with holes.
