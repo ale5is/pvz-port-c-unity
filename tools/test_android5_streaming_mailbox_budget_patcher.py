@@ -191,6 +191,32 @@ def main() -> None:
         assert_old_queue_released_before_replacement(remote, "self.streaming = streaming;", "remote level replacement")
         assert_old_queue_released_before_replacement(remote, "self.streaming = Streaming::new(", "remote new Streaming")
 
+        # Earlier clean-source patchers can expand a method by more than the
+        # old 80-line heuristic. Ownership must still be resolved in the same
+        # Rust function, with release before assignment rather than after it.
+        expanded = fixture / "expanded"
+        for relative in FILES:
+            source = UPSTREAM / relative
+            target = expanded / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+        expanded_remote_path = expanded / FILES[2]
+        expanded_remote = expanded_remote_path.read_text(encoding="utf-8")
+        first_assignment = expanded_remote.index("self.streaming = streaming;")
+        first_clear = expanded_remote.index("self.pending_uploads.clear();", first_assignment)
+        filler = "".join(f"            // generated-source expansion {index}\n" for index in range(120))
+        expanded_remote = expanded_remote[:first_clear] + filler + expanded_remote[first_clear:]
+        expanded_remote_path.write_text(expanded_remote, encoding="utf-8")
+        subprocess.run([sys.executable, str(PATCHER), str(expanded)], check=True)
+        expanded_remote = expanded_remote_path.read_text(encoding="utf-8")
+        first_assignment = expanded_remote.index("self.streaming = streaming;")
+        first_clear = expanded_remote.index("self.pending_uploads.clear();", first_assignment)
+        old_queue_release = "self.streaming.free(std::mem::take(&mut self.pending_uploads));"
+        if old_queue_release not in expanded_remote[max(0, first_assignment - 200):first_assignment]:
+            raise AssertionError("function-scoped ownership lookup must release old queues before a replacement beyond 80 lines")
+        if old_queue_release in expanded_remote[first_assignment:first_clear]:
+            raise AssertionError("expanded replacement path must not release old meshes through the new Streaming")
+
     print("PASS: Android producer mesh budget patcher applies idempotently and preserves queue ownership across resets.")
 
 

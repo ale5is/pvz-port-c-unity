@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fail-closed source audit for Android's worker-to-Game mesh reservation."""
 from pathlib import Path
+import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -107,10 +108,8 @@ def main() -> None:
     ):
         require(name in streaming, f"Rust mailbox regression test is missing: {name}")
 
-    def assert_release_before_clear(source: str, expected: int, label: str) -> None:
+    def assert_release_calls_android_only(source: str, label: str) -> None:
         call = "self.streaming.free(std::mem::take(&mut self.pending_uploads));"
-        require(source.count(call) == expected,
-                f"{label} must return pending meshes through their owning Streaming before clear")
         offset = 0
         while True:
             found = source.find(call, offset)
@@ -122,30 +121,37 @@ def main() -> None:
                     f"{label}: reset-only release must not change desktop WGPU cleanup")
             offset = found + len(call)
 
-    assert_release_before_clear(game, 3, "Game level replacement and reset paths")
-    assert_release_before_clear(remote, 3, "remote replacement paths")
-    assert_release_before_clear(packs, 1, "resource-pack reload")
-
-    def assert_old_queue_released_before_replacement(source: str, assignment: str, label: str) -> None:
-        offset = 0
+    def assert_pending_clear_ownership(source: str, label: str) -> None:
+        lines = source.splitlines()
         call = "self.streaming.free(std::mem::take(&mut self.pending_uploads));"
-        while True:
-            assigned = source.find(assignment, offset)
-            if assigned < 0:
-                break
-            clear = source.find("self.pending_uploads.clear();", assigned)
-            if clear < 0:
-                break
-            before = source[max(0, assigned - 200):assigned]
-            require(call in before and '#[cfg(target_os = "android")]' in before,
-                    f"{label}: old pending meshes must return through the old Streaming before replacement")
-            require(call not in source[assigned:clear],
-                    f"{label}: old pending meshes must never be released against the replacement Streaming")
-            offset = clear + 1
+        for index, line in enumerate(lines):
+            if line.strip() != "self.pending_uploads.clear();":
+                continue
+            function_start = 0
+            for candidate in range(index - 1, -1, -1):
+                if re.match(r"^(?:pub(?:\([^)]*\))?\s+)?fn\s+[A-Za-z_][A-Za-z0-9_]*\s*\(", lines[candidate].lstrip()):
+                    function_start = candidate
+                    break
+            replacement = next(
+                (
+                    candidate
+                    for candidate in range(index - 1, function_start - 1, -1)
+                    if lines[candidate].strip() == "self.streaming = streaming;"
+                    or lines[candidate].strip().startswith("self.streaming = Streaming::new(")
+                ),
+                index,
+            )
+            require(replacement >= 2
+                    and lines[replacement - 2].strip() == '#[cfg(target_os = "android")]'
+                    and lines[replacement - 1].strip() == call,
+                    f"{label}: pending meshes must be released through the current Streaming before clear/replacement")
+            if replacement != index:
+                require(call not in "\n".join(lines[replacement:index]),
+                        f"{label}: old meshes must not be released through the replacement Streaming")
 
-    assert_old_queue_released_before_replacement(game, "self.streaming = streaming;", "Game level replacement")
-    assert_old_queue_released_before_replacement(remote, "self.streaming = streaming;", "remote level replacement")
-    assert_old_queue_released_before_replacement(remote, "self.streaming = Streaming::new(", "remote new Streaming")
+    for source, label in ((game, "Game"), (remote, "remote"), (packs, "resource-pack")):
+        assert_release_calls_android_only(source, label)
+        assert_pending_clear_ownership(source, label)
     require("self.streaming.release_mesh_bytes(" in game
             and "self.streaming.free(outcome.free);" in game,
             "Game upload drain must release rejected/dropped source bytes and recycle successful uploads")

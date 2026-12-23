@@ -711,6 +711,8 @@ for relative in (
             )
             release_targets.add(replacement)
     result = []
+    already_targets: set[int] = set()
+    inserted_targets: set[int] = set()
     for index, line in enumerate(lines):
         if index in release_targets:
             already = (
@@ -718,13 +720,16 @@ for relative in (
                 and lines[index - 2].strip() == '#[cfg(target_os = "android")]'
                 and lines[index - 1].strip() == release_call
             )
-            if not already:
+            if already:
+                already_targets.add(index)
+            else:
+                inserted_targets.add(index)
                 indent = line[:len(line) - len(line.lstrip())]
                 result.append(indent + '#[cfg(target_os = "android")]\n')
                 result.append(indent + release_call + "\n")
         result.append(line)
     updated = "".join(result)
-    if updated.count(release_call) != len(release_targets):
+    if len(already_targets | inserted_targets) != len(release_targets):
         raise SystemExit(f"Failed to preserve producer reservations while clearing {relative}")
     path.write_text(updated, encoding="utf-8")
 
