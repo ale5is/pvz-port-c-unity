@@ -519,10 +519,18 @@ poll_drain = """        #[cfg(target_os = "android")]
 """
 poll_anchor = """        while let Some(done) = self.shared.done.try_recv() {
 """
-if poll_drain not in text:
-    if text.count(poll_anchor) != 1:
+poll_start = text.index("pub fn poll_save(")
+poll_end = text.index("impl Drop for Streaming", poll_start)
+poll_slice = text[poll_start:poll_end]
+if poll_drain not in poll_slice:
+    if poll_slice.count(poll_anchor) != 1:
         raise SystemExit("Could not locate Streaming::poll_save")
-    text = text.replace(poll_anchor, "        let started = std::time::Instant::now();\n" + poll_drain + poll_anchor, 1)
+    poll_slice = poll_slice.replace(
+        poll_anchor,
+        "        let started = std::time::Instant::now();\n" + poll_drain + poll_anchor,
+        1,
+    )
+    text = text[:poll_start] + poll_slice + text[poll_end:]
 
 poll_mesh_arms = """                #[cfg(target_os = "android")]
                 Done::MeshRejected(x, sy, z, bytes, seq) => {

@@ -279,6 +279,11 @@ Android while leaving desktop WGPU's asynchronous `Job::Free` path unchanged:
   while it drains the deferred queue. The timer starts before deferred work;
   if the budget expires, unprocessed completions are put back in order and the
   next frame continues the drain without reopening mesh admission.
+- The clean-source patcher scopes its idempotence check to the `poll_save`
+  function. The blocking `save` and incremental `poll_save` drains may have
+  identical source text in some revisions; a file-global presence check would
+  incorrectly treat the blocking drain as proof that the incremental drain was
+  installed too.
 - The ordinary `Streaming::update` and Game frame paths remain nonblocking on
   the event thread. The mailbox byte ledger is separate from the Android
   16 MiB reusable `MeshPool` cap; combined retained completed-result and pool

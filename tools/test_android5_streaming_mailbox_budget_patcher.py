@@ -19,6 +19,13 @@ FILES = (
 
 
 def main() -> None:
+    patcher_source = PATCHER.read_text(encoding="utf-8")
+    if not (
+        'poll_start = text.index("pub fn poll_save(")' in patcher_source
+        and 'poll_slice = text[poll_start:poll_end]' in patcher_source
+        and 'if poll_drain not in poll_slice:' in patcher_source
+    ):
+        raise AssertionError("poll_save drain idempotence must be scoped to poll_save, not the whole Streaming source")
     with tempfile.TemporaryDirectory(prefix="android5-streaming-mailbox-") as temporary:
         fixture = Path(temporary)
         for relative in FILES:
