@@ -88,7 +88,11 @@ def main() -> None:
         if poll_source.count("Done::MeshDeferred(x, sy, z, seq)") != 2 or poll_source.count(
             "Done::Meshed(x, sy, z, mesh, seq)"
         ) != 2:
-            raise AssertionError("poll_save must contain exactly one deferred-drain and one incoming-mailbox arm for each mesh result")
+            raise AssertionError(
+                "poll_save must contain one deferred-drain and one incoming-mailbox arm for each mesh result; "
+                f"found MeshDeferred={poll_source.count('Done::MeshDeferred(x, sy, z, seq)')}, "
+                f"Meshed={poll_source.count('Done::Meshed(x, sy, z, mesh, seq)')}"
+            )
         save_start = streaming.index("pub fn save(")
         save_end = streaming.index("pub fn poll_save(", save_start)
         save_source = streaming[save_start:save_end]
