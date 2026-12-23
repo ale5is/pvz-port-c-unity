@@ -39,7 +39,7 @@ Do not replace individual `renderer.method()` calls with ad-hoc GL calls. Replac
 | Game renderer owner and dispatch: `game.rs` | Concrete renderer field, `render`, replacement activation, direct renderer helpers | Object-safe/lifetime-aware Game backend handle implementing frame submission, lifecycle, streaming, asset upload, queries and capabilities. | Loading-to-Game transfer owns Runtime, not WGPU; every Game render path dispatches through backend. |
 | Frame contract: `gfx.rs::Frame` and extraction patchers | WGPU-owned frame types and implementation-module references | CPU-only frame contract with no WGPU/winit/EGL types. Preserve every input and borrow/lifetime semantics. | Independent ARMv7 compile; layout tests; no silent field dropping. |
 | Camera / projection | WGPU globals, reverse-depth assumptions, view/projection and hand projection | GLES2 forward-depth camera matrices, matching camera eye/yaw/pitch/FOV, first-person, bob/spin, hand FOV and depth conventions. | Camera and held-item alignment match source; depth comparisons and polygon bias translated correctly. |
-| Sky / dimension background | WGPU sky, panorama, End sky, stars, sunrise fan, sun/moon, dark disc | Daytime Overworld sky/sun/moon, End sky/flash, night stars and the dark disc use ordered GLES2 passes; sky-blocked frames suppress sky/celestial draws, while Nether and title panorama remain fail-closed. | Supported sky draws use upstream fog, blend/depth/tier equations; unsupported variants are rejected before clear. |
+| Sky / dimension background | WGPU sky, panorama, End sky, stars, sunrise fan, sun/moon, dark disc | Daytime Overworld sky/sun/moon/sunrise, End sky/flash, night stars, dark disc and the six-face title panorama use ordered GLES2 passes; sky-blocked frames suppress sky/celestial draws. Nether sky remains fail-closed. | Supported sky draws use upstream fog, blend/depth/tier equations; unsupported variants are rejected before clear. Title panorama resources are generation-aware and reuploaded after EGL context recreation. |
 | Fog / visibility | WGPU fog uniforms, sky blocking, depth-far and cave/occlusion integration | GLES2 fog uniforms/equations for distance/environment/water/blindness/darkness/night vision; depth-far and sky visibility. | Correct water/Nether/Overworld fog and camera visibility. |
 | Terrain near chunks | WGPU solid/translucent terrain pipelines, indirect/indexed draws, texture arrays, material bind groups | GLES2 atlas sampling and vertex attributes, opaque/cutout/translucent programs, depth/cull/blend, UV conversion, lighting, section ranges and batching. | Real `SectionMesh` only; no synthetic geometry; correct opaque/cutout/translucent order and visible face ranges. |
 | Terrain streaming | Game's pending upload policy and WGPU `upload/remove_columns` | Extract policy-neutral scheduler; GLES2 upload/remove adapter with generation, eye-in-section, Result and ownership return on failure. | Preserve mobile/desktop policy, replacement/coalescing, loaded-chunk filtering, nearest-first order, frame budget, source-mesh release only after accepted upload. |
@@ -1168,9 +1168,8 @@ borrowed Rust pointers after return.
 | Vanilla terrain solid/cutout/translucent | Implement first; preserve depth, culling, alpha cutoff, translucent sorting and fog. |
 | Vanilla HUD and loading HUD | Keep supported only for the exact tested atlas/page formats. |
 | Vanilla entities and hand | Partial: existing entity material subset plus a constrained field-54/55 first-person hand pass; unknown hand overlays and HDR/OIT remain fail-closed until every material group has reference tests. |
-| Vanilla sky background/dark disc and rain/snow | Connected GLES2 ES 1.00 passes with source-contract checks; still not proof of full dimension/gameplay parity. |
-| End sky, stars, clouds, lightning | Unsupported individually until their distinct pass and shader coverage exists. |
-| Dynamic/colored lights and emissive layers | Field 45 colored lights use max_count 16 and fixed Rust/C++ storage for terrain/entity/entity-shadow uniforms. Field 46 uses max_count 32, atomic Rust/C++ decoding, live atlas bounds and cached vertex uniforms for solid/cutout terrain; translucent terrain bypasses it. Host C++/GLSL and ARMv7 validation are pending until the field-46 CI run completes. |
+| Vanilla sky background, title panorama, End sky, stars, dark disc, rain/snow, clouds and lightning | Connected GLES2 ES 1.00 passes with source-contract checks and ARMv7 compilation in #1991; Nether sky remains fail-closed. This is not proof of full dimension/gameplay parity. |
+| Dynamic/colored lights and emissive layers | Fields 44/45/46 have native terrain/entity/weather consumers; colored lights use max_count 16 and fixed Rust/C++ storage, emissive layers use max_count 32, atomic decoding, live atlas bounds and cached vertex uniforms for solid/cutout terrain. #1991 passed the host C++/GLSL and ARMv7/API-22 build. Translucent terrain intentionally bypasses emissive layers. |
 | Water mirror, HDR, OIT, PBR maps, shader-pack post chains | Capability false unless a GLES2 implementation with explicit fallback semantics is verified. |
 | Cave culling and chunk fade | Capability false / reject active Frame request until parity is implemented. |
 | Screenshots, menu blur, readback, GPU timers | Must return explicit unsupported/capability result; never return fabricated data. |
@@ -2559,13 +2558,13 @@ is partial and does not satisfy the full descriptor.
 | entity.wgsl | Entity material renderer | Only individually validated variants |
 | gfx/animate.wgsl | CPU sprite animation | Bounded dirty-rectangle patches |
 | gfx/cull.wgsl | CPU visibility | Conservative fallback; no occlusion parity claim |
-| gfx/entity_outline.wgsl | Glow/outline target graph | Reject glowing/outline |
+| gfx/entity_outline.wgsl | Glow/outline target graph | Native GLES2 silhouette/Sobel/separable-blur/blit pass with bounded RGBA8 targets; visual device parity pending |
 | gfx/flatten.wgsl | CPU flatten/post | Reject pending output parity and budget |
 | gfx/frame_gen/interpolation.wgsl | Frame generation | Reject/disabled |
 | gfx/frame_gen/optical_flow.wgsl | Frame generation | Reject/disabled |
 | gfx/pack_post.wgsl | Shader-pack post | Reject |
-| gfx/panorama.wgsl | Title panorama | Reject |
-| gfx/stars.wgsl | Sky renderer | Reject until ported |
+| gfx/panorama.wgsl | Title panorama | Native GLES2 six-face cube-map pass; custom WGPU shader-pack panorama remains unsupported |
+| gfx/stars.wgsl | Sky renderer | Native GLES2 night-stars pass; custom WGPU shader-pack sky stages remain unsupported |
 | hdr.wgsl | HDR resolve | SDR-only; reject HDR |
 | hdr_stats.wgsl | HDR statistics | Reject/disabled |
 | hud.wgsl | HUD renderer | Only existing tested batch types |
