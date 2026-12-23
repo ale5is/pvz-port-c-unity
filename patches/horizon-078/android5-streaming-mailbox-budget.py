@@ -491,12 +491,20 @@ poll_mesh_arms = """                #[cfg(target_os = "android")]
                     }
                 }
 """
-poll_match_anchor = """                other => self.deferred.push(other),
+poll_match_anchor = """                Done::LightView(x, z, proto, view) => self.receive_light_view(x, z, proto, view),
+                other => self.deferred.push(other),
 """
-if poll_mesh_arms not in text:
-    if text.count(poll_match_anchor) != 1:
-        raise SystemExit("Could not locate Streaming::poll_save deferred-result match")
-    text = text.replace(poll_match_anchor, poll_mesh_arms + poll_match_anchor, 1)
+poll_match_replacement = """                Done::LightView(x, z, proto, view) => self.receive_light_view(x, z, proto, view),
+""" + poll_mesh_arms + """                other => self.deferred.push(other),
+"""
+poll_start = text.index("pub fn poll_save(")
+poll_end = text.index("impl Drop for Streaming", poll_start)
+poll_slice = text[poll_start:poll_end]
+if poll_mesh_arms not in poll_slice:
+    if poll_slice.count(poll_match_anchor) != 1:
+        raise SystemExit("Could not uniquely locate Streaming::poll_save Done::LightView match arm")
+    poll_slice = poll_slice.replace(poll_match_anchor, poll_match_replacement, 1)
+    text = text[:poll_start] + poll_slice + text[poll_end:]
 
 poll_final = """        let complete = self.saving == 0;
         #[cfg(target_os = "android")]
