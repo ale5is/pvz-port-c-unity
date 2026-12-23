@@ -285,16 +285,28 @@ A complete integration must demonstrate all of the following in source:
 
 ## Current blockers
 
-At the current revision, the Android single-window adapter is installed, but
-`Game.renderer` remains the concrete WGPU owner. The boxed-owner experiment was
-reverted after ARMv7 exposed 389 compile errors from direct WGPU consumers and
-trait dispatch on `Box<dyn GameRendererBackend>`. With that owner restored, the
-latest ARMv7 compile reached only 8 errors in two LOD queue Result signatures;
-the patcher now repairs existing generated signatures and avoids duplicate
-insertion, with local idempotence tests passing. The remaining direct WGPU
-consumers must still be migrated before changing ownership. Loading still
-refuses the Runtime handoff because the complete Frame/pass graph is not ready.
-No playable Game handoff, final build, APK or TV gameplay validation is claimed.
+The dual-owner architecture and the event-thread Launcher → Loading → Game
+Runtime transfer are now installed. Desktop retains its concrete WGPU
+`Game.renderer` sidecar and split compositor; Android populates the separate
+native GLES2 backend slot and does not construct a WGPU fallback. The earlier
+single boxed-owner experiment remains reverted; it is not the current
+architecture or a reason to defer the handoff.
+
+The current blockers are in the Frame/pass contract, not the Runtime transfer:
+
+- `entity_spans` and `shadow_only` shader-pack geometry remain unsupported;
+  the GLES2 path must reject them before framebuffer clear.
+- Improved Transparency/OIT, HDR entity alpha-mark replay/resolve, remaining
+  entity opaque/cutout and specialized material groups, and unsupported hand
+  overlays/material tiers are not implemented.
+- Non-empty post effects/menu blur and shader-pack water-plane reflection still
+  lack their required GLES2 render-target/pass graphs.
+- The terrain fog path still uses one spherical distance where upstream carries
+  separate spherical and cylindrical metrics; transactional live atlas/resource
+  pack replacement is also still rejected before mutating the active Runtime.
+- Physical Android 5.1/Mali-450 validation has not been performed. No APK,
+  playable-device result, measured 60 FPS result or full WGPU visual parity is
+  claimed. Unsupported required inputs continue to fail closed before clear.
 
 
 ## Frame v1 HUD consistency gate (partial)
