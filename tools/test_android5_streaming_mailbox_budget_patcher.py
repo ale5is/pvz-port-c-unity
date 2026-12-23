@@ -109,23 +109,39 @@ def main() -> None:
         game = (fixture / FILES[1]).read_text(encoding="utf-8")
         remote = (fixture / FILES[2]).read_text(encoding="utf-8")
         packs = (fixture / FILES[3]).read_text(encoding="utf-8")
-        if game.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 4:
-            raise AssertionError("same-Streaming Game resets, blocking dimension save and in-place save_level must release pending result queues")
+        if game.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 2:
+            raise AssertionError("only same-Streaming reset paths should directly free pending meshes; save paths must re-dirty and use the helper")
         if remote.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 1:
             raise AssertionError("remote reset must release the old queue only before Streaming replacement")
         if packs.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != 1:
             raise AssertionError("resource reload must release old pending meshes before clearing the queue")
-        save_level = game[game.index("fn save_level(&mut self, wait: bool)"):]
+        helper_start = game.index("fn release_pending_uploads_for_save(&mut self)")
+        save_level_start = game.index("fn save_level(&mut self, wait: bool)")
+        helper = game[helper_start:save_level_start]
+        if not all(marker in helper for marker in (
+            "let pending_uploads = std::mem::take(&mut self.pending_uploads);",
+            "for (key, _) in &pending_uploads",
+            "self.world.chunks.contains_key(&(key.0, key.2))",
+            "self.world.dirty_sections.insert(*key);",
+            "self.streaming.free(pending_uploads);",
+        )):
+            raise AssertionError("save release helper must re-dirty loaded sections before freeing unuploaded meshes")
+        save_level = game[save_level_start:]
         save_level_call = "self.streaming.save(&mut self.world, wait);"
         if save_level_call not in save_level or save_level.rfind(
-            "self.streaming.free(std::mem::take(&mut self.pending_uploads));", 0, save_level.index(save_level_call)
+            "self.release_pending_uploads_for_save();", 0, save_level.index(save_level_call)
         ) < 0:
-            raise AssertionError("in-place/autosave save_level must release pending meshes before Streaming::save")
+            raise AssertionError("in-place/autosave save_level must re-dirty and release pending meshes before Streaming::save")
+        dimension_save = "self.streaming.save(&mut self.world, true);"
+        if dimension_save not in game or game.rfind(
+            "self.release_pending_uploads_for_save();", 0, game.index(dimension_save)
+        ) < 0:
+            raise AssertionError("dimension save must re-dirty and release pending meshes before Streaming::save")
         saving = (fixture / FILES[4]).read_text(encoding="utf-8")
-        if "self.streaming.free(std::mem::take(&mut self.pending_uploads));" not in saving or saving.index(
-            "self.streaming.free(std::mem::take(&mut self.pending_uploads));"
+        if "self.release_pending_uploads_for_save();" not in saving or saving.index(
+            "self.release_pending_uploads_for_save();"
         ) > saving.index("self.streaming.poll_save(&mut self.world)"):
-            raise AssertionError("incremental close-save must release Game pending meshes before polling worker saves")
+            raise AssertionError("incremental close-save must re-dirty and release Game pending meshes before polling worker saves")
 
         reset_call = "self.streaming.free(std::mem::take(&mut self.pending_uploads));"
         for source, label in ((game, "Game"), (remote, "remote"), (packs, "resource packs"), (saving, "close-save")):

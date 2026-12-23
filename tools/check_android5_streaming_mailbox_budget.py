@@ -122,7 +122,7 @@ def main() -> None:
                     f"{label}: reset-only release must not change desktop WGPU cleanup")
             offset = found + len(call)
 
-    assert_release_before_clear(game, 4, "Game")
+    assert_release_before_clear(game, 2, "Game reset paths")
     assert_release_before_clear(remote, 1, "remote lifecycle")
     assert_release_before_clear(packs, 1, "resource-pack reload")
     require("self.streaming.release_mesh_bytes(" in game
@@ -144,13 +144,23 @@ def main() -> None:
     require('#[cfg(target_os = "android")]' in game[
         game.index("self.streaming.save(&mut self.world, true);") - 160:
         game.index("self.streaming.save(&mut self.world, true);")
-    ] and "self.streaming.free(std::mem::take(&mut self.pending_uploads));" in game[
+    ] and "self.release_pending_uploads_for_save();" in game[
         game.index("self.streaming.save(&mut self.world, true);") - 120:
         game.index("self.streaming.save(&mut self.world, true);")
-    ], "dimension save must release pending Game uploads before waiting for Streaming workers")
+    ], "dimension save must re-dirty and release pending Game uploads before waiting for Streaming workers")
+    helper_start = game.index("fn release_pending_uploads_for_save(&mut self)")
+    helper_end = game.index("fn save_level(&mut self, wait: bool)", helper_start)
+    helper = game[helper_start:helper_end]
+    require('#[cfg(target_os = "android")]' in game[helper_start - 80:helper_start]
+            and "let pending_uploads = std::mem::take(&mut self.pending_uploads);" in helper
+            and "for (key, _) in &pending_uploads" in helper
+            and "self.world.chunks.contains_key(&(key.0, key.2))" in helper
+            and "self.world.dirty_sections.insert(*key);" in helper
+            and "self.streaming.free(pending_uploads);" in helper,
+            "save helper must re-dirty loaded sections before releasing unuploaded meshes through their owning Streaming")
     save_level_start = game.index("fn save_level(&mut self, wait: bool)")
     save_level_call = game.index("self.streaming.save(&mut self.world, wait);", save_level_start)
-    save_level_release = game.rfind("self.streaming.free(std::mem::take(&mut self.pending_uploads));",
+    save_level_release = game.rfind("self.release_pending_uploads_for_save();",
                                    save_level_start, save_level_call)
     require(save_level_release >= save_level_start
             and '#[cfg(target_os = "android")]' in game[save_level_release - 80:save_level_release],
@@ -159,10 +169,10 @@ def main() -> None:
     require('#[cfg(target_os = "android")]' in saving[
         saving.index("self.streaming.poll_save(&mut self.world)") - 140:
         saving.index("self.streaming.poll_save(&mut self.world)")
-    ] and "self.streaming.free(std::mem::take(&mut self.pending_uploads));" in saving
-            and saving.index("self.streaming.free(std::mem::take(&mut self.pending_uploads));")
+    ] and "self.release_pending_uploads_for_save();" in saving
+            and saving.index("self.release_pending_uploads_for_save();")
             < saving.index("self.streaming.poll_save(&mut self.world)"),
-            "incremental close-save must release pending Game uploads before worker polling")
+            "incremental close-save must re-dirty and release pending Game uploads before worker polling")
     require("self.pending_uploads.clear();" in game and "self.pending_uploads.clear();" in remote,
             "replacement-Streaming paths must still clear old queues after dropping the old mailbox")
 

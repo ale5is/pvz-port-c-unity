@@ -691,6 +691,7 @@ for relative in (
     source = path.read_text(encoding="utf-8")
     lines = source.splitlines(keepends=True)
     result = []
+    required_releases = 0
     for index, line in enumerate(lines):
         if line.strip() == "self.pending_uploads.clear();":
             recent = "".join(lines[max(0, index - 80):index])
@@ -704,20 +705,42 @@ for relative in (
                 and result[-2].strip() == '#[cfg(target_os = "android")]'
                 and result[-1].strip() == release_call
             )
-            if not replaced_streaming and not already:
-                indent = line[:len(line) - len(line.lstrip())]
-                result.append(indent + '#[cfg(target_os = "android")]\n')
-                result.append(indent + release_call + "\n")
+            if not replaced_streaming:
+                required_releases += 1
+                if not already:
+                    indent = line[:len(line) - len(line.lstrip())]
+                    result.append(indent + '#[cfg(target_os = "android")]\n')
+                    result.append(indent + release_call + "\n")
         result.append(line)
     updated = "".join(result)
-    if "self.pending_uploads.clear();" in updated and "self.streaming.free(std::mem::take(&mut self.pending_uploads));" not in updated:
+    if updated.count("self.streaming.free(std::mem::take(&mut self.pending_uploads));") != required_releases:
         raise SystemExit(f"Failed to preserve producer reservations while clearing {relative}")
     path.write_text(updated, encoding="utf-8")
 
 game_path = root / "crates/horizon-client/src/game.rs"
 game_text = game_path.read_text(encoding="utf-8")
+
+save_level_anchor = """    fn save_level(&mut self, wait: bool) -> Result<()> {
+"""
+save_release_helper = """    #[cfg(target_os = "android")]
+    fn release_pending_uploads_for_save(&mut self) {
+        let pending_uploads = std::mem::take(&mut self.pending_uploads);
+        for (key, _) in &pending_uploads {
+            if self.world.chunks.contains_key(&(key.0, key.2)) {
+                self.world.dirty_sections.insert(*key);
+            }
+        }
+        self.streaming.free(pending_uploads);
+    }
+
+"""
+if save_release_helper not in game_text:
+    if game_text.count(save_level_anchor) != 1:
+        raise SystemExit("Could not locate Game::save_level to install pending-mesh save release helper")
+    game_text = game_text.replace(save_level_anchor, save_release_helper + save_level_anchor, 1)
+
 save_call = "        self.streaming.save(&mut self.world, true);\n"
-save_release = "        #[cfg(target_os = \"android\")]\n        self.streaming.free(std::mem::take(&mut self.pending_uploads));\n" + save_call
+save_release = "        #[cfg(target_os = \"android\")]\n        self.release_pending_uploads_for_save();\n" + save_call
 if save_release not in game_text:
     if game_text.count(save_call) != 1:
         raise SystemExit("Could not locate switch_level's blocking Streaming::save call")
@@ -725,7 +748,7 @@ if save_release not in game_text:
     game_path.write_text(game_text, encoding="utf-8")
 
 save_level_call = "        self.streaming.save(&mut self.world, wait);\n"
-save_level_release = "        #[cfg(target_os = \"android\")]\n        self.streaming.free(std::mem::take(&mut self.pending_uploads));\n" + save_level_call
+save_level_release = "        #[cfg(target_os = \"android\")]\n        self.release_pending_uploads_for_save();\n" + save_level_call
 if save_level_release not in game_text:
     if game_text.count(save_level_call) != 1:
         raise SystemExit("Could not locate save_level's wait-parameter Streaming::save call")
@@ -735,7 +758,7 @@ if save_level_release not in game_text:
 saving_path = root / "crates/horizon-client/src/game/saving.rs"
 saving_text = saving_path.read_text(encoding="utf-8")
 poll_call = "                    if self.streaming.poll_save(&mut self.world) {\n"
-poll_release = "                    #[cfg(target_os = \"android\")]\n                    self.streaming.free(std::mem::take(&mut self.pending_uploads));\n" + poll_call
+poll_release = "                    #[cfg(target_os = \"android\")]\n                    self.release_pending_uploads_for_save();\n" + poll_call
 if poll_release not in saving_text:
     if saving_text.count(poll_call) != 1:
         raise SystemExit("Could not locate the incremental closing-save poll")

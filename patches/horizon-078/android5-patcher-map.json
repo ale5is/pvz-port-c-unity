@@ -280,7 +280,7 @@
         "game-stream-upload-drain.py",
         "android5-sprite-policy.py"
       ],
-      "reason": "Reserves 16 MiB per Android mesh job before output allocation against a 32 MiB producer-result/deferred/Game-pending cap, rejects one oversized result without retry loops, releases exact bytes for Game upload-queue discards and returns successful meshes through nonblocking event-thread MeshPool reuse. Save/close drains wake blocked workers and defer new mesh jobs while writes are active; blocking saves reopen admission on return, incremental saves reopen only after all writes finish and restore dirty keys for deferred sections. Game returns pending queues before dimension, save_level/autosave, parked-level and incremental close-save paths. Desktop keeps its original asynchronous WGPU worker pool path."
+      "reason": "Reserves 16 MiB per Android mesh job before output allocation against a 32 MiB producer-result/deferred/Game-pending cap, rejects one oversized result without retry loops, releases exact bytes for Game upload-queue discards and returns successful meshes through nonblocking event-thread MeshPool reuse. Save/close drains wake blocked workers and defer new mesh jobs while writes are active; blocking saves reopen admission on return, incremental saves reopen only after all writes finish and restore dirty keys for deferred sections. Before dimension, save_level/autosave, parked-level and incremental close-save operations, Game re-dirties still-loaded sections for unuploaded pending meshes before returning their buffers to the owning Streaming. Desktop keeps its original asynchronous WGPU worker pool path."
     },
     {
       "file": "renderer-display-backend.py",

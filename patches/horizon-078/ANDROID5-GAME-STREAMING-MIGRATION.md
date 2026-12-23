@@ -260,11 +260,13 @@ Android while leaving desktop WGPU's asynchronous `Job::Free` path unchanged:
   incremental saves clear the drain flag only after their save work finishes;
   every `MeshDeferred` result restores its loaded section's dirty key so it is
   remeshed on the next frame. A dimension transition replaces the old
-  `Streaming` immediately after the synchronous save returns. Game returns
-  pending uploads before blocking dimension saves, `save_level(wait)` autosave
-  and parked-level writes, and incremental close-save polling. World/resource
-  reset paths release queues through their owning Streaming, but intentionally
-  do not send old meshes to a replacement Streaming instance.
+  `Streaming` immediately after the synchronous save returns. Before blocking
+  dimension saves, `save_level(wait)` autosave/parked-level writes and
+  incremental close-save polling, Game re-dirties every still-loaded section
+  whose mesh has not yet uploaded, then returns those buffers through their
+  owning Streaming. World/resource reset paths release queues through their
+  owning Streaming, but intentionally do not send old meshes to a replacement
+  Streaming instance.
 - The ordinary `Streaming::update` and Game frame paths remain nonblocking on
   the event thread. The mailbox byte ledger is separate from the Android
   16 MiB reusable `MeshPool` cap; combined retained completed-result and pool
