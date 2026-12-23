@@ -248,11 +248,14 @@ boundary_start = generated.index(
 )
 boundary_end = generated.index("#[test]", boundary_start)
 boundary_test = generated[boundary_start:boundary_end]
-require("largest_storage" in boundary_test
-        and "largest_aggregate + size_of::<AlignedBytes>()" in boundary_test
-        and "assert!(accepted_storage_started)" in boundary_test
-        and "assert!(!rejected_storage_started," in boundary_test,
-        "direct-writer budget test must accept the largest aligned aggregate and reject the next unit before storage reservation")
+require("largest_storage" in boundary_test and "largest_aggregate" in boundary_test,
+        "direct-writer budget test must calculate the largest aligned storage and aggregate")
+require(re.search(r"largest_aggregate\s*\+\s*size_of::<AlignedBytes>\(\)", boundary_test) is not None,
+        "direct-writer budget test must exercise the first aligned unit above the aggregate limit")
+require("assert!(accepted_storage_started)" in boundary_test,
+        "direct-writer budget test must prove the largest accepted frame reaches final storage reservation")
+require(re.search(r"assert!\s*\(\s*!rejected_storage_started\s*,", boundary_test) is not None,
+        "direct-writer budget test must prove the over-budget frame is rejected before final storage reservation")
 
 incremental_test_start = generated.index("fn encode_frame_preflights_field_41_before_field_42_or_later_encoding()")
 incremental_test_end = generated.index("#[test]", incremental_test_start)
