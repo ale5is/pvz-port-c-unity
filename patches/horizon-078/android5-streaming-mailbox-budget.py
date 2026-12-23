@@ -523,13 +523,9 @@ poll_start = text.index("pub fn poll_save(")
 poll_end = text.index("impl Drop for Streaming", poll_start)
 poll_slice = text[poll_start:poll_end]
 if poll_drain not in poll_slice:
-    if poll_slice.count(poll_anchor) != 1:
+    if poll_slice.count(poll_anchor) != 1 or poll_slice.count("        let started = std::time::Instant::now();\n") != 1:
         raise SystemExit("Could not locate Streaming::poll_save")
-    poll_slice = poll_slice.replace(
-        poll_anchor,
-        "        let started = std::time::Instant::now();\n" + poll_drain + poll_anchor,
-        1,
-    )
+    poll_slice = poll_slice.replace(poll_anchor, poll_drain + poll_anchor, 1)
     text = text[:poll_start] + poll_slice + text[poll_end:]
 
 poll_mesh_arms = """                #[cfg(target_os = "android")]

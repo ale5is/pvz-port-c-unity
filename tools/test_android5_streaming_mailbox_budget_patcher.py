@@ -95,7 +95,8 @@ def main() -> None:
         incoming_start = poll_source.index("while let Some(done) = self.shared.done.try_recv()")
         deferred_drain = poll_source[:incoming_start]
         if not (
-            deferred_drain.index("let started = std::time::Instant::now();")
+            poll_source.count("let started = std::time::Instant::now();") == 1
+            and deferred_drain.index("let started = std::time::Instant::now();")
             < deferred_drain.index("self.shared.done.begin_mesh_drain();")
             and "if started.elapsed() >= std::time::Duration::from_millis(2)" in deferred_drain
             and "self.deferred.extend(deferred);" in deferred_drain

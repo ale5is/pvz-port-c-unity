@@ -283,7 +283,8 @@ Android while leaving desktop WGPU's asynchronous `Job::Free` path unchanged:
   function. The blocking `save` and incremental `poll_save` drains may have
   identical source text in some revisions; a file-global presence check would
   incorrectly treat the blocking drain as proof that the incremental drain was
-  installed too.
+  installed too. The drain reuses the single `Instant` created by upstream
+  `poll_save`; it does not shadow the frame-budget timer.
 - The ordinary `Streaming::update` and Game frame paths remain nonblocking on
   the event thread. The mailbox byte ledger is separate from the Android
   16 MiB reusable `MeshPool` cap; combined retained completed-result and pool
