@@ -4,7 +4,7 @@
 
 **Goal:** Deliver a playable Horizon 0.7.8 Android 5.1 client on ARMv7/GLES2 while retaining the desktop WGPU renderer unchanged.
 
-**Architecture:** Keep WGPU as the desktop renderer and add the independent native GLES2/EGL backend for Android. Share CPU-side frame, mesh, resource and gameplay contracts; keep backend-specific GPU resources and lifecycle ownership separate. Keep Loading → Game fail-closed until the full Frame graph and Game/asset handoff are complete.
+**Architecture:** Keep WGPU as the desktop renderer and add the independent native GLES2/EGL backend for Android. Share CPU-side frame, mesh, resource and gameplay contracts; keep backend-specific GPU resources and lifecycle ownership separate. The single-owner Loading → Game handoff is installed for the current supported baseline; each unsupported Frame family must still fail closed before framebuffer clear.
 
 **Tech Stack:** Rust, C++17, Android NDK, API 22, ARMv7, EGL, OpenGL ES 2.0, GLSL ES 1.00, Python patchers/checkers, GitHub Actions.
 
@@ -19,7 +19,7 @@
 - Low-effects mode is optional and explicit; normal mode does not silently remove effects.
 - Keep the HUD/hotbar unchanged.
 - No APK build or physical-device test without explicit authorization.
-- Loading → Game remains fail-closed until every required Frame pass, Game consumer, asset and lifecycle transfer is implemented.
+- Preserve the installed single-owner Loading → Game transfer; do not bypass per-frame fail-closed checks for unsupported Frame families, assets or consumers.
 - Distinguish static checks, host tests, C++ compilation, Rust host compilation, ARMv7/API-22 library build, APK packaging and device testing.
 
 ## Review Focus
@@ -32,7 +32,7 @@
 
 ---
 
-## Workstream 0 — Reproducible patcher chain (current blocker)
+## Workstream 0 — Reproducible patcher chain (completed; maintain on every change)
 
 **Files:** `tools/android5_patch.py`, `tools/check_android5_platform_dependencies.py`, `tools/check_android5_opensl_audio.py`, `tools/test_android5_sprite_policy_patcher.py`, `patches/horizon-078/android-opensl-audio.py`, `patches/horizon-078/android5-sprite-policy.py`, `.github/workflows/pavohorizon-078-android22-diagnostic.yml`.
 
@@ -161,7 +161,7 @@
 - [ ] Migrate normal world, world startup/open, pending entry, resource-pack reload, menu, screenshot and HUD paths.
 - [x] Keep unsupported desktop-only features explicit on GLES2; no fake compositor, fake device or fabricated metrics. HDR/OIT, WGPU shader packs, post-processing, menu blur and shader-pack water reflection remain explicit capability/Frame gates.
 
-**Acceptance:** Game host and ARMv7 compilation pass with all direct WGPU consumers migrated or desktop-gated; desktop retains the WGPU owner and Android uses the native backend through the object-safe contract, with one window and no WGPU-only shader-pack/compositor calls. World entry remains blocked until the complete native Frame/pass graph is ready.
+**Acceptance:** Game host and ARMv7 compilation pass with all direct WGPU consumers migrated or desktop-gated; desktop retains the WGPU owner and Android uses the native backend through the object-safe contract, with one window and no WGPU-only shader-pack/compositor calls. The supported baseline may enter Game through the single-owner handoff; individual unsupported Frame requests remain fail-closed until their native pass exists.
 
 ## Workstream 4 — Streaming, LOD, resource packs and memory
 
