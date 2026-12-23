@@ -9,8 +9,10 @@ single-owner Launcher → Loading → Game EGL Runtime handoff. GitHub #1991 pas
 host audit/contract (28/28), Android integration (79/79), live GLES2 readiness
 and ARMv7/API-22 native-library build. #1995 also completed its Android job
 (79/79) and uploaded artifact `17616447350`; its separate host job exposed a
-source-matcher defect corrected and passed in #1999. None of these results
-establishes complete Frame parity, APK installation, device playability or 60 FPS.
+source-matcher defect corrected in #1999. #1999 then passed host audit/contract
+(28/28), Android integration/build (79/79), live readiness and uploaded
+artifact `17617243407`. None of these results establishes complete Frame parity,
+APK installation, device playability or 60 FPS.
 
 The blanket Android `Loading::finish` rejection is no longer active. Loading
 initializes the existing Runtime and world assets in place, retains it through

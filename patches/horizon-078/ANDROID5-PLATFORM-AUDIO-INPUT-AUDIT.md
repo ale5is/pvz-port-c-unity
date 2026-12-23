@@ -101,7 +101,7 @@ The source patcher and checker are
 `tools/test_android5_opensl_audio_patcher.py`.
 
 The OpenSL ES backend has now been compiled and linked in the ARMv7/API-22
-native-library builds #1991 and #1995. Artifact #1995 includes the native
+native-library builds #1991, #1995 and #1999. Artifact #1999 includes the native
 library and `libc++_shared.so`; its build metadata confirms the `audio` feature
 and API-22 target. This is a native compile/link result, not validated speaker
 playback. Pause/resume, device-route change, queue-recovery under real device
