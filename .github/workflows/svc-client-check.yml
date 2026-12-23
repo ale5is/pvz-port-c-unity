@@ -49,7 +49,12 @@ jobs:
       - name: Verify vendored Horizon 0.7.8 source
         run: |
           test -f upstream/horizon-078/Cargo.toml
-          test "$(git ls-files upstream/horizon-078 | wc -l)" -eq 4529
+          expected_tree="$(python3 -c "import json; print(json.load(open('patches/horizon-078/android5-upstream-vendor.json'))['vendored_git_tree'])")"
+          expected_count="$(python3 -c "import json; print(json.load(open('patches/horizon-078/android5-upstream-vendor.json'))['vendored_file_count'])")"
+          actual_tree="$(git rev-parse HEAD:upstream/horizon-078)"
+          actual_count="$(git ls-files upstream/horizon-078 | wc -l)"
+          test "$actual_tree" = "$expected_tree"
+          test "$actual_count" -eq "$expected_count"
       - name: Apply Android microphone permission patch
         run: git apply --directory=upstream/horizon-078 "$GITHUB_WORKSPACE/patches/horizon-078/audio-permission.patch"
       - name: Route raw Simple Voice Chat custom payloads into the existing native hook
