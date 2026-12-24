@@ -221,6 +221,7 @@ jobs:
           chmod 0755 "$OUT/bin/clang-api22" "$OUT/bin/clang++-api22"
           cat > "$OUT/BUILD-INFO.txt" <<'EOF'
           LLVM/Clang: llvmorg-20.1.8
+          Android NDK: 28.2.13676358
           Android ABI: armeabi-v7a
           Minimum Android API: 22
           Default target: armv7a-linux-androideabi22
