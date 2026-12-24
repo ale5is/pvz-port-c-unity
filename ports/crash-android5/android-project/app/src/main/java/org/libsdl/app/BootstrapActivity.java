@@ -57,6 +57,7 @@ public final class BootstrapActivity extends Activity {
     private String pendingLogText;
     private String pendingLogName;
     private static final int REQUEST_LOG_STORAGE = 43;
+    private static boolean crashHandlerInstalled;
     private static final String RUNTIME_MARKER_NAME = "RUNTIME-IN-PROGRESS.txt";
     private static final String RUNTIME_LOG_NAME = "Crash3-runtime.log";
     private static final String CRASH_REPORT_NAME = "psx_last_run_report.json";
@@ -70,6 +71,7 @@ public final class BootstrapActivity extends Activity {
             showFatal("Could not create the Crash 3 private game directory.");
             return;
         }
+        installCrashHandler();
         if (showPreviousRuntimeFailure()) return;
         if (!stageGameConfig()) {
             showFatal("The game configuration is missing from this APK. Reinstall a complete build.");
@@ -566,6 +568,36 @@ public final class BootstrapActivity extends Activity {
         } catch (Exception error) {
             return false;
         }
+    }
+
+    private void installCrashHandler() {
+        if (crashHandlerInstalled) return;
+        crashHandlerInstalled = true;
+        final File crashRoot = gameRoot;
+        final Thread.UncaughtExceptionHandler previous =
+                Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            String report = "Crash 3 uncaught Java exception at "
+                    + new java.util.Date().toString() + "\\nThread: " + thread.getName()
+                    + "\\n" + stackTrace(error);
+            try {
+                File marker = new File(crashRoot, RUNTIME_MARKER_NAME);
+                try (FileOutputStream output = new FileOutputStream(marker, true)) {
+                    output.write(report.getBytes(StandardCharsets.UTF_8));
+                    output.getFD().sync();
+                }
+                File log = new File(crashRoot, RUNTIME_LOG_NAME);
+                try (FileOutputStream output = new FileOutputStream(log, true)) {
+                    output.write(report.getBytes(StandardCharsets.UTF_8));
+                    output.getFD().sync();
+                }
+            } catch (Exception ignored) { }
+            if (previous != null) previous.uncaughtException(thread, error);
+            else {
+                android.os.Process.killProcess(android.os.Process.myPid());
+                System.exit(10);
+            }
+        });
     }
 
     private boolean showPreviousRuntimeFailure() {
