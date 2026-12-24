@@ -525,7 +525,29 @@ index 0000000..2995456
 +extern void recomp_dispatch(uint8_t *rdram, recomp_context *ctx, uint32_t addr);
 +
 +namespace {
++static_assert(sizeof(void *) == 4, "Crash 1 module ABI v1 requires Android ARM32");
++bool contextLayoutMatches() noexcept {
++  recomp_context probe{};
++  const auto *base = reinterpret_cast<const uint8_t *>(&probe);
++  const auto offset = [base](const void *field) noexcept {
++    return static_cast<size_t>(reinterpret_cast<const uint8_t *>(field) - base);
++  };
++  return sizeof(probe) == sizeof(pavo_recomp_context_v1) &&
++      offset(&probe.r) == offsetof(pavo_recomp_context_v1, r) &&
++      offset(&probe.pc) == offsetof(pavo_recomp_context_v1, pc) &&
++      offset(&probe.hi) == offsetof(pavo_recomp_context_v1, hi) &&
++      offset(&probe.lo) == offsetof(pavo_recomp_context_v1, lo) &&
++      offset(&probe.cop0) == offsetof(pavo_recomp_context_v1, cop0) &&
++      offset(&probe.cop2d) == offsetof(pavo_recomp_context_v1, cop2d) &&
++      offset(&probe.cop2c) == offsetof(pavo_recomp_context_v1, cop2c) &&
++      offset(&probe.mem) == offsetof(pavo_recomp_context_v1, mem) &&
++      offset(&probe.bios) == offsetof(pavo_recomp_context_v1, bios) &&
++      offset(&probe.exception_pending) == offsetof(pavo_recomp_context_v1, exception_pending) &&
++      offset(&probe.exception_cause) == offsetof(pavo_recomp_context_v1, exception_cause) &&
++      offset(&probe.exception_pc) == offsetof(pavo_recomp_context_v1, exception_pc);
++}
 +int32_t moduleInit() noexcept {
++  if (!contextLayoutMatches()) return -2;
 +  try { recomp_init_dispatch_table(); return 0; }
 +  catch (...) { return -1; }
 +}
