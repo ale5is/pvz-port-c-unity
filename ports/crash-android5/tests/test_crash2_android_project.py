@@ -26,7 +26,7 @@ def main() -> None:
     require(disc, "hashedFiles.add(cue);", "CUE metadata participates in the disc identity")
     require(disc, "hash(hashedFiles)", "CUE and track data are hashed together")
     require(disc, "static String hashImportedDisc(Path entry)", "BuildService can revalidate imported disc bytes")
-    require(build, "DiscImporter.hashImportedDisc(disc.toPath())", "build resume rehashes the imported disc")
+    require(build, "DiscImporter.hashImportedDisc(entry.toPath())", "build resume rehashes the imported disc")
     require(build, "private File recoverImportedDisc(File entry, String expectedHash)", "interrupted disc swaps recover from their backup")
     require(build, "disc = recoverImportedDisc(disc, discHash)", "build restores the disc version recorded in preferences")
     require(build, 'directory.getName() + ".previous"', "disc recovery targets the transactional backup")
