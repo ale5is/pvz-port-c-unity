@@ -15,6 +15,7 @@ on:
       - 'ports/crash-android5/crash1-sdl2-android/**'
       - 'ports/crash-android5/CMakeLists.txt'
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
   group: crash1-android22-environment-${{ github.ref }}
@@ -233,3 +234,115 @@ jobs:
             build/Crash1-Android5-API22-ARMv7-bootstrap.sha256
           if-no-files-found: error
           retention-days: 30
+  test-bootstrap-apk-api22:
+    needs: package-bootstrap
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore reusable Android 5.1 environment
+        uses: ./.github/actions/crash1-android22-env
+
+      - name: Download APK produced by this exact workflow run
+        uses: actions/download-artifact@v4
+        with:
+          name: crash1-android5-api22-armv7-bootstrap
+          path: build/artifacts/bootstrap
+
+      - name: Verify APK ARMv7/API 22 payload before installation
+        run: |
+          set -euo pipefail
+          APK="$(find build/artifacts/bootstrap -type f -name app-debug.apk -print -quit)"
+          test -s "$APK"
+          AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt"
+          "$AAPT" dump badging "$APK" | grep -q "package: name='com.pavo.crash1'"
+          "$AAPT" dump badging "$APK" | grep -q "sdkVersion:'22'"
+          "$AAPT" dump badging "$APK" | grep -q "native-code: 'armeabi-v7a'"
+          READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          mkdir -p build/apk-native-check
+          for lib in libmain.so libSDL2.so libc++_shared.so; do
+            unzip -p "$APK" "lib/armeabi-v7a/$lib" > "build/apk-native-check/$lib"
+            test -s "build/apk-native-check/$lib"
+            "$READELF" -h "build/apk-native-check/$lib" > "build/apk-native-check/$lib.header"
+            grep -q 'Class:.*ELF32' "build/apk-native-check/$lib.header"
+            grep -q 'Machine:.*ARM' "build/apk-native-check/$lib.header"
+          done
+          sha256sum "$APK" | tee build/apk-native-check/apk.sha256
+          echo "APK=$APK" >> "$GITHUB_ENV"
+
+      - name: Boot Android 5.1 ARMv7 QEMU1 and verify guest identity
+        run: |
+          set -euo pipefail
+          IMAGE_DIR="$ANDROID_HOME/system-images/android-22/google_apis/armeabi-v7a"
+          cp "$IMAGE_DIR/kernel-qemu" "$RUNNER_TEMP/kernel-qemu-armv7"
+          "$CRASH1_LEGACY_EMULATOR" -engine classic \
+            -kernel "$RUNNER_TEMP/kernel-qemu-armv7" \
+            -avd crash1-api22-armv7 \
+            -verbose -no-window -no-audio -no-boot-anim -no-snapshot-load \
+            -no-snapshot-save -gpu off \
+            > "$RUNNER_TEMP/crash1-apk-api22-emulator.log" 2>&1 &
+          EMU_PID=$!
+          echo "$EMU_PID" > "$RUNNER_TEMP/crash1-apk-api22-emulator.pid"
+          READY=0
+          for attempt in $(seq 1 60); do
+            if adb devices | grep -q 'emulator-5554.*device'; then READY=1; break; fi
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then break; fi
+            sleep 5
+          done
+          if [ "$READY" != 1 ]; then
+            cat "$RUNNER_TEMP/crash1-apk-api22-emulator.log"
+            adb devices -l
+            exit 1
+          fi
+          BOOTED=0
+          for attempt in $(seq 1 300); do
+            if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+              BOOTED=1
+              break
+            fi
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then break; fi
+            sleep 5
+          done
+          if [ "$BOOTED" != 1 ]; then
+            cat "$RUNNER_TEMP/crash1-apk-api22-emulator.log"
+            adb devices -l
+            exit 1
+          fi
+          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 22
+          test "$(adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r')" = armeabi-v7a
+          adb devices -l
+          adb -s emulator-5554 shell getprop ro.build.version.sdk
+          adb -s emulator-5554 shell getprop ro.product.cpu.abi
+
+      - name: Install and launch the actual bootstrap APK on Android 5.1
+        run: |
+          set -euo pipefail
+          adb -s emulator-5554 logcat -c
+          adb -s emulator-5554 install -r "$APK"
+          PACKAGE_PATH="$(adb -s emulator-5554 shell pm path com.pavo.crash1 | tr -d '\r')"
+          echo "$PACKAGE_PATH"
+          echo "$PACKAGE_PATH" | grep -q '^package:'
+          START_OUTPUT="$(adb -s emulator-5554 shell am start -W -n com.pavo.crash1/.BootstrapActivity 2>&1 | tr -d '\r')"
+          printf '%s\n' "$START_OUTPUT"
+          echo "$START_OUTPUT" | grep -q 'Status: ok'
+          sleep 12
+          adb -s emulator-5554 shell dumpsys activity activities > build/apk-native-check/activities.txt
+          grep -q 'com.pavo.crash1/.BootstrapActivity' build/apk-native-check/activities.txt
+          adb -s emulator-5554 shell ps > build/apk-native-check/processes.txt
+          grep -q 'com.pavo.crash1' build/apk-native-check/processes.txt
+          adb -s emulator-5554 logcat -d -v brief > build/apk-native-check/logcat.txt
+          if grep -Ei 'FATAL EXCEPTION|Fatal signal|SIGSEGV' build/apk-native-check/logcat.txt; then
+            echo 'Bootstrap APK crashed during Android 5.1 launch.' >&2
+            exit 1
+          fi
+          echo 'CRASH1_ANDROID5_APK_INSTALL_OK'
+          echo 'CRASH1_ANDROID5_APK_LAUNCH_OK'
+
+      - name: Stop Android 5.1 emulator
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/crash1-apk-api22-emulator.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/crash1-apk-api22-emulator.pid")" 2>/dev/null || true
+          fi
+
