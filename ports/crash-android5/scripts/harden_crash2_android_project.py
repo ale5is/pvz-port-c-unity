@@ -140,37 +140,124 @@ def main() -> None:
     staging = java / "RuntimeStaging.java"
     replace_once(
         staging,
-        """        File marker = new File(live, "built.txt");
-""",
-        """        File marker = new File(live, "built.txt");
+        """    static File ensureStaged(Context context, Progress progress) throws IOException {
+        AssetManager assets = context.getAssets();
+        String version = readText(assets, "runtime-toolchain/built.txt").trim();
+        File files = context.getFilesDir();
+        File live = new File(files, "toolchain");
+        File marker = new File(live, "built.txt");
+        if (marker.isFile()
+                && version.equals(new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8).trim())) {
+            return live;
+        }
+
+        File staged = new File(files, "toolchain.staging");
+        deleteTree(staged);
+        if (!staged.mkdirs()) throw new IOException("cannot create toolchain staging directory");
+        int[] copied = {0};
+        copyTree(assets, "runtime-toolchain", staged, progress, copied);
+
         File previous = new File(files, "toolchain.previous");
+        deleteTree(previous);
+        if (live.exists() && !live.renameTo(previous)) {
+            throw new IOException("cannot replace the previous toolchain");
+        }
+        if (!staged.renameTo(live)) {
+            previous.renameTo(live);
+            throw new IOException("cannot activate the staged toolchain");
+        }
+        deleteTree(previous);
+        return live;
+    }
+""",
+        """    static File ensureStaged(Context context, Progress progress) throws IOException {
+        AssetManager assets = context.getAssets();
+        String version = readText(assets, "runtime-toolchain/built.txt").trim();
+        File files = context.getFilesDir();
+        File live = new File(files, "toolchain");
+        File previous = new File(files, "toolchain.previous");
+        File rollback = new File(files, "toolchain.rollback");
+        File invalid = new File(files, "toolchain.invalid");
+
+        if (rollback.exists() && !live.exists() && !rollback.renameTo(live)) {
+            throw new IOException("cannot recover the interrupted toolchain swap");
+        }
         if (previous.exists() && !live.exists() && !previous.renameTo(live)) {
             throw new IOException("cannot recover the previous toolchain");
         }
-""",
-    )
-    replace_once(
-        staging,
-        """        if (marker.isFile()
-                && version.equals(new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8).trim())) {
+        if (!markerMatches(live, version) && markerMatches(rollback, version)) {
+            deleteTree(invalid);
+            if (live.exists() && !live.renameTo(invalid)) {
+                throw new IOException("cannot preserve the incomplete toolchain");
+            }
+            if (!rollback.renameTo(live)) {
+                if (invalid.exists()) invalid.renameTo(live);
+                throw new IOException("cannot restore the verified toolchain rollback");
+            }
+            deleteTree(invalid);
+        }
+        if (!markerMatches(live, version) && markerMatches(previous, version)) {
+            deleteTree(invalid);
+            if (live.exists() && !live.renameTo(invalid)) {
+                throw new IOException("cannot preserve the incomplete toolchain");
+            }
+            if (!previous.renameTo(live)) {
+                if (invalid.exists()) invalid.renameTo(live);
+                throw new IOException("cannot restore the verified previous toolchain");
+            }
+            deleteTree(invalid);
+        }
+        if (markerMatches(live, version)) {
+            deleteTree(previous);
+            deleteTree(rollback);
+            deleteTree(invalid);
             return live;
         }
-""",
-        """        if (marker.isFile()
-                && version.equals(new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8).trim())) {
-            if (previous.exists()) deleteTree(previous);
-            return live;
+
+        File staged = new File(files, "toolchain.staging");
+        deleteTree(staged);
+        if (!staged.mkdirs()) throw new IOException("cannot create toolchain staging directory");
+        int[] copied = {0};
+        copyTree(assets, "runtime-toolchain", staged, progress, copied);
+        if (!markerMatches(staged, version)) {
+            deleteTree(staged);
+            throw new IOException("staged toolchain failed its version marker check");
         }
-""",
-    )
-    replace_once(
-        staging,
-        """        File previous = new File(files, "toolchain.previous");
+
+        deleteTree(rollback);
+        if (live.exists() && !live.renameTo(rollback)) {
+            deleteTree(staged);
+            throw new IOException("cannot preserve the previous toolchain");
+        }
+        if (!staged.renameTo(live)) {
+            if (rollback.exists() && !rollback.renameTo(live)) {
+                throw new IOException("cannot activate staged toolchain or restore previous toolchain");
+            }
+            throw new IOException("cannot activate the staged toolchain");
+        }
+        if (!markerMatches(live, version)) {
+            File failed = new File(files, "toolchain.failed");
+            deleteTree(failed);
+            if (!live.renameTo(failed)) {
+                throw new IOException("new toolchain failed verification and could not be quarantined");
+            }
+            if (rollback.exists() && !rollback.renameTo(live)) {
+                throw new IOException("new toolchain failed verification and rollback could not be restored");
+            }
+            deleteTree(failed);
+            throw new IOException("activated toolchain failed its version marker check");
+        }
+        deleteTree(rollback);
         deleteTree(previous);
-        if (live.exists() && !live.renameTo(previous)) {
-""",
-        """        deleteTree(previous);
-        if (live.exists() && !live.renameTo(previous)) {
+        deleteTree(invalid);
+        return live;
+    }
+
+    private static boolean markerMatches(File directory, String version) throws IOException {
+        File marker = new File(directory, "built.txt");
+        return marker.isFile()
+                && version.equals(new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8).trim());
+    }
 """,
     )
 
