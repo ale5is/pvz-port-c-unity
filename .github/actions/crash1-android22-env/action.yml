@@ -37,7 +37,7 @@ runs:
           ~/.android/sdk/emulator-classic-28.0.25
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r19
+        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r20
 
     - name: Install pinned Android command-line tools if absent
       id: cmdline
@@ -63,7 +63,7 @@ runs:
       shell: bash
       env:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
-        CACHE_KEY: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r19
+        CACHE_KEY: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r20
         CMDLINE_REPAIRED: ${{ steps.cmdline.outputs.repair }}
         GH_TOKEN: ${{ github.token }}
       run: |
@@ -212,14 +212,31 @@ runs:
         QT_ROOT="$LEGACY_ROOT/emulator/lib64/qt"
         test -d "$QT_ROOT/lib"
         test -d "$QT_ROOT/plugins"
-        # Put QEMU1's Qt libraries first. Do not let the 2019 engine resolve
-        # Qt symbols from the newer launcher package.
-        EMU_LIBS="$LEGACY_ROOT/emulator/lib64/qt/lib:$LEGACY_ROOT/emulator/lib64:$EMU/emulator/lib64:$EMU/emulator/lib64/gles_swiftshader:$EMU/emulator/lib64/vulkan"
+        # QEMU1 28.0.25's Qt package predates the bundled FreeType preload
+        # expected by the 29.0.11 launcher. Supply that ABI-stable support
+        # library from the modern package at the exact path the launcher uses.
+        if [ ! -e "$QT_ROOT/lib/libfreetype.so.6" ]; then
+          FREETYPE_SOURCE="$(find "$EMU/emulator/lib64/qt/lib" "$EMU/emulator/lib64" -name 'libfreetype.so.6' -print -quit)"
+          if [ -z "$FREETYPE_SOURCE" ]; then
+            echo "Neither emulator package contains the Qt FreeType preload library." >&2
+            exit 1
+          fi
+          ln -s "$FREETYPE_SOURCE" "$QT_ROOT/lib/libfreetype.so.6"
+        fi
+        test -s "$QT_ROOT/lib/libfreetype.so.6"
+        # Keep legacy Qt first for QEMU1, modern Qt last as a fallback for
+        # support libraries omitted from the older package.
+        EMU_LIBS="$LEGACY_ROOT/emulator/lib64/qt/lib:$LEGACY_ROOT/emulator/lib64:$EMU/emulator/lib64:$EMU/emulator/lib64/gles_swiftshader:$EMU/emulator/lib64/vulkan:$EMU/emulator/lib64/qt/lib"
         export LD_LIBRARY_PATH="$EMU_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-        ldd "$EMU/emulator/emulator" | tee "$RUNNER_TEMP/crash1-emulator-ldd.txt"
+        : > "$RUNNER_TEMP/crash1-emulator-ldd.txt"
+        ldd "$EMU/emulator/emulator" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
         ldd "$EMU/emulator/emulator64-arm" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
+        ldd "$QT_ROOT/lib/libfreetype.so.6" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
+        while IFS= read -r qtlib; do
+          ldd "$qtlib" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
+        done < <(find "$QT_ROOT/lib" -maxdepth 1 -name 'libQt5*.so*' -print)
         if grep -q 'not found' "$RUNNER_TEMP/crash1-emulator-ldd.txt"; then
-          echo "Pinned Android Emulator launcher or QEMU1 ARM engine has unresolved Linux dependencies." >&2
+          echo "Pinned Android Emulator launcher, QEMU1 engine or Qt runtime has unresolved Linux dependencies." >&2
           exit 1
         fi
 
@@ -353,7 +370,7 @@ runs:
           ~/.android/sdk/emulator-classic-28.0.25
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r19
+        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r20
 
     - name: Upload Android environment boot diagnostics
       if: always()
