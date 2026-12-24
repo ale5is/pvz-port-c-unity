@@ -16,6 +16,7 @@ def main() -> None:
     disc = (base / "DiscImporter.java").read_text(encoding="utf-8")
     staging = (base / "RuntimeStaging.java").read_text(encoding="utf-8")
     activity = (base / "Crash2SDLActivity.java").read_text(encoding="utf-8")
+    launcher = (base / "LauncherActivity.java").read_text(encoding="utf-8")
     build = (base / "BuildService.java").read_text(encoding="utf-8")
     gradle = (root / "android/app/build.gradle").read_text(encoding="utf-8")
 
@@ -47,6 +48,17 @@ def main() -> None:
     require(build, "REQUIRED_INTERNAL_FREE_BYTES", "internal toolchain storage is checked")
     require(build, "new StatFs(getFilesDir().getPath())", "internal storage free-space check uses the correct volume")
     require(build, "getSystemService(NOTIFICATION_SERVICE)", "notification service remains API 22 compatible")
+    if "getSystemService(NotificationManager.class)" in build:
+        raise SystemExit("Crash 2 API22 contract failed: class-based system service lookup remains")
+    if build.count("getSystemService(NOTIFICATION_SERVICE)") < 2:
+        raise SystemExit("Crash 2 API22 contract failed: both notification lookups must use legacy service names")
+    require(build, "formatCommand(args)", "command logging avoids API26 String.join")
+    require(build, "private static String formatCommand(List<String> args)", "command logging uses API22-safe StringBuilder")
+    if "String.join(" in build:
+        raise SystemExit("Crash 2 API22 contract failed: String.join is unavailable on API22")
+    require(launcher, 'new RandomAccessFile(log, "r")', "log view reads only the final 128 KiB on low-memory devices")
+    if "Files.readAllBytes(log.toPath())" in launcher:
+        raise SystemExit("Crash 2 memory contract failed: log viewer must not load the full build log")
     require(activity, "getSystemService(VIBRATOR_SERVICE)", "vibrator service remains API 22 compatible")
     require(gradle, "version '3.22.1'", "Gradle uses the installed Android SDK CMake version")
 
