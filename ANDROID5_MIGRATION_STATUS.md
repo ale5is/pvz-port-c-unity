@@ -1,5 +1,13 @@
 # Android 5.1 GLES2 migration status
 
+## GitHub ARMv7/API-22 validation (2026-12-24)
+
+- GitHub Actions run `51501239582` on repository revision `da371cdbd908f384a2a0967f56f07c80171c512c` completed successfully. The host audit/contract job and the full Android 5/API-22 source-integration job both passed.
+- The source-integration job compiled the pinned Horizon revision `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29` with Rust `1.95.0`, NDK `27.2.12479018`, Android API 22, target `armv7-linux-androideabi`, release profile, and features `audio,android5-low-memory`. Cargo completed the release build successfully; 154 compiler warnings were emitted, with no build failure.
+- The final regression gates included 19/19 Game stream-upload tests and 2/2 cloud VBO residency tests. The artifact was staged with `libhorizon_android.so`, `libc++_shared.so`, `BUILD-INFO.txt`, and `SHA256SUMS.txt`; ZIP artifact ID `17734207559`, 3,718,862 bytes, expires 2027-01-07. ZIP SHA-256: `a59ec1660a1970ec73a9615dd08e4431e29881cdcbb3b4aef286e39591517530`.
+- Extracted artifact inspection confirmed `libhorizon_android.so` is ELF32 little-endian ARM (machine `EM_ARM`), 6,122,236 bytes, SHA-256 `60ad2b6747738d8814f5f22291ebce4855d209c35d1f94cd25e7a5effeaa1f6a`; `libc++_shared.so` is 1,301,936 bytes, SHA-256 `4df8b2e81690dd1393a94f65c18b41e5b91494b10b21415823a94ab6bb81018a`. Build metadata explicitly records `apk_built=false` and `device_tested=false`.
+- This is the first verified full Horizon Android ARMv7/API-22 release-library cross-build from the current patch chain. It is not an APK, does not prove gameplay startup, and has not been run on a physical ARMv7/Mali-450 device. The migration remains OPEN because live Frame/material parity is incomplete and the Android 5 device runtime remains unverified.
+
 ## Local PC validation (2026-12-23; development APK only)
 
 - Replayed the pinned Horizon 0.7.8 source integration on a clean temporary checkout at `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`, then compiled `libhorizon_android.so` on this PC for `armv7-linux-androideabi`, NDK `27.2.12479018`, Android API 22, Rust `1.95.0`, profile `fast`, with the GLES2/OpenSL Android feature path. ELF inspection confirms ELF32 ARM/EABI5; the packaged shared C++ runtime is `libc++_shared.so`.
