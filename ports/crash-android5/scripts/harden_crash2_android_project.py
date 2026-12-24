@@ -116,6 +116,7 @@ def main() -> None:
         if (previous.exists() && !live.exists() && !previous.renameTo(live)) {
             throw new IOException("cannot recover the previous toolchain");
         }
+        if (previous.exists() && live.exists()) deleteTree(previous);
 """,
     )
     replace_once(
