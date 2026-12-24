@@ -76,6 +76,15 @@ diff --git a/android/scripts/build-tools.sh b/android/scripts/build-tools.sh
 +mkdir -p "$ASSETS/sysroot/lib/arm-linux-androideabi"
 +cp -RL "$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/arm-linux-androideabi/22" \
 +    "$ASSETS/sysroot/lib/arm-linux-androideabi/"
+@@ -82,6 +82,8 @@
+ for dir in bios cmake lib mods recompiler/lib recompiler/seeds runtime third_party; do
+     destination="$ASSETS/framework/$(dirname "$dir")"
+     mkdir -p "$destination"
+     [ ! -e "$FRAMEWORK/$dir" ] || cp -RL "$FRAMEWORK/$dir" "$destination/"
+ done
++rm -rf "$ASSETS/framework/recompiler/lib/ELFIO/doc"
++rm -rf "$ASSETS/framework/runtime/tests"
+ # Anchor for find_project_root(): the desktop framework tree anchors at its
 diff --git a/android/app/src/main/java/io/github/crash2recomp/BuildService.java b/android/app/src/main/java/io/github/crash2recomp/BuildService.java
 --- a/android/app/src/main/java/io/github/crash2recomp/BuildService.java
 +++ b/android/app/src/main/java/io/github/crash2recomp/BuildService.java
