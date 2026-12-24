@@ -701,7 +701,7 @@ public final class BootstrapActivity extends Activity {
                 .append(", bytes=").append(file.isFile() ? file.length() : 0).append('\n');
     }
 
-    private String stackTrace(Throwable error) {
+    private static String stackTrace(Throwable error) {
         StringWriter writer = new StringWriter();
         error.printStackTrace(new PrintWriter(writer));
         return writer.toString();
