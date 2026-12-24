@@ -43,7 +43,7 @@ runs:
           ~/.android/sdk/emulator-classic-28.0.25
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r20
+        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r21
 
     - name: Install pinned Android command-line tools if absent
       id: cmdline
@@ -69,7 +69,7 @@ runs:
       shell: bash
       env:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
-        CACHE_KEY: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r20
+        CACHE_KEY: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r21
         CMDLINE_REPAIRED: ${{ steps.cmdline.outputs.repair }}
         GH_TOKEN: ${{ github.token }}
       run: |
@@ -213,8 +213,10 @@ runs:
         install -m 0755 "$LEGACY_ROOT/emulator/emulator64-arm" "$EMU/emulator/emulator64-arm"
 
         test -x "$LEGACY_ROOT/emulator/emulator"
+        test -x "$LEGACY_ROOT/emulator/emulator-headless"
 
         file "$EMU/emulator/emulator" | grep -q 'ELF 64-bit.*x86-64'
+        file "$LEGACY_ROOT/emulator/emulator-headless" | grep -q 'ELF 64-bit.*x86-64'
         file "$EMU/emulator/emulator64-arm" | grep -q 'ELF 64-bit.*x86-64'
         "$EMU/emulator/emulator" -version | tee "$RUNNER_TEMP/crash1-emulator-version.txt"
         grep -q '29.0.11' "$RUNNER_TEMP/crash1-emulator-version.txt"
@@ -242,6 +244,7 @@ runs:
         : > "$RUNNER_TEMP/crash1-emulator-ldd.txt"
         ldd "$EMU/emulator/emulator" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
         ldd "$EMU/emulator/emulator64-arm" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
+        ldd "$LEGACY_ROOT/emulator/emulator-headless" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
         ldd "$QT_ROOT/lib/libfreetype.so.6" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
         ldd "$LEGACY_ROOT/emulator/emulator" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
         if [ -d "$LEGACY_ROOT/emulator/lib64/gles_swiftshader" ]; then
@@ -308,7 +311,7 @@ runs:
         vm.heapSize=192
         EOF
 
-        echo "CRASH1_EMULATOR=$EMU/emulator/emulator" >> "$GITHUB_ENV"
+        echo "CRASH1_EMULATOR=$LEGACY_ROOT/emulator/emulator-headless" >> "$GITHUB_ENV"
         echo "CRASH1_EMULATOR_LIBS=$EMU_LIBS" >> "$GITHUB_ENV"
         # QEMU1 28.0.25 carries Qt 5 libraries and plugins. Keep the modern
         # 29.0.11 launcher from pairing those libraries with its own Qt plugins.
@@ -408,7 +411,7 @@ runs:
           ~/.android/sdk/emulator-classic-28.0.25
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r20
+        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r21
 
     - name: Upload Android environment boot diagnostics
       if: always()
