@@ -335,6 +335,12 @@ runs:
           ANDROID_QT_LIB_PATH="$QT_ROOT" \
           QT_QPA_PLATFORM_PLUGIN_PATH="$QT_ROOT/plugins" \
           "$LEGACY_ROOT/emulator/emulator" -help 2>&1 | grep -q 'classic'
+        env LD_LIBRARY_PATH="$LEGACY_LIBS" \
+          "$LEGACY_ROOT/emulator/emulator-headless" -version \
+          > "$RUNNER_TEMP/crash1-headless-emulator-version.txt" 2>&1
+        grep -Fq '28.0.25' "$RUNNER_TEMP/crash1-headless-emulator-version.txt"
+        env LD_LIBRARY_PATH="$LEGACY_LIBS" \
+          "$LEGACY_ROOT/emulator/emulator-headless" -help 2>&1 | grep -q 'classic'
         echo "Crash1 Android 5.1 SDK, ARMv7 image, QEMU1 engine and software GLES2 dependencies validated."
 
     - name: Warm API 22 ARMv7 AVD and shut it down cleanly
@@ -422,6 +428,7 @@ runs:
           ${{ runner.temp }}/crash1-api22-avd-warm.log
           ${{ runner.temp }}/crash1-emulator-version.txt
           ${{ runner.temp }}/crash1-legacy-emulator-version.txt
+          ${{ runner.temp }}/crash1-headless-emulator-version.txt
           ${{ runner.temp }}/crash1-emulator-ldd.txt
         if-no-files-found: ignore
         retention-days: 14
