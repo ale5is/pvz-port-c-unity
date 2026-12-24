@@ -34,10 +34,16 @@ public final class BootstrapActivity extends Activity {
     );
 
     private boolean pickerActive;
+    private File gameRoot;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        gameRoot = new File(new File(getFilesDir(), "Pavo"), "Crash3");
+        if (!gameRoot.isDirectory() && !gameRoot.mkdirs()) {
+            showFatal("Could not create the Crash 3 private game directory.");
+            return;
+        }
         if (!stageGameConfig()) {
             showFatal("The game configuration is missing from this APK. Reinstall a complete build.");
             return;
@@ -46,7 +52,7 @@ public final class BootstrapActivity extends Activity {
     }
 
     private boolean stageGameConfig() {
-        File config = new File(getFilesDir(), "game.toml");
+        File config = new File(gameRoot, "game.toml");
         if (config.isFile() && config.length() > 0) return true;
         try (InputStream input = getAssets().open("game.toml");
              FileOutputStream output = new FileOutputStream(config)) {
@@ -61,7 +67,7 @@ public final class BootstrapActivity extends Activity {
     }
 
     private void continueBootstrap() {
-        if (!new File(getFilesDir(), BIOS_RELATIVE_PATH).isFile()) {
+        if (!new File(gameRoot, BIOS_RELATIVE_PATH).isFile()) {
             chooseBios();
         } else if (!discReady()) {
             chooseDisc();
@@ -205,7 +211,7 @@ public final class BootstrapActivity extends Activity {
     }
 
     private String importDisc(ArrayList<Uri> uris) throws Exception {
-        File discDir = new File(getFilesDir(), "disc");
+        File discDir = new File(gameRoot, "disc");
         if (!discDir.exists() && !discDir.mkdirs()) return "Could not create private disc storage.";
         int cueCount = 0;
         for (Uri uri : uris) {
@@ -222,7 +228,7 @@ public final class BootstrapActivity extends Activity {
     }
 
     private boolean discReady() {
-        File cue = new File(new File(getFilesDir(), "disc"), DISC_CUE_NAME);
+        File cue = new File(new File(gameRoot, "disc"), DISC_CUE_NAME);
         if (!cue.isFile() || cue.length() == 0) return false;
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 new java.io.FileInputStream(cue), "UTF-8"))) {
