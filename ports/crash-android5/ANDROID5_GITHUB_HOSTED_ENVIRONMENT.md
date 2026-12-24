@@ -34,15 +34,15 @@ The SDK is stored under the runner user's writable `$HOME/.android/sdk` rather t
 crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-avd-r4
 ```
 
-The key includes OS/architecture, SDK/NDK/CMake/Build Tools versions, API/ABI, QEMU1 emulator version, and AVD configuration revision. A single environment-preparation job warms the cache before parallel build jobs start. The action restores the cache, validates each required executable/package/image, and asks `sdkmanager` to install only missing components. If an exact-key cache is incomplete, it removes only the damaged component, invalidates that exact cache entry through the GitHub Actions cache API, repairs the environment, and saves a replacement. Prefix restore permits a compatible older cache to be used as a starting point when the key is deliberately versioned forward.
+The key includes OS/architecture, SDK/NDK/CMake/Build Tools versions, API/ABI, QEMU2 emulator version, and AVD configuration revision. A single environment-preparation job warms the cache before parallel build jobs start. The action restores the cache, validates each required executable/package/image, and asks `sdkmanager` to install only missing components. If an exact-key cache is incomplete, it removes only the damaged component, invalidates that exact cache entry through the GitHub Actions cache API, repairs the environment, and saves a replacement. Prefix restore permits a compatible older cache to be used as a starting point when the key is deliberately versioned forward.
 
-The cache includes the API 22 system image and QEMU1 emulator files. Java 17 is selected on every runner using `actions/setup-java@v4`; on GitHub-hosted Ubuntu this uses the runner tool cache where available.
+The cache includes the API 22 system image and QEMU2 emulator files. Java 17 is selected on every runner using `actions/setup-java@v4`; on GitHub-hosted Ubuntu this uses the runner tool cache where available.
 
 ## Emulator and snapshots
 
 The AVD is configured as ARM / `armeabi-v7a`, explicitly targets API 22, uses a 1 GiB data partition and guest RAM, 480x800, one virtual CPU, and GPU disabled for the compiler/module smoke test. The actual gameplay renderer remains GLES2; disabling AVD GPU acceleration is only a headless compiler-smoke configuration.
 
-Snapshots are intentionally not enabled yet. They will be cached only after the pinned QEMU1 engine completes a cold boot, the guest reports SDK 22 and ABI `armeabi-v7a`, ADB is stable, and a save/restore cycle is proven on this exact emulator/system-image pair. Until then every smoke job performs a cold boot; no unverified snapshot is trusted.
+Snapshots are intentionally not enabled yet. They will be cached only after the pinned QEMU2 engine completes a cold boot, the guest reports SDK 22 and ABI `armeabi-v7a`, ADB is stable, and a save/restore cycle is proven on this exact emulator/system-image pair. Until then every smoke job performs a cold boot; no unverified snapshot is trusted.
 
 ## Required smoke evidence
 
