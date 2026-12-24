@@ -1,5 +1,5 @@
 name: Crash 1 Android 5.1 reusable Linux environment
-description: Restore and validate the pinned Android SDK, ARMv7 API 22 image, Java 17 and Linux QEMU2 emulator.
+description: Restore and validate pinned API 22 ARMv7 SDK plus the Android Emulator 29 launcher with its compatible QEMU1 ARM engine.
 runs:
   using: composite
   steps:
@@ -9,9 +9,10 @@ runs:
         distribution: temurin
         java-version: '17'
 
-    - name: Use user-writable Android SDK root
+    - name: Configure isolated Android SDK root
       shell: bash
       run: |
+        set -euo pipefail
         SDK_ROOT="$HOME/.android/sdk"
         mkdir -p "$SDK_ROOT"
         echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
@@ -19,7 +20,7 @@ runs:
         echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
         echo "$SDK_ROOT/cmdline-tools/22.0/bin" >> "$GITHUB_PATH"
 
-    - name: Restore Android 5.1 ARMv7 SDK and QEMU2 cache
+    - name: Restore pinned Android 5.1 ARMv7 environment cache
       id: android-cache
       uses: actions/cache/restore@v4
       with:
@@ -35,71 +36,52 @@ runs:
           ~/.android/sdk/emulator-29.0.11
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-cpu-cortex-a9-neon-sdk-licenses-warm-avd-r13
-        restore-keys: |
-          crash1-android22-linux-x64-home-sdk-cmdline-tools-
+        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a9-neon-gles2-avd-r14
 
-    - name: Validate cached Android command-line tools
-      id: cmdline-cache
+    - name: Install pinned Android command-line tools if absent
+      id: cmdline
       shell: bash
-      env:
-        CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
       run: |
         set -euo pipefail
-        if [ ! -x "$HOME/.android/sdk/cmdline-tools/22.0/bin/sdkmanager" ] || ! grep -Eq "^Pkg.Revision[[:space:]]*=[[:space:]]*22[.]0" "$HOME/.android/sdk/cmdline-tools/22.0/source.properties"; then
-          rm -rf "$HOME/.android/sdk/cmdline-tools/22.0"
-          echo "Pinned Android command-line tools 22.0 are missing from cache; clearing only this invalid component."
-          echo "cmdline-cache-repaired=true" >> "$GITHUB_OUTPUT"
+        SDK="$ANDROID_HOME"
+        if [ ! -x "$SDK/cmdline-tools/22.0/bin/sdkmanager" ] || ! grep -Eq '^Pkg.Revision[[:space:]]*=[[:space:]]*22[.]0' "$SDK/cmdline-tools/22.0/source.properties"; then
+          rm -rf "$SDK/cmdline-tools/22.0"
+          echo "repair=true" >> "$GITHUB_OUTPUT"
         else
-          echo "Pinned Android command-line tools 22.0 are present."
-          echo "cmdline-cache-repaired=false" >> "$GITHUB_OUTPUT"
+          echo "repair=false" >> "$GITHUB_OUTPUT"
         fi
 
-    - name: Set up pinned Android SDK command-line tools when cache is incomplete
-      if: steps.cmdline-cache.outputs.cmdline-cache-repaired == 'true'
+    - name: Set up Android SDK command-line tools 22.0
+      if: steps.cmdline.outputs.repair == 'true'
       uses: android-actions/setup-android@v4
       with:
         cmdline-tools-version: 15859902
 
-    - name: Validate cache and install only missing Android components
-      id: android-components
+    - name: Validate and repair only missing SDK and emulator components
+      id: components
       shell: bash
       env:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
-        CACHE_KEY: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-cpu-cortex-a9-neon-sdk-licenses-warm-avd-r13
+        CACHE_KEY: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a9-neon-gles2-avd-r14
+        CMDLINE_REPAIRED: ${{ steps.cmdline.outputs.repair }}
         GH_TOKEN: ${{ github.token }}
-        CMDLINE_CACHE_REPAIRED: ${{ steps.cmdline-cache.outputs.cmdline-cache-repaired }}
       run: |
         set -euo pipefail
         SDK="$ANDROID_HOME"
         AVD_ROOT="$HOME/.android/avd"
         AVD_DIR="$AVD_ROOT/crash1-api22-armv7.avd"
-        # The AVD directory is cached between ephemeral runners. Never cache stale
-        # emulator lock files: they make the next cold boot think another instance
-        # still owns this AVD. Each job has its own runner and must start one process.
+        EMU="$SDK/emulator-29.0.11"
+        IMAGE="$SDK/system-images/android-22/google_apis/armeabi-v7a"
+
         if pgrep -af '[e]mulator.*crash1-api22-armv7'; then
-          echo "An API 22 emulator is already running in this job; refusing to remove live locks." >&2
+          echo "An API 22 emulator is already running in this job; refusing to modify its AVD." >&2
           exit 1
         fi
-        if test -d "$AVD_DIR"; then
-          find "$AVD_DIR" -maxdepth 1 -type f -name "*.lock" -print -delete
+        if [ -d "$AVD_DIR" ]; then
+          find "$AVD_DIR" -maxdepth 1 -type f -name '*.lock' -delete
         fi
         rm -f "$AVD_ROOT/crash1-api22-armv7.ini.lock"
-        missing=()
-        has_package() {
-          case "$1" in
-            platform-tools) test -x "$SDK/platform-tools/adb" ;;
-            platforms\;android-34) test -s "$SDK/platforms/android-34/android.jar" ;;
-            build-tools\;34.0.0) test -x "$SDK/build-tools/34.0.0/aapt" && test -x "$SDK/build-tools/34.0.0/d8" ;;
-            ndk\;28.2.13676358) grep -Eq "^Pkg.Revision[[:space:]]*=[[:space:]]*28[.]2[.]13676358" "$SDK/ndk/28.2.13676358/source.properties" 2>/dev/null ;;
-            cmake\;3.22.1) test -x "$SDK/cmake/3.22.1/bin/cmake" ;;
-            system-images\;android-22\;google_apis\;armeabi-v7a)
-              test -s "$SDK/system-images/android-22/google_apis/armeabi-v7a/system.img" &&
-              test -s "$SDK/system-images/android-22/google_apis/armeabi-v7a/ramdisk.img" &&
-              test -s "$SDK/system-images/android-22/google_apis/armeabi-v7a/kernel-qemu" &&
-              test -s "$SDK/system-images/android-22/google_apis/armeabi-v7a/build.prop" ;;
-          esac
-        }
+
         packages=(
           'platform-tools'
           'platforms;android-34'
@@ -108,15 +90,38 @@ runs:
           'cmake;3.22.1'
           'system-images;android-22;google_apis;armeabi-v7a'
         )
-        for package in "${packages[@]}"; do
-          if ! has_package "$package"; then
-            echo "Missing or incomplete SDK component: $package"
-            missing+=("$package")
-          fi
-        done
+        has_package() {
+          case "$1" in
+            platform-tools) test -x "$SDK/platform-tools/adb" ;;
+            platforms\;android-34) test -s "$SDK/platforms/android-34/android.jar" ;;
+            build-tools\;34.0.0) test -x "$SDK/build-tools/34.0.0/aapt" && test -x "$SDK/build-tools/34.0.0/d8" ;;
+            ndk\;28.2.13676358) grep -Eq '^Pkg.Revision[[:space:]]*=[[:space:]]*28[.]2[.]13676358' "$SDK/ndk/28.2.13676358/source.properties" 2>/dev/null ;;
+            cmake\;3.22.1) test -x "$SDK/cmake/3.22.1/bin/cmake" ;;
+            system-images\;android-22\;google_apis\;armeabi-v7a)
+              test -s "$IMAGE/system.img" &&
+              test -s "$IMAGE/ramdisk.img" &&
+              test -s "$IMAGE/kernel-qemu" &&
+              test -s "$IMAGE/build.prop" ;;
+          esac
+        }
 
-        avd_warm_ok=false
-        if test -s "$AVD_DIR/userdata-qemu.img"; then avd_warm_ok=true; else missing+=("__crash1_avd_userdata__"); fi
+        missing=()
+        for package in "${packages[@]}"; do
+          if ! has_package "$package"; then missing+=("$package"); fi
+        done
+        test -s "$AVD_DIR/userdata-qemu.img" || missing+=("__avd_userdata__")
+
+        # Emulator 29.0.11 is the modern launcher/GPU stack. Its release notes
+        # explicitly allow legacy QEMU1 engines to be placed beside the launcher.
+        # QEMU1's emulator64-arm is taken from 28.0.25 because 29.0.6 removed it.
+        launcher_ok=false
+        classic_ok=false
+        if test -x "$EMU/emulator/emulator" && test -x "$EMU/emulator/emulator64-arm"; then
+          launcher_ok=true
+          classic_ok=true
+        fi
+        if [ "$launcher_ok" != true ]; then missing+=("__emulator_launcher_29.0.11__"); fi
+        if [ "$classic_ok" != true ]; then missing+=("__qemu1_emulator64_arm_28.0.25__"); fi
 
         if ! dpkg-query -W -f='${Status}' libpulse0 2>/dev/null | grep -q 'install ok installed' || ! ldconfig -p | grep -q 'libpulse.so.0'; then
           sudo apt-get update -qq
@@ -124,20 +129,8 @@ runs:
           sudo ldconfig
         fi
 
-        EMU2="$SDK/emulator-29.0.11"
-        emulator_ok=false
-        # Validate cached archive integrity independently of host shared libraries.
-        # libpulse0 and other Ubuntu runtime packages are installed outside this cache.
-        if test -x "$EMU2/emulator/emulator" && file "$EMU2/emulator/emulator" | grep -q 'ELF 64-bit.*x86-64'; then
-          emulator_ok=true
-        fi
-        if [ "$emulator_ok" != true ]; then
-          echo "Missing or incomplete pinned QEMU2 emulator 29.0.11"
-          missing+=("__crash1_qemu2_29.0.11__")
-        fi
-
-        if [ "${#missing[@]}" -gt 0 ] || [ "$CMDLINE_CACHE_REPAIRED" = "true" ]; then
-          echo "Repairing missing or incomplete Android components."
+        if [ "${#missing[@]}" -gt 0 ] || [ "$CMDLINE_REPAIRED" = true ]; then
+          echo "Missing or invalid components: ${missing[*]:-command-line-tools}; repairing only those components."
           for package in "${packages[@]}"; do
             if ! has_package "$package"; then
               case "$package" in
@@ -146,13 +139,13 @@ runs:
                 build-tools\;34.0.0) rm -rf "$SDK/build-tools/34.0.0" ;;
                 ndk\;28.2.13676358) rm -rf "$SDK/ndk/28.2.13676358" ;;
                 cmake\;3.22.1) rm -rf "$SDK/cmake/3.22.1" ;;
-                system-images\;android-22\;google_apis\;armeabi-v7a) rm -rf "$SDK/system-images/android-22/google_apis/armeabi-v7a" ;;
+                system-images\;android-22\;google_apis\;armeabi-v7a) rm -rf "$IMAGE" ;;
               esac
             fi
           done
-          if [ "$avd_warm_ok" != true ]; then rm -rf "$AVD_DIR"; fi
-          if [ "$emulator_ok" != true ]; then rm -rf "$EMU2"; fi
-          if [ "$CACHE_HIT" = "true" ]; then
+          if [ ! -s "$AVD_DIR/userdata-qemu.img" ]; then rm -rf "$AVD_DIR"; fi
+          if [ "$launcher_ok" != true ] || [ "$classic_ok" != true ]; then rm -rf "$EMU"; fi
+          if [ "$CACHE_HIT" = true ]; then
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$CACHE_KEY&ref=$GITHUB_REF_NAME" || {
               echo "Could not invalidate the incomplete exact-key cache." >&2
               exit 1
@@ -165,49 +158,71 @@ runs:
           echo "cache-repaired=false" >> "$GITHUB_OUTPUT"
         fi
 
-        sdk_packages=()
-        for package in "${packages[@]}"; do
-          if ! has_package "$package"; then sdk_packages+=("$package"); fi
-        done
         SDKMANAGER="$SDK/cmdline-tools/22.0/bin/sdkmanager"
+        sdk_missing=()
+        for package in "${packages[@]}"; do
+          if ! has_package "$package"; then sdk_missing+=("$package"); fi
+        done
         mkdir -p "$SDK/licenses"
-        LICENSE_COUNT="$(find "$SDK/licenses" -maxdepth 1 -type f -size +0c | wc -l)"
-        if [ "$LICENSE_COUNT" -eq 0 ] || [ "${#sdk_packages[@]}" -gt 0 ]; then
+        if [ "${#sdk_missing[@]}" -gt 0 ] || [ "$(find "$SDK/licenses" -maxdepth 1 -type f -size +0c | wc -l)" -eq 0 ]; then
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
         fi
-        echo "Cached Android SDK license files: $LICENSE_COUNT"
-        if [ "${#sdk_packages[@]}" -gt 0 ]; then
-          printf 'Installing missing SDK packages: %s\n' "${sdk_packages[*]}"
-          "$SDKMANAGER" "${sdk_packages[@]}"
-        else
-          echo "All pinned Android SDK components are present; skipping sdkmanager network checks."
+        if [ "${#sdk_missing[@]}" -gt 0 ]; then
+          "$SDKMANAGER" "${sdk_missing[@]}"
         fi
 
-        if ! test -x "$EMU2/emulator/emulator"; then
+        if [ ! -x "$EMU/emulator/emulator" ]; then
           ARCHIVE="$RUNNER_TEMP/emulator-linux-5598178.zip"
-          rm -rf "$EMU2"
-          mkdir -p "$EMU2"
+          rm -rf "$EMU"
+          mkdir -p "$EMU"
           curl --fail --location --retry 3 --retry-delay 2 --output "$ARCHIVE" \
             https://dl.google.com/android/repository/emulator-linux-5598178.zip
-          unzip -q "$ARCHIVE" -d "$EMU2"
+          unzip -q "$ARCHIVE" -d "$EMU"
         fi
-        test -x "$EMU2/emulator/emulator"
-        file "$EMU2/emulator/emulator" | grep -q 'ELF 64-bit.*x86-64'
-        "$EMU2/emulator/emulator" -version | tee "$RUNNER_TEMP/crash1-qemu2-version.txt"
-        grep -q '29.0.11' "$RUNNER_TEMP/crash1-qemu2-version.txt"
-        EMU2_LIBS="$EMU2/emulator/lib64/qt/lib:$EMU2/emulator/lib64:$EMU2/emulator/lib64/gles_swiftshader:$EMU2/emulator/lib64/vulkan"
-        LD_LIBRARY_PATH="$EMU2_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$EMU2/emulator/emulator" | tee "$RUNNER_TEMP/crash1-qemu2-ldd.txt"
-        for qemu in "$EMU2"/emulator/qemu/linux-x86_64/qemu-system-*; do
-          if [ -x "$qemu" ]; then LD_LIBRARY_PATH="$EMU2_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$qemu" | tee -a "$RUNNER_TEMP/crash1-qemu2-ldd.txt"; fi
-        done
-        if grep -q 'not found' "$RUNNER_TEMP/crash1-qemu2-ldd.txt"; then
-          echo "Pinned QEMU2 emulator has unresolved Linux dependencies." >&2
+        test -x "$EMU/emulator/emulator"
+
+        if [ ! -x "$EMU/emulator/emulator64-arm" ]; then
+          LEGACY_ARCHIVE="$RUNNER_TEMP/emulator-linux-5395263.zip"
+          LEGACY_ROOT="$RUNNER_TEMP/emulator-28.0.25"
+          rm -rf "$LEGACY_ROOT"
+          mkdir -p "$LEGACY_ROOT"
+          curl --fail --location --retry 3 --retry-delay 2 --output "$LEGACY_ARCHIVE" \
+            https://dl.google.com/android/repository/emulator-linux-5395263.zip
+          unzip -q "$LEGACY_ARCHIVE" -d "$LEGACY_ROOT"
+          test -x "$LEGACY_ROOT/emulator/emulator64-arm"
+          install -m 0755 "$LEGACY_ROOT/emulator/emulator64-arm" "$EMU/emulator/emulator64-arm"
+        fi
+
+        file "$EMU/emulator/emulator" | grep -q 'ELF 64-bit.*x86-64'
+        file "$EMU/emulator/emulator64-arm" | grep -q 'ELF 64-bit.*x86-64'
+        "$EMU/emulator/emulator" -version | tee "$RUNNER_TEMP/crash1-emulator-version.txt"
+        grep -q '29.0.11' "$RUNNER_TEMP/crash1-emulator-version.txt"
+        "$EMU/emulator/emulator" -help 2>&1 | grep -q 'classic'
+
+        EMU_LIBS="$EMU/emulator/lib64/qt/lib:$EMU/emulator/lib64:$EMU/emulator/lib64/gles_swiftshader:$EMU/emulator/lib64/vulkan"
+        export LD_LIBRARY_PATH="$EMU_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        ldd "$EMU/emulator/emulator" | tee "$RUNNER_TEMP/crash1-emulator-ldd.txt"
+        ldd "$EMU/emulator/emulator64-arm" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
+        if grep -q 'not found' "$RUNNER_TEMP/crash1-emulator-ldd.txt"; then
+          echo "Pinned Android Emulator launcher or QEMU1 ARM engine has unresolved Linux dependencies." >&2
           exit 1
         fi
 
-        IMAGE="$SDK/system-images/android-22/google_apis/armeabi-v7a"
+        test -s "$IMAGE/system.img"
+        test -s "$IMAGE/ramdisk.img"
+        test -s "$IMAGE/kernel-qemu"
+        test -x "$SDK/cmdline-tools/22.0/bin/sdkmanager"
+        grep -Eq '^Pkg.Revision[[:space:]]*=[[:space:]]*22[.]0' "$SDK/cmdline-tools/22.0/source.properties"
+        test -x "$SDK/platform-tools/adb"
+        test -x "$SDK/cmake/3.22.1/bin/cmake"
+        test -x "$SDK/build-tools/34.0.0/aapt"
+        grep -Eq '^Pkg.Revision[[:space:]]*=[[:space:]]*28[.]2[.]13676358' "$SDK/ndk/28.2.13676358/source.properties"
+        java -version 2>&1 | grep -q 17
+
+        AVD_ROOT="$HOME/.android/avd"
+        AVD_DIR="$AVD_ROOT/crash1-api22-armv7.avd"
         mkdir -p "$AVD_DIR"
         cat > "$AVD_ROOT/crash1-api22-armv7.ini" <<EOF
         avd.ini.encoding=UTF-8
@@ -230,8 +245,8 @@ runs:
         hw.cpu.ncore=1
         hw.dPad=no
         hw.gps=no
-        hw.gpu.enabled=no
-        hw.gpu.mode=off
+        hw.gpu.enabled=yes
+        hw.gpu.mode=swiftshader_indirect
         hw.keyboard=yes
         hw.lcd.density=160
         hw.lcd.height=800
@@ -245,23 +260,14 @@ runs:
         tag.id=google_apis
         vm.heapSize=192
         EOF
-        test -s "$IMAGE/system.img"
-        test -s "$IMAGE/ramdisk.img"
-        test -s "$IMAGE/kernel-qemu"
-        test -x "$SDK/cmdline-tools/22.0/bin/sdkmanager"
-        grep -Eq "^Pkg.Revision[[:space:]]*=[[:space:]]*22[.]0" "$SDK/cmdline-tools/22.0/source.properties"
-        test -x "$SDK/platform-tools/adb"
-        test -x "$SDK/cmake/3.22.1/bin/cmake"
-        test -x "$SDK/build-tools/34.0.0/aapt"
-        grep -Eq "^Pkg.Revision[[:space:]]*=[[:space:]]*28[.]2[.]13676358" "$SDK/ndk/28.2.13676358/source.properties"
-        java -version 2>&1 | grep -q 17
-        echo "ANDROID_HOME=$SDK"
-        echo "CRASH1_QEMU2_EMULATOR=$EMU2/emulator/emulator" >> "$GITHUB_ENV"
-        echo "CRASH1_QEMU2_LIBS=$EMU2_LIBS" >> "$GITHUB_ENV"
-        echo "Crash1 Android 5.1 environment integrity check passed."
-        
-    - name: Warm and cleanly shut down API 22 ARMv7 AVD before caching
-      if: steps.android-cache.outputs.cache-hit != 'true' || steps.android-components.outputs.cache-repaired == 'true'
+
+        echo "CRASH1_EMULATOR=$EMU/emulator/emulator" >> "$GITHUB_ENV"
+        echo "CRASH1_EMULATOR_LIBS=$EMU_LIBS" >> "$GITHUB_ENV"
+        echo "CRASH1_EMULATOR_ENGINE=classic" >> "$GITHUB_ENV"
+        echo "Crash1 Android 5.1 SDK, ARMv7 image, QEMU1 engine and software GLES2 dependencies validated."
+
+    - name: Warm API 22 ARMv7 AVD and shut it down cleanly
+      if: steps.android-cache.outputs.cache-hit != 'true' || steps.components.outputs.cache-repaired == 'true'
       shell: bash
       run: |
         set -euo pipefail
@@ -274,15 +280,15 @@ runs:
           fi
         }
         trap cleanup EXIT
-        LD_LIBRARY_PATH="$CRASH1_QEMU2_LIBS" "$CRASH1_QEMU2_EMULATOR" -avd crash1-api22-armv7 -port 5554 \
-          -wipe-data -no-window -no-accel -no-audio -no-boot-anim \
-          -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect \
-          -qemu -cpu cortex-a9 \
-          > "$EMU_LOG" 2>&1 &
-        EMU_PID=$!
         adb start-server
+        env LD_LIBRARY_PATH="$CRASH1_EMULATOR_LIBS" "$CRASH1_EMULATOR" \
+          -engine classic -avd crash1-api22-armv7 -port 5554 \
+          -verbose -no-window -no-audio -no-boot-anim -wipe-data \
+          -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect \
+          -qemu -cpu cortex-a9 > "$EMU_LOG" 2>&1 &
+        EMU_PID=$!
         BOOTED=0
-        for attempt in $(seq 1 300); do
+        for attempt in $(seq 1 360); do
           if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
             BOOTED=1
             break
@@ -292,6 +298,7 @@ runs:
         done
         if [ "$BOOTED" != 1 ]; then
           cat "$EMU_LOG"
+          adb devices -l
           exit 1
         fi
         test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 22
@@ -304,12 +311,13 @@ runs:
         wait "$EMU_PID" || true
         EMU_PID=""
         trap - EXIT
-        find "$AVD_DIR" -maxdepth 1 -type f -name "*.lock" -print -delete
+        find "$AVD_DIR" -maxdepth 1 -type f -name '*.lock' -delete
         rm -f "$HOME/.android/avd/crash1-api22-armv7.ini.lock"
         test -s "$AVD_DIR/userdata-qemu.img"
-        echo "CRASH1_API22_AVD_WARMED_AND_SHUT_DOWN_CLEANLY"
-    - name: Save repaired or newly installed Android 5.1 environment cache
-      if: steps.android-cache.outputs.cache-hit != 'true' || steps.android-components.outputs.cache-repaired == 'true'
+        echo "CRASH1_API22_ARMV7_QEMU1_AVD_WARMED_AND_SHUT_DOWN_CLEANLY"
+
+    - name: Save verified Android 5.1 ARMv7 environment cache
+      if: steps.android-cache.outputs.cache-hit != 'true' || steps.components.outputs.cache-repaired == 'true'
       uses: actions/cache/save@v4
       with:
         path: |
@@ -324,4 +332,4 @@ runs:
           ~/.android/sdk/emulator-29.0.11
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-cpu-cortex-a9-neon-sdk-licenses-warm-avd-r13
+        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a9-neon-gles2-avd-r14
