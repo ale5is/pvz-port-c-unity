@@ -19,7 +19,8 @@ def fixture(root: Path) -> None:
         '<manifest><uses-feature android:glEsVersion="0x00030000" android:required="true"/>'
         '<application android:label="Horizon Android"/></manifest>\n', encoding="utf-8")
     (root / "tools/android_build.py").write_text(
-        "legacy = True\nmin_sdk = 27 if legacy else 28\n", encoding="utf-8")
+        "legacy = True\nmin_sdk = 27 if legacy else 28\n"
+        "    assets = ROOT / '.local/android/gradle-assets'\n", encoding="utf-8")
 
 
 def run() -> None:
