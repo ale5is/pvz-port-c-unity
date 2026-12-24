@@ -164,3 +164,21 @@ smoke validation, not physical-device gameplay.
    progression blocker, not a confirmed touch-control defect.
 5. Validate the resulting APK on the Philips/Mali-450 device. QEMU/x86 and
    CI packaging cannot substitute for this hardware gate.
+
+## Legacy private precompiled workflow: do not confuse with the install-first target
+
+`.github/workflows/crash1-private-armv7.yml` is a separate, self-hosted
+Windows workflow. It stages private generated game C++ into the PS1Recomp
+checkout and builds a real-game native runtime before packaging a local APK.
+It also checks out the PSXRecomp Android and Tomba templates as build inputs.
+This is a precompiled/private build route, not the desired install-first
+workflow in which the user installs a public APK, selects their own disc on
+the phone, and the phone compiles and loads its own private game module.
+
+Do not dispatch that legacy private workflow as a substitute for testing the
+on-device compiler/module path. It requires a dedicated self-hosted runner and
+private inputs, and a successful APK assembly would still not prove device
+gameplay. The public bootstrap workflow is the correct packaging path for the
+install-first product; the next critical runtime proof is to exercise
+`BootstrapActivity.compileGameModule()` and the versioned `dlopen` ABI with
+a private generated source on the target device.
