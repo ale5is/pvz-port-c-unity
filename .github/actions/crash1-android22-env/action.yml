@@ -37,7 +37,7 @@ runs:
           ~/.android/sdk/emulator-classic-28.0.25
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r17
+        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r18
 
     - name: Install pinned Android command-line tools if absent
       id: cmdline
@@ -63,7 +63,7 @@ runs:
       shell: bash
       env:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
-        CACHE_KEY: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r17
+        CACHE_KEY: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r18
         CMDLINE_REPAIRED: ${{ steps.cmdline.outputs.repair }}
         GH_TOKEN: ${{ github.token }}
       run: |
@@ -273,8 +273,14 @@ runs:
         echo "CRASH1_EMULATOR_LIBS=$EMU_LIBS" >> "$GITHUB_ENV"
         # QEMU1 28.0.25 carries Qt 5 libraries and plugins. Keep the modern
         # 29.0.11 launcher from pairing those libraries with its own Qt plugins.
-        echo "ANDROID_QT_LIB_PATH=$LEGACY_ROOT/emulator/lib64/qt/lib" >> "$GITHUB_ENV"
-        echo "QT_QPA_PLATFORM_PLUGIN_PATH=$LEGACY_ROOT/emulator/lib64/qt/plugins" >> "$GITHUB_ENV"
+        # ANDROID_QT_LIB_PATH must point to the Qt root containing both
+        # lib/ and plugins/. Pointing at qt/lib makes the launcher append
+        # another /lib and fail with "qt/lib/lib".
+        QT_ROOT="$LEGACY_ROOT/emulator/lib64/qt"
+        test -d "$QT_ROOT/lib"
+        test -d "$QT_ROOT/plugins"
+        echo "ANDROID_QT_LIB_PATH=$QT_ROOT" >> "$GITHUB_ENV"
+        echo "QT_QPA_PLATFORM_PLUGIN_PATH=$QT_ROOT/plugins" >> "$GITHUB_ENV"
         echo "CRASH1_EMULATOR_ENGINE=classic" >> "$GITHUB_ENV"
         echo "Crash1 Android 5.1 SDK, ARMv7 image, QEMU1 engine and software GLES2 dependencies validated."
 
@@ -345,4 +351,16 @@ runs:
           ~/.android/sdk/emulator-classic-28.0.25
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r17
+        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r18
+
+    - name: Upload Android environment boot diagnostics
+      if: always()
+      uses: actions/upload-artifact@v7
+      with:
+        name: crash1-android22-environment-diagnostics
+        path: |
+          ${{ runner.temp }}/crash1-api22-avd-warm.log
+          ${{ runner.temp }}/crash1-emulator-version.txt
+          ${{ runner.temp }}/crash1-emulator-ldd.txt
+        if-no-files-found: ignore
+        retention-days: 14
