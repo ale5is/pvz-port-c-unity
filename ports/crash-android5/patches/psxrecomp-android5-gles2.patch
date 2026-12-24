@@ -479,30 +479,30 @@ index 44ee631..142f648 100644
 diff --git a/ps1Runtime/src/psyq/psyq_pad.cpp b/ps1Runtime/src/psyq/psyq_pad.cpp
 --- a/ps1Runtime/src/psyq/psyq_pad.cpp
 +++ b/ps1Runtime/src/psyq/psyq_pad.cpp
-@@ -72,3 +72,6 @@ void hle_libetc_PadInit(recomp_context *ctx) {
+@@ -69,2 +69,5 @@ void hle_libetc_PadInit(recomp_context *ctx) {
    g_state.active = true;
 +#if defined(__ANDROID__)
-+  fmt::print(stderr, "[pad-init] PadInit active=1\\n");
++  fmt::print(stderr, "[pad-init] PadInit active=1\n");
 +#endif
    ctx->r[V0] = 0;
-@@ -80,3 +83,6 @@ void hle_libetc_PadStartCom(recomp_context *ctx) {
+@@ -77,2 +80,5 @@ void hle_libetc_PadStartCom(recomp_context *ctx) {
    g_state.active = true;
 +#if defined(__ANDROID__)
-+  fmt::print(stderr, "[pad-init] PadStartCom active=1\\n");
++  fmt::print(stderr, "[pad-init] PadStartCom active=1\n");
 +#endif
    ctx->r[V0] = 0;
-@@ -88,3 +94,6 @@ void hle_libetc_PadStopCom(recomp_context *ctx) {
+@@ -85,2 +91,5 @@ void hle_libetc_PadStopCom(recomp_context *ctx) {
    g_state.active = false;
 +#if defined(__ANDROID__)
-+  fmt::print(stderr, "[pad-init] PadStopCom active=0\\n");
++  fmt::print(stderr, "[pad-init] PadStopCom active=0\n");
 +#endif
    ctx->r[V0] = 0;
-@@ -97,6 +106,9 @@ void hle_libetc_PadInitDirect(recomp_context *ctx) {
+@@ -95,3 +104,6 @@ void hle_libetc_PadInitDirect(recomp_context *ctx) {
    g_state.buf1Addr = ctx->r[A0];
    g_state.buf2Addr = ctx->r[A1];
    g_state.active   = true;
 +#if defined(__ANDROID__)
-+  fmt::print(stderr, "[pad-init] PadInitDirect buf1=0x{:08X} buf2=0x{:08X}\\n",
++  fmt::print(stderr, "[pad-init] PadInitDirect buf1=0x{:08X} buf2=0x{:08X}\n",
 +             g_state.buf1Addr, g_state.buf2Addr);
 +#endif
  
@@ -522,7 +522,7 @@ diff --git a/ps1Runtime/src/psyq/psyq_pad.cpp b/ps1Runtime/src/psyq/psyq_pad.cpp
 +  const uint32_t result = ctx->r[V0];
 +  if (!tracePrimed || raw0 != lastRaw0 || raw1 != lastRaw1 ||
 +      result != lastResult) {
-+    fmt::print(stderr, "[pad-read] raw0=0x{:04X} raw1=0x{:04X} result=0x{:08X} direct=0x{:08X}/0x{:08X} active={}\\n",
++    fmt::print(stderr, "[pad-read] raw0=0x{:04X} raw1=0x{:04X} result=0x{:08X} direct=0x{:08X}/0x{:08X} active={}\n",
 +               raw0, raw1, result, g_state.buf1Addr, g_state.buf2Addr,
 +               g_state.active);
 +    tracePrimed = true;
