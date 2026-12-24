@@ -304,6 +304,8 @@ runs:
         wait "$EMU_PID" || true
         EMU_PID=""
         trap - EXIT
+        find "$AVD_DIR" -maxdepth 1 -type f -name "*.lock" -print -delete
+        rm -f "$HOME/.android/avd/crash1-api22-armv7.ini.lock"
         test -s "$AVD_DIR/userdata-qemu.img"
         echo "CRASH1_API22_AVD_WARMED_AND_SHUT_DOWN_CLEANLY"
     - name: Save repaired or newly installed Android 5.1 environment cache
