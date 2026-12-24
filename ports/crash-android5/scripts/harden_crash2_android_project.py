@@ -520,7 +520,7 @@ def main() -> None:
         startForeground(NOTIFICATION, notification("Preparing build…"));
         String disc = intent.getStringExtra(EXTRA_DISC);
         String hash = intent.getStringExtra(EXTRA_DISC_SHA256);
-        worker.execute(() -> runBuild(disc, hash, startId));
+        worker.execute(() -> runBuild(disc, hash));
 """,
     )
     replace_once(
@@ -529,7 +529,7 @@ def main() -> None:
         try {
             cancelled = false;
 """,
-        """    private void runBuild(String discPath, String discHash, int startId) {
+        """    private void runBuild(String discPath, String discHash) {
         try {
 """,
     )
