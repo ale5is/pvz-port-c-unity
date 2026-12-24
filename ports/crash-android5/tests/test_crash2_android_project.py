@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Static regression checks for the patched Crash 2 Android 5.1 project."""
+
+from pathlib import Path
+import sys
+
+
+def require(source: str, needle: str, label: str) -> None:
+    if needle not in source:
+        raise SystemExit(f"Crash 2 Android contract failed: {label}")
+
+
+def main() -> None:
+    root = Path(sys.argv[1] if len(sys.argv) > 1 else "build/crash2-upstream")
+    base = root / "android/app/src/main/java/io/github/crash2recomp"
+    disc = (base / "DiscImporter.java").read_text(encoding="utf-8")
+    staging = (base / "RuntimeStaging.java").read_text(encoding="utf-8")
+    activity = (base / "Crash2SDLActivity.java").read_text(encoding="utf-8")
+    build = (base / "BuildService.java").read_text(encoding="utf-8")
+    gradle = (root / "android/app/build.gradle").read_text(encoding="utf-8")
+
+    require(disc, '\"(\\\\S+))\\\\s+\\\\S+\");', "quoted and unquoted CUE FILE names")
+    require(disc, "Set<String> uniqueNames = new HashSet<>();", "duplicate disc filenames rejected")
+    require(disc, "disc size plus at least 3 GB", "disc import checks free space before copying")
+    require(disc, "hashedFiles.add(cue);", "CUE metadata participates in the disc identity")
+    require(disc, "hash(hashedFiles)", "CUE and track data are hashed together")
+    require(disc, "Files.exists(backup) && !Files.exists(destination)", "interrupted disc swap recovers its backup")
+
+    require(staging, "previous.exists() && !live.exists()", "interrupted toolchain swap recovers its backup")
+    require(activity, "expectedHash.equals(sha256(destination))", "bundled OpenBIOS is checked by content, not size alone")
+    require(activity, "openbios.bin.previous", "OpenBIOS replacement keeps a rollback copy")
+    require(activity, "output.getFD().sync();", "OpenBIOS staging is flushed before activation")
+    require(build, "REQUIRED_INTERNAL_FREE_BYTES", "internal toolchain storage is checked")
+    require(build, "new StatFs(getFilesDir().getPath())", "internal storage free-space check uses the correct volume")
+    require(build, "getSystemService(NOTIFICATION_SERVICE)", "notification service remains API 22 compatible")
+    require(activity, "getSystemService(VIBRATOR_SERVICE)", "vibrator service remains API 22 compatible")
+    require(gradle, "version '3.22.1'", "Gradle uses the installed Android SDK CMake version")
+
+    print("Crash 2 Android 5.1 storage/import/API22 contracts: PASS")
+
+
+if __name__ == "__main__":
+    main()
