@@ -129,7 +129,7 @@ runs:
         if [ "$launcher_ok" != true ]; then missing+=("__emulator_launcher_29.0.11__"); fi
         if [ "$classic_ok" != true ]; then missing+=("__qemu1_emulator64_arm_28.0.25__"); fi
 
-        host_packages=(libpulse0 libx11-6 libgl1 libglx0 libglvnd0 libxcb1 libxau6 libxdmcp6 libbsd0 libmd0 zlib1g)
+        host_packages=(libpulse0 libx11-6 libgl1 libglx0 libglvnd0 libxcb1 libxau6 libxdmcp6 libbsd0 libmd0 zlib1g ninja-build)
         missing_host_packages=()
         for package in "${host_packages[@]}"; do
           if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q 'install ok installed'; then
