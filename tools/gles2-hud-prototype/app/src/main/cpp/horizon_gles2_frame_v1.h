@@ -1011,7 +1011,7 @@ private:
     const PavoGles2FrameV1* frame_ = nullptr;
 };
 
-#if UINTPTR_MAX == UINT32_MAX
+#if defined(__arm__) && UINTPTR_MAX == UINT32_MAX
 static_assert(sizeof(PavoSliceV1) == 20, "ARMv7 PavoSliceV1 size");
 static_assert(alignof(PavoSliceV1) == 4, "ARMv7 PavoSliceV1 alignment");
 static_assert(offsetof(PavoSliceV1, data) == 0, "ARMv7 slice data offset");
@@ -1035,6 +1035,33 @@ static_assert(offsetof(PavoGles2FrameV1, drawable_height) == 28, "ARMv7 height o
 static_assert(offsetof(PavoGles2FrameV1, field_count) == 32, "ARMv7 field count offset");
 static_assert(offsetof(PavoGles2FrameV1, frame_flags) == 36, "ARMv7 frame flags offset");
 static_assert(offsetof(PavoGles2FrameV1, fields) == 40, "ARMv7 fields offset");
+#elif defined(__i386__) && UINTPTR_MAX == UINT32_MAX
+// The Android x86 emulator uses the i386 ABI: pointers and uint64_t members
+// have 4-byte natural alignment even though the top-level descriptor is
+// explicitly alignas(8). Keep this layout checked independently from ARMv7.
+static_assert(sizeof(PavoSliceV1) == 20, "x86 PavoSliceV1 size");
+static_assert(alignof(PavoSliceV1) == 4, "x86 PavoSliceV1 alignment");
+static_assert(offsetof(PavoSliceV1, data) == 0, "x86 slice data offset");
+static_assert(offsetof(PavoSliceV1, element_count) == 4, "x86 slice count offset");
+static_assert(offsetof(PavoSliceV1, element_stride) == 8, "x86 slice stride offset");
+static_assert(offsetof(PavoSliceV1, element_type) == 12, "x86 slice type offset");
+static_assert(offsetof(PavoSliceV1, payload_bytes) == 16, "x86 slice byte length offset");
+static_assert(sizeof(PavoFrameFieldV1) == 28, "x86 PavoFrameFieldV1 size");
+static_assert(alignof(PavoFrameFieldV1) == 4, "x86 PavoFrameFieldV1 alignment");
+static_assert(offsetof(PavoFrameFieldV1, field_id) == 0, "x86 field ID offset");
+static_assert(offsetof(PavoFrameFieldV1, value_type) == 4, "x86 value type offset");
+static_assert(offsetof(PavoFrameFieldV1, payload) == 8, "x86 field payload offset");
+static_assert(sizeof(PavoGles2FrameV1) == 40, "x86 PavoGles2FrameV1 size");
+static_assert(alignof(PavoGles2FrameV1) == 8, "x86 PavoGles2FrameV1 alignment");
+static_assert(offsetof(PavoGles2FrameV1, struct_size) == 0, "x86 struct size offset");
+static_assert(offsetof(PavoGles2FrameV1, abi_version) == 4, "x86 ABI version offset");
+static_assert(offsetof(PavoGles2FrameV1, window_generation) == 8, "x86 generation offset");
+static_assert(offsetof(PavoGles2FrameV1, frame_id) == 12, "x86 frame_id offset");
+static_assert(offsetof(PavoGles2FrameV1, drawable_width) == 20, "x86 width offset");
+static_assert(offsetof(PavoGles2FrameV1, drawable_height) == 24, "x86 height offset");
+static_assert(offsetof(PavoGles2FrameV1, field_count) == 28, "x86 field count offset");
+static_assert(offsetof(PavoGles2FrameV1, frame_flags) == 32, "x86 frame flags offset");
+static_assert(offsetof(PavoGles2FrameV1, fields) == 36, "x86 fields offset");
 #endif
 
 } // namespace pavo::gles2::abi_v1

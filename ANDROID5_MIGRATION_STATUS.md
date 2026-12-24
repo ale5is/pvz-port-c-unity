@@ -331,3 +331,17 @@ Next work should continue compiling the generated Android Rust/C++/GLSL path in 
 ## Additional native terrain partition host checks (#79, 2026-12-23)
 
 - The separate [GLES2 terrain partition host workflow](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51226054910) passed 10/10 steps on the current branch: CPU terrain adapter tests, C++ terrain partition/vertex conversion, and native GLES2 terrain renderer host compilation/link. This is supplemental host validation only; it is not an Android NDK build or a device result.
+
+## Local Android 5.1.1 emulator smoke test (2026-12-24)
+
+- The installed `Crash1_API22_x86` emulator reports Android 5.1.1 / API 22, x86 only, and GLES 2.0. Its GLES implementation is Google SwiftShader, not a Mali GPU.
+- Built the standalone `tools/gles2-hud-prototype` NativeActivity APK twice with Gradle 8.11.1 / AGP 8.7.3 / NDK 27.2.12479018: x86 APK 407,185 bytes, SHA-256 `54b7b13d9cd046266a2ff5e0c2c433aaf848e5ff69847bffe4b6574b2328a58e`; ARMv7 APK 298,561 bytes, SHA-256 `aed7aac5197f0b08b0b2e3fd485c9ed800853124af3014e072b9b00fbd3b58b9`. The x86 variant contains `lib/x86/libpavo_gles2_native.so`; the ARM variant contains `lib/armeabi-v7a/libpavo_gles2_native.so`. Temporary ABI/NDK build overrides were restored; the checked-in prototype Gradle config still selects `armeabi-v7a`.
+- Installed and launched the x86 variant on the API-22 emulator. Native logs confirm an 800x480 window, EGL 1.4, an OpenGL ES 2.0 context, the SwiftShader renderer, successful terrain renderer/atlas setup, and the invalid-matrix rejection check. The render loop presented 3,082 frames before Home; this software-emulator count is not a game FPS result.
+- Home/pause stopped the render thread, released EGL resources, destroyed the native window and joined the thread. Relaunch created a new 800x480 window and GLES2 context and resumed presenting frames. No crash was recorded for the Pavo prototype process.
+- Added i386-specific `PavoGles2FrameV1` layout assertions without weakening the ARMv7 assertions. Strict NDK C++ syntax checks passed for both `i686-linux-android22` and `armv7a-linux-androideabi22`; `check_android5_frame_v1_abi.py`, `test_android5_frame_v1_field_lifetime.py`, and `check_gles2_terrain_renderer.py` passed.
+- **Scope limit:** this is the native renderer prototype, not the complete Horizon/Minecraft APK. It does not validate a real world, full Frame gameplay, controls, audio, Mali-450 behavior, physical-device memory/thermal limits or the 60 FPS target. The ARMv7 prototype APK was built but cannot run on this x86-only emulator.
+
+## Clean-source run #2040 checker-order correction (2026-12-24)
+
+- Run #2040 on commit `479dc2eadcf138bf4f63a8a01dcb6a70cee49fb3` passed the host audit/contract job but the Android source-integration job stopped at `Link reusable GLES2 backend into Horizon Android cdylib`. The entity-overlay checker read `gles2_game_backend.rs` before the later `renderer-gles2-game-backend.py` patcher created it; this was workflow ordering, not a C++ compile failure.
+- Moved the checker directly after that backend generator. A fresh clean-source run is required to verify the corrected ordering; #2040 produced no new ARMv7 artifact.

@@ -1,2 +1,6 @@
 __pycache__/
 *.py[cod]
+tools/gles2-hud-prototype/.gradle/
+tools/gles2-hud-prototype/build/
+tools/gles2-hud-prototype/app/.cxx/
+tools/gles2-hud-prototype/app/build/

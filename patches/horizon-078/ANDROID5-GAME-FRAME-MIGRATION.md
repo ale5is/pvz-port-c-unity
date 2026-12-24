@@ -1,16 +1,21 @@
 # Android 5 GLES2: complete Game frame migration
 
-Status as of 2026-12-23: **partial Frame v1 implementation, not yet playable or
+Status as of 2026-12-24: **partial Frame v1 implementation, not yet playable or
 device-validated**. Native GLES2 consumers cover terrain/LOD, sky/background,
 six-face title panorama, End sky, sun/moon, stars/dark disc, weather/clouds/
-lightning, world border, selection/glowing outlines, supported entity/block-entity
-material groups, selected particles/hand materials, screen quads and HUD. The
-clean-source chain installs the single-owner Launcher ? Loading ? Game EGL
-Runtime handoff. GitHub Actions run #2031 on `b653e048de1105fb4022015b135f7471ecd609e0`
-passed host audit/contract (28/28), Android API-22 source integration (79/79),
-the live GLES2 readiness gate and the ARMv7/API-22 native-library build; artifact
-`17668959619` was uploaded. This is not complete Frame parity, APK installation,
-device playability or a 60 FPS result. Earlier runs #1991/#1995/#1999 are historical.
+lightning, the classic End-dragon additive eyes/rays, world border, selection/
+glowing outlines, supported entity/block-entity material groups, selected
+particles/hand materials, screen quads and HUD. The clean-source chain installs
+the single-owner Launcher → Loading → Game EGL Runtime handoff. Historical
+GitHub run #2031 passed host audit/contract (28/28), Android API-22 source
+integration (79/79), the live GLES2 readiness gate and an ARMv7/API-22 native-
+library build; that artifact does not validate the latest entity changes. Run
+#2040 on `479dc2eadcf138bf4f63a8a01dcb6a70cee49fb3` stopped because the entity
+overlay checker ran before the later patcher generated `gles2_game_backend.rs`;
+the workflow now runs that checker immediately after the backend generator.
+This ordering fix awaits a fresh clean-source run. This is not complete Frame
+parity, APK installation, device playability or a 60 FPS result. Earlier runs
+#1991/#1995/#1999 are historical.
 
 The blanket Android `Loading::finish` rejection is no longer active. Loading
 initializes the existing Runtime and world assets in place, retains it through
@@ -89,7 +94,7 @@ inputs whose values affect world appearance.
 | entities and block entities | Preserve transforms, model/texture selection, animation, lighting and translucency |
 | weather and weather time | Render rain/snow with the current world time and camera-relative placement |
 | dynamic lights | Apply current light sources to entity vertices and rain/snow weather using the same frame's lightmap |
-| clouds and lightning | Clouds use the compact upstream mesh and default 128-chunk range; Frame v1 field 48 now drives the seeded vanilla bolt geometry through the additive GLES2 entity path. The lightning path is SDR-only; OIT/HDR settings are rejected before uploads or clear. |
+| clouds and lightning | Clouds use the compact upstream mesh and default 128-chunk range; Frame v1 field 48 drives seeded vanilla bolts through the additive GLES2 entity path. The classic Frame.additive End-dragon eyes/rays use overlay 2 and the fs_celestial-equivalent additive mode. Both paths are SDR-only; OIT/HDR settings are rejected before uploads or clear. |
 | hand and held item | A constrained first-person hand/item pass now consumes Frame v1 fields 54/55 with the upstream hand FOV and bob; finish remaining materials/arm variants and reference validation |
 | outline and selection | Preserve target block/entity outline, depth test and line width |
 | screen effects and portal | Preserve hurt, fire, pumpkin, powder-snow, portal and other overlays |

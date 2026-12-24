@@ -338,7 +338,6 @@ jobs:
           python3 patches/horizon-078/gles2-native-build.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/gles2-entity-overlay-textures.py "$RUNNER_TEMP/horizon-078"
           python3 tools/check_android5_gles2_native_build.py "$RUNNER_TEMP/horizon-078"
-          python3 tools/check_android5_entity_overlay.py "$RUNNER_TEMP/horizon-078"
           python3 tools/test_android5_entity_overlay_patcher.py
           python3 tools/test_android5_entity_pass_fail_closed.py
           python3 tools/check_android5_energy_swirl.py
@@ -572,6 +571,7 @@ jobs:
         run: |
           python3 tools/test_android5_gles2_game_backend_patcher.py
           python3 patches/horizon-078/renderer-gles2-game-backend.py "$RUNNER_TEMP/horizon-078"
+          python3 tools/check_android5_entity_overlay.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-game-trait-object.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-frustum-api.py "$RUNNER_TEMP/horizon-078"
           python3 patches/horizon-078/renderer-frustum-followup.py "$RUNNER_TEMP/horizon-078"
