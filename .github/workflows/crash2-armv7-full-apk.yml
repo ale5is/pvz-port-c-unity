@@ -31,7 +31,7 @@ jobs:
       - name: Install Android SDK, NDK and CMake
         run: |
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" \
-            "ndk;28.2.13676358" "cmake;3.22.1" "cmake;4.4.3"
+            "ndk;28.2.13676358" "cmake;3.22.1"
           echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
           test -x "$ANDROID_HOME/cmake/4.4.3/bin/cmake"
           "$ANDROID_HOME/cmake/3.22.1/bin/cmake" --version | grep -Fq 'cmake version 3.22.1'
@@ -56,6 +56,11 @@ jobs:
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/crash2recomp-android-armv7-api22.patch"
           git -C build/crash2-upstream apply --unidiff-zero \
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/crash2recomp-android-armv7-api22.patch"
+
+          APP_GRADLE=build/crash2-upstream/android/app/build.gradle
+          grep -Fq "version '4.4.3'" "$APP_GRADLE"
+          sed -i "s/version '4.4.3'/version '3.22.1'/" "$APP_GRADLE"
+          grep -Fq "version '3.22.1'" "$APP_GRADLE"
 
       - name: Stage TinyCC ARMv7 atomic compatibility patch
         run: |
