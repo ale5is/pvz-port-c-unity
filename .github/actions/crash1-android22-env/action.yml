@@ -164,7 +164,7 @@ runs:
           set -o pipefail
         fi
         if [ "${#sdk_packages[@]}" -gt 0 ]; then
-          printf 'Installing missing SDK packages: %s\\n' "${sdk_packages[*]}"
+          printf 'Installing missing SDK packages: %s\n' "${sdk_packages[*]}"
           "$SDKMANAGER" "${sdk_packages[@]}"
         else
           echo "All pinned Android SDK components are present; skipping sdkmanager network checks."
