@@ -20,7 +20,7 @@ def fixture(root: Path) -> None:
         '<application android:label="Horizon Android"/></manifest>\n', encoding="utf-8")
     (root / "tools/android_build.py").write_text(
         "legacy = True\nmin_sdk = 27 if legacy else 28\n"
-        "features = ['--no-default-features', '--features', 'audio'] if legacy else []\n"
+        "features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])\n"
         "    assets = ROOT / '.local/android/gradle-assets'\n", encoding="utf-8")
 
 
@@ -39,7 +39,8 @@ def run() -> None:
         builder = (root / "tools/android_build.py").read_text(encoding="utf-8")
         assert "libc++_shared.so" in builder, "ABI-matched C++ runtime is not packaged"
         assert "cxx_runtime_dir" in builder, "ABI-to-runtime directory mapping is missing"
-        assert "audio,android5-low-memory" in builder and "if legacy else []" in builder, "x86 APK must use the same low-memory Android feature as ARMv7"
+        assert "audio,android5-low-memory" in builder and "if legacy else []" in builder, "x86 and ARMv7 must both use the low-memory Android feature"
+        assert "args.abi == 'armeabi-v7a'" not in builder, "ARMv7-only feature gate must be removed for the x86 API-22 emulator"
         snapshot = {name: (root / name).read_bytes() for name in expected}
         MODULE.apply(root)
         assert snapshot == {name: (root / name).read_bytes() for name in expected}, "patch is not idempotent"
