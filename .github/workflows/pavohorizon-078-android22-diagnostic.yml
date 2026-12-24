@@ -56,7 +56,7 @@ permissions:
 
 concurrency:
   group: pavo-horizon-078-android22-diagnostic
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   audit-closure:

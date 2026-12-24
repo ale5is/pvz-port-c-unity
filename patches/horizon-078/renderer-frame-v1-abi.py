@@ -808,6 +808,10 @@ const _: () = {{
     assert!(offset_of!(PavoFrameFieldV1, field_id) == 0);
     assert!(offset_of!(PavoFrameFieldV1, value_type) == 4);
     assert!(offset_of!(PavoFrameFieldV1, payload) == 8);
+}};
+
+#[cfg(any(target_arch = "arm", target_pointer_width = "64"))]
+const _: () = {{
     assert!(size_of::<PavoGles2FrameV1>() == 48);
     assert!(align_of::<PavoGles2FrameV1>() == 8);
     assert!(offset_of!(PavoGles2FrameV1, struct_size) == 0);
@@ -819,6 +823,23 @@ const _: () = {{
     assert!(offset_of!(PavoGles2FrameV1, field_count) == 32);
     assert!(offset_of!(PavoGles2FrameV1, frame_flags) == 36);
     assert!(offset_of!(PavoGles2FrameV1, fields) == 40);
+}};
+
+#[cfg(target_arch = "x86")]
+const _: () = {{
+    // i686 uses 4-byte natural alignment for u64 and pointers. The explicit
+    // descriptor alignment remains 8, matching the native C++ x86 contract.
+    assert!(size_of::<PavoGles2FrameV1>() == 40);
+    assert!(align_of::<PavoGles2FrameV1>() == 8);
+    assert!(offset_of!(PavoGles2FrameV1, struct_size) == 0);
+    assert!(offset_of!(PavoGles2FrameV1, abi_version) == 4);
+    assert!(offset_of!(PavoGles2FrameV1, window_generation) == 8);
+    assert!(offset_of!(PavoGles2FrameV1, frame_id) == 12);
+    assert!(offset_of!(PavoGles2FrameV1, drawable_width) == 20);
+    assert!(offset_of!(PavoGles2FrameV1, drawable_height) == 24);
+    assert!(offset_of!(PavoGles2FrameV1, field_count) == 28);
+    assert!(offset_of!(PavoGles2FrameV1, frame_flags) == 32);
+    assert!(offset_of!(PavoGles2FrameV1, fields) == 36);
 }};
 
 #[cfg(any(target_os = "android", test))]
@@ -4125,17 +4146,18 @@ mod tests {{
     fn frame_descriptor_layout_is_stable() {{
         assert_eq!(size_of::<NestedSliceV1>(), 16);
         assert_eq!(align_of::<NestedSliceV1>(), 4);
-        let armv7 = cfg!(target_pointer_width = "32");
-        assert_eq!(size_of::<PavoSliceV1>(), if armv7 {{ 20 }} else {{ 24 }});
-        assert_eq!(size_of::<PavoFrameFieldV1>(), if armv7 {{ 28 }} else {{ 32 }});
+        let is_32_bit = cfg!(target_pointer_width = "32");
+        let is_x86 = cfg!(target_arch = "x86");
+        assert_eq!(size_of::<PavoSliceV1>(), if is_32_bit {{ 20 }} else {{ 24 }});
+        assert_eq!(size_of::<PavoFrameFieldV1>(), if is_32_bit {{ 28 }} else {{ 32 }});
         assert_eq!(
             offset_of!(PavoSliceV1, payload_bytes),
-            if armv7 {{ 16 }} else {{ 20 }}
+            if is_32_bit {{ 16 }} else {{ 20 }}
         );
-        assert_eq!(size_of::<PavoGles2FrameV1>(), 48);
+        assert_eq!(size_of::<PavoGles2FrameV1>(), if is_x86 {{ 40 }} else {{ 48 }});
         assert_eq!(align_of::<PavoGles2FrameV1>(), 8);
-        assert_eq!(offset_of!(PavoGles2FrameV1, frame_id), 16);
-        assert_eq!(offset_of!(PavoGles2FrameV1, fields), 40);
+        assert_eq!(offset_of!(PavoGles2FrameV1, frame_id), if is_x86 {{ 12 }} else {{ 16 }});
+        assert_eq!(offset_of!(PavoGles2FrameV1, fields), if is_x86 {{ 36 }} else {{ 40 }});
     }}
 
     #[test]
@@ -4665,7 +4687,7 @@ def main() -> None:
         atomic_write(lib, lib_text)
     if not module.exists() or module.read_text(encoding="utf-8") != generated:
         atomic_write(module, generated)
-    print("Installed schema-derived Rust Frame v1 ABI descriptor, validator and ARMv7 layout assertions.")
+print("Installed schema-derived Rust Frame v1 ABI descriptor, validator and ARMv7/i686 layout assertions.")
 
 
 if __name__ == "__main__":

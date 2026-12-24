@@ -1096,6 +1096,8 @@ def main() -> None:
         fail("Frame ABI v1 wire schema must contain 25 nested record layouts")
     if wire.get("descriptor_layout", {}).get("PavoGles2FrameV1", {}).get("size_armv7") != 48:
         fail("Frame ABI v1 ARMv7 descriptor size must be 48 bytes")
+    if wire.get("descriptor_layout", {}).get("PavoGles2FrameV1", {}).get("size_x86") != 40:
+        fail("Frame ABI v1 i686 descriptor size must be 40 bytes")
     tags = wire.get("value_type_ids", {})
     if sorted(tags.values()) != list(range(1, 37)) or len(set(tags.values())) != 36:
         fail("Frame ABI v1 numeric value tags must be unique and contiguous 1..36")

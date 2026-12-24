@@ -9,6 +9,8 @@ pub const MAX_FIELD_BYTES: u64 = 8 * 1024 * 1024;
 pub const MAX_FRAME_BYTES: u64 = 16 * 1024 * 1024;
 pub const MAX_DRAWABLE_DIMENSION: u32 = 16384;
 pub const MAX_SCREEN_QUADS: usize = 256;
+pub const MAX_DYNAMIC_LIGHTS: usize = 16;
+pub const MAX_EMISSIVE_LAYERS: usize = 32;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -135,6 +137,9 @@ impl OwnedFrameField {
     pub fn new(field_id: u32, element_count: u32, bytes: Vec<u8>) -> Result<Self, FrameError> {
         if field_id == 0 || field_id as usize > FIELD_COUNT {
             return Err(FrameError::FieldOrder);
+        }
+        if field_id == 46 && element_count as usize > MAX_EMISSIVE_LAYERS {
+            return Err(FrameError::FieldTooLarge);
         }
         let index = field_id as usize - 1;
         let expected = (element_count as usize)
@@ -626,6 +631,9 @@ impl FrameArena {
             if payload.value_type != FIELD_VALUE_TYPES[index] {
                 return Err(FrameError::WrongValueType);
             }
+            if id == 46 && payload.element_count as usize > MAX_EMISSIVE_LAYERS {
+                return Err(FrameError::FieldTooLarge);
+            }
             let is_collection = EMPTY_COLLECTION_IDS.contains(&id);
             if FIELD_OPTIONAL[index] && payload.element_count > 1 {
                 return Err(FrameError::InvalidCount);
@@ -801,6 +809,10 @@ const _: () = {
     assert!(offset_of!(PavoFrameFieldV1, field_id) == 0);
     assert!(offset_of!(PavoFrameFieldV1, value_type) == 4);
     assert!(offset_of!(PavoFrameFieldV1, payload) == 8);
+};
+
+#[cfg(any(target_arch = "arm", target_pointer_width = "64"))]
+const _: () = {
     assert!(size_of::<PavoGles2FrameV1>() == 48);
     assert!(align_of::<PavoGles2FrameV1>() == 8);
     assert!(offset_of!(PavoGles2FrameV1, struct_size) == 0);
@@ -812,6 +824,23 @@ const _: () = {
     assert!(offset_of!(PavoGles2FrameV1, field_count) == 32);
     assert!(offset_of!(PavoGles2FrameV1, frame_flags) == 36);
     assert!(offset_of!(PavoGles2FrameV1, fields) == 40);
+};
+
+#[cfg(target_arch = "x86")]
+const _: () = {
+    // i686 uses 4-byte natural alignment for u64 and pointers. The explicit
+    // descriptor alignment remains 8, matching the native C++ x86 contract.
+    assert!(size_of::<PavoGles2FrameV1>() == 40);
+    assert!(align_of::<PavoGles2FrameV1>() == 8);
+    assert!(offset_of!(PavoGles2FrameV1, struct_size) == 0);
+    assert!(offset_of!(PavoGles2FrameV1, abi_version) == 4);
+    assert!(offset_of!(PavoGles2FrameV1, window_generation) == 8);
+    assert!(offset_of!(PavoGles2FrameV1, frame_id) == 12);
+    assert!(offset_of!(PavoGles2FrameV1, drawable_width) == 20);
+    assert!(offset_of!(PavoGles2FrameV1, drawable_height) == 24);
+    assert!(offset_of!(PavoGles2FrameV1, field_count) == 28);
+    assert!(offset_of!(PavoGles2FrameV1, frame_flags) == 32);
+    assert!(offset_of!(PavoGles2FrameV1, fields) == 36);
 };
 
 #[cfg(any(target_os = "android", test))]
@@ -863,7 +892,7 @@ fn bool32(value: bool) -> u32 {
     if value { 1 } else { 0 }
 }
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(test)]
 fn encode_frame_vertex(out: &mut Vec<u8>, v: &crate::mesher::Vertex) {
     for x in v.pos { out.extend_from_slice(&x.to_le_bytes()); }
     for x in v.uv { out.extend_from_slice(&x.to_le_bytes()); }
@@ -874,7 +903,7 @@ fn encode_frame_vertex(out: &mut Vec<u8>, v: &crate::mesher::Vertex) {
     for x in v.glint_uv { out.extend_from_slice(&x.to_le_bytes()); }
 }
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(test)]
 fn encode_weather_vertex(out: &mut Vec<u8>, v: &crate::weather::Vertex) {
     for x in v.pos { out.extend_from_slice(&x.to_le_bytes()); }
     for x in v.uv { out.extend_from_slice(&x.to_le_bytes()); }
@@ -888,6 +917,12 @@ fn encode_weather_vertex(out: &mut Vec<u8>, v: &crate::weather::Vertex) {
 
 #[cfg(any(target_os = "android", test))]
 fn write_nested_ref(header: &mut [u8], offset: usize, reference: NestedSliceV1) {
+    header[offset..offset + 4].copy_from_slice(&reference.offset.to_le_bytes());
+    header[offset + 4..offset + 8].copy_from_slice(&reference.element_count.to_le_bytes());
+}
+
+#[cfg(any(target_os = "android", test))]
+fn write_nested_ref_raw(header: &mut [u8], offset: usize, reference: NestedSliceRefV1) {
     header[offset..offset + 4].copy_from_slice(&reference.offset.to_le_bytes());
     header[offset + 4..offset + 8].copy_from_slice(&reference.element_count.to_le_bytes());
 }
@@ -922,12 +957,18 @@ fn preflight_wire_records(total_payload_bytes: usize, count: usize, stride: usiz
     Ok(bytes)
 }
 
+#[cfg(test)]
 fn preflight_screen_quads(total_payload_bytes: usize, count: usize) -> Result<usize, FrameError> {
     if count > MAX_SCREEN_QUADS { return Err(FrameError::InvalidCount); }
     preflight_wire_records(total_payload_bytes, count, 200)
 }
 
-#[cfg(any(target_os = "android", test))]
+fn preflight_emissive_layer_count(count: usize) -> Result<(), FrameError> {
+    if count > MAX_EMISSIVE_LAYERS { return Err(FrameError::FieldTooLarge); }
+    Ok(())
+}
+
+#[cfg(test)]
 fn encode_screen_quads(
     bytes: &mut Vec<u8>,
     screen: &[crate::screen_effects::ScreenQuad],
@@ -948,13 +989,116 @@ fn encode_screen_quads(
     }
 }
 
-fn push_frame_field(
-    fields: &mut Vec<OwnedFrameField>,
+#[cfg(any(target_os = "android", test))]
+fn push_frame_field<S: FrameFieldSink>(
+    fields: &mut S,
     total_payload_bytes: &mut usize,
     field: OwnedFrameField,
 ) -> Result<(), FrameError> {
     let next_total = preflight_frame_payload(*total_payload_bytes, field.bytes.len())?;
-    fields.push(field);
+    fields.push_field(field)?;
+    *total_payload_bytes = next_total;
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", test))]
+fn push_frame_bytes<S: FrameFieldSink>(
+    fields: &mut S,
+    total_payload_bytes: &mut usize,
+    field_id: u32,
+    element_count: u32,
+    bytes: &[u8],
+) -> Result<(), FrameError> {
+    let next_total = preflight_frame_payload(*total_payload_bytes, bytes.len())?;
+    fields.push_bytes(field_id, element_count, bytes)?;
+    *total_payload_bytes = next_total;
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", test))]
+fn append_stack_bytes(destination: &mut [u8], offset: &mut usize, bytes: &[u8]) -> Result<(), FrameError> {
+    let end = (*offset).checked_add(bytes.len()).ok_or(FrameError::InvalidStride)?;
+    let target = destination.get_mut(*offset..end).ok_or(FrameError::InvalidStride)?;
+    target.copy_from_slice(bytes);
+    *offset = end;
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", test))]
+fn encode_frame_vertex_into(out: &mut [u8], vertex: &crate::mesher::Vertex) -> Result<(), FrameError> {
+    if out.len() != 44 { return Err(FrameError::InvalidStride); }
+    let mut offset = 0usize;
+    for value in vertex.pos { append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }
+    for value in vertex.uv { append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }
+    append_stack_bytes(out, &mut offset, &vertex.layer.to_le_bytes())?;
+    append_stack_bytes(out, &mut offset, &vertex.color.to_le_bytes())?;
+    append_stack_bytes(out, &mut offset, &vertex.light.to_le_bytes())?;
+    for value in vertex.normal { append_stack_bytes(out, &mut offset, &[value as u8])?; }
+    for value in vertex.glint_uv { append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }
+    if offset != out.len() { return Err(FrameError::InvalidStride); }
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", test))]
+fn encode_weather_vertex_into(out: &mut [u8], vertex: &crate::weather::Vertex) -> Result<(), FrameError> {
+    if out.len() != 80 { return Err(FrameError::InvalidStride); }
+    let mut offset = 0usize;
+    for value in vertex.pos { append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }
+    for value in vertex.uv { append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }
+    for value in vertex.rect { append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }
+    for value in vertex.animation { append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }
+    for value in vertex.bases { append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }
+    append_stack_bytes(out, &mut offset, &vertex.color.to_le_bytes())?;
+    append_stack_bytes(out, &mut offset, &vertex.light.to_le_bytes())?;
+    append_stack_bytes(out, &mut offset, &vertex.snow.to_le_bytes())?;
+    if offset != out.len() { return Err(FrameError::InvalidStride); }
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", test))]
+fn encode_screen_quad_into(out: &mut [u8], quad: &crate::screen_effects::ScreenQuad) -> Result<(), FrameError> {
+    if out.len() != 200 { return Err(FrameError::InvalidStride); }
+    let mut offset = 0usize;
+    for vertex in &quad.vertices {
+        for value in vertex.pos { append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }
+        for value in vertex.uv { append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }
+        for value in vertex.rect { append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }
+        for value in vertex.color { append_stack_bytes(out, &mut offset, &value.to_le_bytes())?; }
+    }
+    let blend = match quad.blend {
+        crate::screen_effects::Blend::Alpha => 0u32,
+        crate::screen_effects::Blend::Vignette => 1u32,
+    };
+    append_stack_bytes(out, &mut offset, &blend.to_le_bytes())?;
+    append_stack_bytes(out, &mut offset, &quad.sampling.to_le_bytes())?;
+    if offset != out.len() { return Err(FrameError::InvalidStride); }
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", test))]
+fn push_frame_generated<S: FrameFieldSink, F>(
+    fields: &mut S, total_payload_bytes: &mut usize,
+    field_id: u32, element_count: usize, stride: usize, fill: F,
+) -> Result<(), FrameError>
+where F: FnOnce(&mut FramePayloadWriter<'_>) -> Result<(), FrameError> {
+    let element_count_u32 = checked_wire_count(element_count)?;
+    let payload_bytes = checked_wire_bytes(element_count, stride)?;
+    let next_total = preflight_frame_payload(*total_payload_bytes, payload_bytes)?;
+    fields.push_generated(field_id, element_count_u32, payload_bytes, fill)?;
+    *total_payload_bytes = next_total;
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", test))]
+fn push_frame_generated_payload<S: FrameFieldSink, F>(
+    fields: &mut S, total_payload_bytes: &mut usize,
+    field_id: u32, element_count: usize, payload_bytes: usize, fill: F,
+) -> Result<(), FrameError>
+where F: FnOnce(&mut FramePayloadWriter<'_>) -> Result<(), FrameError> {
+    let element_count_u32 = checked_wire_count(element_count)?;
+    if payload_bytes as u64 > MAX_FIELD_BYTES { return Err(FrameError::FieldTooLarge); }
+    let next_total = preflight_frame_payload(*total_payload_bytes, payload_bytes)?;
+    fields.push_generated(field_id, element_count_u32, payload_bytes, fill)?;
     *total_payload_bytes = next_total;
     Ok(())
 }
@@ -964,6 +1108,7 @@ fn reserve_wire_bytes(out: &mut Vec<u8>, additional: usize) -> Result<(), FrameE
     out.try_reserve_exact(additional).map_err(|_| FrameError::FieldTooLarge)
 }
 
+#[cfg(test)]
 fn reserve_wire_records(out: &mut Vec<u8>, count: usize, stride: usize) -> Result<u32, FrameError> {
     let count_u32 = checked_wire_count(count)?;
     let bytes = checked_wire_bytes(count, stride)?;
@@ -971,12 +1116,12 @@ fn reserve_wire_records(out: &mut Vec<u8>, count: usize, stride: usize) -> Resul
     Ok(count_u32)
 }
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(test)]
 fn encode_hud(frame: &crate::gfx::Frame<'_>) -> Result<Vec<u8>, FrameError> {
     encode_hud_batch(frame.hud)
 }
 
-#[cfg(any(target_os = "android", test))]
+#[cfg(test)]
 fn encode_hud_batch(hud: &crate::hud::HudBatch) -> Result<Vec<u8>, FrameError> {
     if !hud.inline_profiles.is_empty() { return Err(FrameError::InvalidCount); }
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 84])?;
@@ -1051,6 +1196,110 @@ fn encode_hud_batch(hud: &crate::hud::HudBatch) -> Result<Vec<u8>, FrameError> {
 }
 
 #[cfg(any(target_os = "android", test))]
+fn encode_hud_batch_into(
+    out: &mut FramePayloadWriter<'_>, hud: &crate::hud::HudBatch,
+) -> Result<(), FrameError> {
+    let mut header = [0u8; 84];
+    out.write(&header)?;
+
+    let vertex_ref = if hud.vertices.is_empty() {
+        NestedSliceRefV1 { offset: 0, element_count: 0 }
+    } else {
+        out.align_eight()?;
+        let offset = u32::try_from(out.position()).map_err(|_| FrameError::FieldTooLarge)?;
+        for vertex in &hud.vertices {
+            let mut record = [0u8; 36];
+            let mut cursor = 0usize;
+            for value in vertex.pos { append_stack_bytes(&mut record, &mut cursor, &value.to_le_bytes())?; }
+            for value in vertex.uv { append_stack_bytes(&mut record, &mut cursor, &value.to_le_bytes())?; }
+            append_stack_bytes(&mut record, &mut cursor, &vertex.color.to_le_bytes())?;
+            append_stack_bytes(&mut record, &mut cursor, &vertex.depth.to_le_bytes())?;
+            for value in vertex.glint_uv { append_stack_bytes(&mut record, &mut cursor, &value.to_le_bytes())?; }
+            append_stack_bytes(&mut record, &mut cursor, &vertex.text.to_le_bytes())?;
+            if cursor != record.len() { return Err(FrameError::InvalidStride); }
+            out.write(&record)?;
+        }
+        NestedSliceRefV1 { offset, element_count: checked_wire_count(hud.vertices.len())? }
+    };
+
+    let patch_rgba_start = out.position();
+    for patch in &hud.patches {
+        out.align_eight()?;
+        out.write(&patch.rgba)?;
+    }
+    let patch_ref = if hud.patches.is_empty() {
+        NestedSliceRefV1 { offset: 0, element_count: 0 }
+    } else {
+        out.align_eight()?;
+        let offset = u32::try_from(out.position()).map_err(|_| FrameError::FieldTooLarge)?;
+        let mut rgba_cursor = patch_rgba_start;
+        for patch in &hud.patches {
+            let rgba_offset = if patch.rgba.is_empty() {
+                0u32
+            } else {
+                rgba_cursor = align_wire_offset(rgba_cursor)?;
+                let value = u32::try_from(rgba_cursor).map_err(|_| FrameError::FieldTooLarge)?;
+                rgba_cursor = rgba_cursor.checked_add(patch.rgba.len()).ok_or(FrameError::FieldTooLarge)?;
+                value
+            };
+            let rgba_bytes = u32::try_from(patch.rgba.len()).map_err(|_| FrameError::FieldTooLarge)?;
+            let mut record = [0u8; 24];
+            record[0..4].copy_from_slice(&patch.x.to_le_bytes());
+            record[4..8].copy_from_slice(&patch.y.to_le_bytes());
+            record[8..12].copy_from_slice(&patch.width.to_le_bytes());
+            record[12..16].copy_from_slice(&patch.height.to_le_bytes());
+            record[16..20].copy_from_slice(&rgba_offset.to_le_bytes());
+            record[20..24].copy_from_slice(&rgba_bytes.to_le_bytes());
+            out.write(&record)?;
+        }
+        NestedSliceRefV1 { offset, element_count: checked_wire_count(hud.patches.len())? }
+    };
+
+    let blend_ref = if hud.blends.is_empty() {
+        NestedSliceRefV1 { offset: 0, element_count: 0 }
+    } else {
+        out.align_eight()?;
+        let offset = u32::try_from(out.position()).map_err(|_| FrameError::FieldTooLarge)?;
+        for (range, blend) in &hud.blends {
+            let (tag, scissor) = match blend {
+                crate::hud::Blend::Alpha => (0u32, [0u32; 4]),
+                crate::hud::Blend::Invert => (1u32, [0u32; 4]),
+                crate::hud::Blend::Additive => (2u32, [0u32; 4]),
+                crate::hud::Blend::Depth(rect) => (3u32, *rect),
+                crate::hud::Blend::Vignette => (4u32, [0u32; 4]),
+                crate::hud::Blend::EndPortal => (5u32, [0u32; 4]),
+            };
+            let mut record = [0u8; 28];
+            record[0..4].copy_from_slice(&range.start.to_le_bytes());
+            record[4..8].copy_from_slice(&range.end.to_le_bytes());
+            record[8..12].copy_from_slice(&tag.to_le_bytes());
+            for (index, value) in scissor.iter().enumerate() {
+                let at = 12 + index * 4;
+                record[at..at + 4].copy_from_slice(&value.to_le_bytes());
+            }
+            out.write(&record)?;
+        }
+        NestedSliceRefV1 { offset, element_count: checked_wire_count(hud.blends.len())? }
+    };
+
+    write_nested_ref_raw(&mut header, 0, vertex_ref);
+    header[8..12].copy_from_slice(&hud.scale.to_le_bytes());
+    header[12..16].copy_from_slice(&hud.width.to_le_bytes());
+    header[16..20].copy_from_slice(&hud.height.to_le_bytes());
+    write_nested_ref_raw(&mut header, 20, patch_ref);
+    write_nested_ref_raw(&mut header, 28, blend_ref);
+    for (index, value) in hud.end_portal.sprites.iter().flatten().enumerate() {
+        let at = 36 + index * 4;
+        header[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    header[68..72].copy_from_slice(&hud.end_portal.game_time.to_le_bytes());
+    header[72..76].copy_from_slice(&hud.glint_alpha.to_le_bytes());
+    header[76..80].copy_from_slice(&hud.game_time.to_le_bytes());
+    header[80..84].copy_from_slice(&hud.blur_at.to_le_bytes());
+    out.write_at(0, &header)
+}
+
+#[cfg(test)]
 fn encode_clouds(input: Option<&crate::clouds::Input<'_>>) -> Result<(u32, Vec<u8>), FrameError> {
     let Some(input) = input else { return Ok((0, Vec::new())); };
     let (width, height, bitmap) = input.texture;
@@ -1084,6 +1333,39 @@ fn encode_clouds(input: Option<&crate::clouds::Input<'_>>) -> Result<(u32, Vec<u
 }
 
 #[cfg(any(target_os = "android", test))]
+fn encode_clouds_into(
+    out: &mut FramePayloadWriter<'_>, input: &crate::clouds::Input<'_>,
+) -> Result<(), FrameError> {
+    let (width, height, bitmap) = input.texture;
+    let mut header = [0u8; 88];
+    out.write(&header)?;
+    out.align_eight()?;
+    let bitmap_offset = u32::try_from(out.position()).map_err(|_| FrameError::FieldTooLarge)?;
+    for value in bitmap { out.write(&[u8::from(*value)])?; }
+    header[0..4].copy_from_slice(&width.to_le_bytes());
+    header[4..8].copy_from_slice(&height.to_le_bytes());
+    header[8..12].copy_from_slice(&bitmap_offset.to_le_bytes());
+    header[12..16].copy_from_slice(&checked_wire_count(bitmap.len())?.to_le_bytes());
+    for (index, value) in input.uv.iter().enumerate() {
+        let at = 16 + index * 4;
+        header[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    for (index, value) in [input.camera.x, input.camera.y, input.camera.z].iter().enumerate() {
+        let at = 24 + index * 8;
+        header[at..at + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    header[48..56].copy_from_slice(&input.time.to_le_bytes());
+    header[56..64].copy_from_slice(&input.partial_tick.to_le_bytes());
+    header[64..68].copy_from_slice(&input.range.to_le_bytes());
+    header[68..72].copy_from_slice(&bool32(input.fast).to_le_bytes());
+    for (index, value) in input.color.iter().enumerate() {
+        let at = 72 + index * 4;
+        header[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    out.write_at(0, &header)
+}
+
+#[cfg(test)]
 fn encode_lightning(input: &crate::gfx::lightning::Input<'_>) -> Result<Vec<u8>, FrameError> {
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 16])?;
     let bolt_count = checked_wire_count(input.bolts.len())?;
@@ -1105,6 +1387,34 @@ fn encode_lightning(input: &crate::gfx::lightning::Input<'_>) -> Result<Vec<u8>,
 }
 
 #[cfg(any(target_os = "android", test))]
+fn encode_lightning_into(
+    out: &mut FramePayloadWriter<'_>, input: &crate::gfx::lightning::Input<'_>,
+) -> Result<(), FrameError> {
+    let bolt_count = checked_wire_count(input.bolts.len())?;
+    let mut header = [0u8; 16];
+    out.write(&header)?;
+    let bolt_ref = if input.bolts.is_empty() {
+        NestedSliceRefV1 { offset: 0, element_count: 0 }
+    } else {
+        out.align_eight()?;
+        let offset = u32::try_from(out.position()).map_err(|_| FrameError::FieldTooLarge)?;
+        for bolt in input.bolts {
+            let mut record = [0u8; 32];
+            let mut cursor = 0usize;
+            for value in bolt.at { append_stack_bytes(&mut record, &mut cursor, &value.to_le_bytes())?; }
+            append_stack_bytes(&mut record, &mut cursor, &bolt.seed.to_le_bytes())?;
+            if cursor != record.len() { return Err(FrameError::InvalidStride); }
+            out.write(&record)?;
+        }
+        NestedSliceRefV1 { offset, element_count: bolt_count }
+    };
+    write_nested_ref_raw(&mut header, 0, bolt_ref);
+    header[8..12].copy_from_slice(&input.uv[0].to_le_bytes());
+    header[12..16].copy_from_slice(&input.uv[1].to_le_bytes());
+    out.write_at(0, &header)
+}
+
+#[cfg(test)]
 fn encode_border(border: Option<&crate::gfx::BorderDraw>) -> Result<(u32, Vec<u8>), FrameError> {
     let Some(border) = border else { return Ok((0, Vec::new())); };
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 364])?;
@@ -1137,6 +1447,41 @@ fn encode_border(border: Option<&crate::gfx::BorderDraw>) -> Result<(u32, Vec<u8
 }
 
 #[cfg(any(target_os = "android", test))]
+fn encode_border_into(
+    out: &mut FramePayloadWriter<'_>, border: &crate::gfx::BorderDraw,
+) -> Result<(), FrameError> {
+    let mut header = [0u8; 364];
+    out.write(&header)?;
+    let side_ref = if border.sides.is_empty() {
+        NestedSliceRefV1 { offset: 0, element_count: 0 }
+    } else {
+        out.align_eight()?;
+        let offset = u32::try_from(out.position()).map_err(|_| FrameError::FieldTooLarge)?;
+        for side in &border.sides {
+            let side = u32::try_from(*side).map_err(|_| FrameError::InvalidCount)?;
+            out.write(&side.to_le_bytes())?;
+        }
+        NestedSliceRefV1 { offset, element_count: checked_wire_count(border.sides.len())? }
+    };
+    for (index, vertex) in border.vertices.iter().flatten().enumerate() {
+        let at = index * 4;
+        header[at..at + 4].copy_from_slice(&vertex.to_le_bytes());
+    }
+    header[320..324].copy_from_slice(&u32::from(border.rebuilt).to_le_bytes());
+    for (index, value) in border.transforms.color.iter().enumerate() {
+        let at = 324 + index * 4;
+        header[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    for (index, value) in border.transforms.model_offset.iter().enumerate() {
+        let at = 340 + index * 4;
+        header[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    header[352..356].copy_from_slice(&border.transforms.texture_offset.to_le_bytes());
+    write_nested_ref_raw(&mut header, 356, side_ref);
+    out.write_at(0, &header)
+}
+
+#[cfg(test)]
 fn encode_post_effects(
     request: &crate::post_chain::Request<'_>, root_token: u32,
 ) -> Result<Vec<u8>, FrameError> {
@@ -1169,6 +1514,52 @@ fn encode_post_effects(
     Ok(out)
 }
 
+#[cfg(any(target_os = "android", test))]
+fn encode_post_effects_into(
+    out: &mut FramePayloadWriter<'_>, request: &crate::post_chain::Request<'_>, root_token: u32,
+) -> Result<(), FrameError> {
+    let mut header = [0u8; 52];
+    out.write(&header)?;
+    let strings_start = out.position();
+    for effect in request.effects {
+        out.align_eight()?;
+        out.write(effect.as_bytes())?;
+    }
+    let effect_ref = if request.effects.is_empty() {
+        NestedSliceRefV1 { offset: 0, element_count: 0 }
+    } else {
+        out.align_eight()?;
+        let offset = u32::try_from(out.position()).map_err(|_| FrameError::FieldTooLarge)?;
+        let mut string_cursor = strings_start;
+        for effect in request.effects {
+            string_cursor = align_wire_offset(string_cursor)?;
+            let string_offset = u32::try_from(string_cursor).map_err(|_| FrameError::FieldTooLarge)?;
+            let string_length = u32::try_from(effect.len()).map_err(|_| FrameError::FieldTooLarge)?;
+            string_cursor = string_cursor.checked_add(effect.len()).ok_or(FrameError::FieldTooLarge)?;
+            let mut record = [0u8; 8];
+            record[0..4].copy_from_slice(&string_offset.to_le_bytes());
+            record[4..8].copy_from_slice(&string_length.to_le_bytes());
+            out.write(&record)?;
+        }
+        NestedSliceRefV1 { offset, element_count: checked_wire_count(request.effects.len())? }
+    };
+    write_nested_ref_raw(&mut header, 0, effect_ref);
+    header[8..12].copy_from_slice(&root_token.to_le_bytes());
+    header[12..16].copy_from_slice(&request.menu_blur_radius.to_le_bytes());
+    for (index, value) in request.globals.camera_block_pos.iter().enumerate() {
+        let at = 16 + index * 4;
+        header[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    header[28..32].copy_from_slice(&request.globals.glint_alpha.to_le_bytes());
+    for (index, value) in request.globals.camera_offset.iter().enumerate() {
+        let at = 32 + index * 4;
+        header[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    header[44..48].copy_from_slice(&request.globals.game_time.to_le_bytes());
+    header[48..52].copy_from_slice(&u32::from(request.globals.use_rgss).to_le_bytes());
+    out.write_at(0, &header)
+}
+
 pub fn decode_entity_vertices(bytes: &[u8], element_count: u32) -> Result<Vec<crate::mesher::Vertex>, FrameError> {
     const STRIDE: usize = 44;
     let count = usize::try_from(element_count).map_err(|_| FrameError::FieldTooLarge)?;
@@ -1198,8 +1589,9 @@ pub fn decode_dynamic_lights(bytes: &[u8], element_count: u32) -> Result<Vec<[f3
     let expected = count.checked_mul(STRIDE).ok_or(FrameError::FieldTooLarge)?;
     if bytes.len() != expected { return Err(FrameError::InvalidStride); }
     let mut output = Vec::new();
-    output.try_reserve_exact(count.min(16)).map_err(|_| FrameError::FieldTooLarge)?;
-    for record in bytes.chunks_exact(STRIDE).take(16) {
+    if count > MAX_DYNAMIC_LIGHTS { return Err(FrameError::FieldTooLarge); }
+    output.try_reserve_exact(count.min(MAX_DYNAMIC_LIGHTS)).map_err(|_| FrameError::FieldTooLarge)?;
+    for record in bytes.chunks_exact(STRIDE).take(MAX_DYNAMIC_LIGHTS) {
         let read_f32 = |offset: usize| { let mut raw = [0u8; 4]; raw.copy_from_slice(&record[offset..offset + 4]); f32::from_le_bytes(raw) };
         output.push([read_f32(0), read_f32(4), read_f32(8), read_f32(12)]);
     }
@@ -1654,6 +2046,653 @@ fn preflight_colored_light_count(count: usize) -> Result<(), FrameError> {
     Ok(())
 }
 
+fn preflight_dynamic_light_count(count: usize) -> Result<(), FrameError> {
+    if count > MAX_DYNAMIC_LIGHTS { return Err(FrameError::FieldTooLarge); }
+    Ok(())
+}
+
+// Fixed-size, allocation-free first pass. It computes every top-level field's
+// exact wire length and aligned arena offset before encode_frame allocates the
+// final arena or begins constructing individual field payloads.
+#[cfg(any(target_os = "android", test))]
+#[derive(Clone, Copy, Default)]
+struct FrameFieldLayout {
+    element_count: u32,
+    payload_bytes: usize,
+    offset: usize,
+}
+
+#[cfg(any(target_os = "android", test))]
+#[derive(Clone, Copy)]
+struct FrameLayout {
+    fields: [FrameFieldLayout; FIELD_COUNT],
+    storage_bytes: usize,
+    aggregate_bytes: usize,
+}
+
+#[cfg(any(target_os = "android", test))]
+struct FrameArenaWriter {
+    window_generation: u32,
+    frame_id: u64,
+    drawable_width: u32,
+    drawable_height: u32,
+    layout: FrameLayout,
+    storage: Vec<AlignedBytes>,
+    fields: Vec<PavoFrameFieldV1>,
+    next_field: usize,
+}
+
+#[cfg(any(target_os = "android", test))]
+enum FramePayloadStorage<'a> {
+    #[cfg(test)]
+    Owned(&'a mut [u8]),
+    Arena(&'a mut [AlignedBytes], usize),
+}
+
+#[cfg(any(target_os = "android", test))]
+struct FramePayloadWriter<'a> {
+    storage: FramePayloadStorage<'a>,
+    length: usize,
+    written: usize,
+}
+
+#[cfg(any(target_os = "android", test))]
+impl<'a> FramePayloadWriter<'a> {
+    #[cfg(test)]
+    fn owned(bytes: &'a mut [u8]) -> Self {
+        Self { length: bytes.len(), written: 0, storage: FramePayloadStorage::Owned(bytes) }
+    }
+
+    fn arena(storage: &'a mut [AlignedBytes], offset: usize, length: usize) -> Self {
+        Self { length, written: 0, storage: FramePayloadStorage::Arena(storage, offset) }
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<(), FrameError> {
+        let end = self.written.checked_add(bytes.len()).ok_or(FrameError::InvalidStride)?;
+        if end > self.length { return Err(FrameError::InvalidStride); }
+        self.write_at(self.written, bytes)?;
+        self.written = end;
+        Ok(())
+    }
+
+    fn write_at(&mut self, offset: usize, bytes: &[u8]) -> Result<(), FrameError> {
+        let end = offset.checked_add(bytes.len()).ok_or(FrameError::InvalidStride)?;
+        if end > self.length { return Err(FrameError::InvalidStride); }
+        match &mut self.storage {
+            #[cfg(test)]
+            FramePayloadStorage::Owned(destination) => {
+                destination[offset..end].copy_from_slice(bytes);
+            }
+            FramePayloadStorage::Arena(storage, base_offset) => {
+                let mut copied = 0usize;
+                while copied < bytes.len() {
+                    let absolute = base_offset.checked_add(offset)
+                        .and_then(|value| value.checked_add(copied)).ok_or(FrameError::FrameTooLarge)?;
+                    let chunk_index = absolute / size_of::<AlignedBytes>();
+                    let chunk_offset = absolute % size_of::<AlignedBytes>();
+                    let amount = (size_of::<AlignedBytes>() - chunk_offset).min(bytes.len() - copied);
+                    let chunk = storage.get_mut(chunk_index).ok_or(FrameError::FrameTooLarge)?;
+                    chunk.0[chunk_offset..chunk_offset + amount]
+                        .copy_from_slice(&bytes[copied..copied + amount]);
+                    copied += amount;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn position(&self) -> usize { self.written }
+
+    fn align_eight(&mut self) -> Result<(), FrameError> {
+        let aligned = self.written.checked_add(7).ok_or(FrameError::FieldTooLarge)? & !7;
+        const ZEROES: [u8; 8] = [0; 8];
+        self.write(&ZEROES[..aligned - self.written])
+    }
+
+    fn finish(self) -> Result<(), FrameError> {
+        if self.written != self.length { return Err(FrameError::InvalidStride); }
+        Ok(())
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+fn validate_frame_field_metadata(
+    field_id: u32, value_type: u32, element_count: u32, payload_bytes: usize,
+    index: usize, expected: FrameFieldLayout,
+) -> Result<(), FrameError> {
+    if field_id != index as u32 + 1 { return Err(FrameError::FieldOrder); }
+    if value_type != FIELD_VALUE_TYPES[index] { return Err(FrameError::WrongValueType); }
+    if element_count != expected.element_count { return Err(FrameError::InvalidCount); }
+    if payload_bytes != expected.payload_bytes { return Err(FrameError::InvalidStride); }
+    if payload_bytes as u64 > MAX_FIELD_BYTES { return Err(FrameError::FieldTooLarge); }
+    if expected.offset % 8 != 0 { return Err(FrameError::MisalignedPayload); }
+    if field_id == 56 && element_count as usize > MAX_SCREEN_QUADS { return Err(FrameError::InvalidCount); }
+    let is_collection = EMPTY_COLLECTION_IDS.contains(&field_id);
+    if FIELD_OPTIONAL[index] && element_count > 1 { return Err(FrameError::InvalidCount); }
+    if !FIELD_OPTIONAL[index] && !is_collection && element_count != 1 {
+        return Err(if element_count == 0 { FrameError::NullPayload } else { FrameError::InvalidCount });
+    }
+    let expected_bytes = (element_count as usize)
+        .checked_mul(FIELD_STRIDES[index] as usize).ok_or(FrameError::FieldTooLarge)?;
+    let composite = COMPOSITE_FIELD_IDS.contains(&field_id);
+    if (composite && expected_bytes > payload_bytes) || (!composite && expected_bytes != payload_bytes) {
+        return Err(FrameError::InvalidStride);
+    }
+    if element_count == 0 && !FIELD_OPTIONAL[index] && !is_collection {
+        return Err(FrameError::NullPayload);
+    }
+    if element_count == 0 && payload_bytes != 0 { return Err(FrameError::InvalidCount); }
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", test))]
+fn validate_frame_field_content(
+    field_id: u32, value_type: u32, element_count: u32, bytes: &[u8],
+) -> Result<(), FrameError> {
+    if element_count != 0 && value_type == 6 &&
+        read_u32_le(bytes, 0).map_or(true, |value| value > 1) {
+        return Err(FrameError::InvalidCount);
+    }
+    if COMPOSITE_FIELD_IDS.contains(&field_id) && element_count != 0 {
+        validate_composite_payload(field_id, bytes)?;
+    } else if field_id == 56 {
+        validate_screen_quads(bytes)?;
+    } else {
+        validate_finite_spans(field_id, bytes, element_count, FIELD_STRIDES[field_id as usize - 1])?;
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", test))]
+fn validate_frame_field_storage(
+    field_id: u32, value_type: u32, element_count: u32,
+    storage: &[AlignedBytes], expected: FrameFieldLayout,
+) -> Result<(), FrameError> {
+    if COMPOSITE_FIELD_IDS.contains(&field_id) {
+        // Composite sources are validated by their bounded layout preflight;
+        // the native FrameViewV1 reader independently validates every nested span.
+        return Ok(());
+    }
+    let stride = FIELD_STRIDES[field_id as usize - 1] as usize;
+    if stride == 0 || stride > 200 { return Err(FrameError::InvalidStride); }
+    let mut record = [0u8; 200];
+    for record_index in 0..element_count as usize {
+        let record_offset = expected.offset.checked_add(
+            record_index.checked_mul(stride).ok_or(FrameError::FieldTooLarge)?,
+        ).ok_or(FrameError::FieldTooLarge)?;
+        for byte_index in 0..stride {
+            let absolute = record_offset.checked_add(byte_index).ok_or(FrameError::FieldTooLarge)?;
+            record[byte_index] = storage.get(absolute / size_of::<AlignedBytes>())
+                .ok_or(FrameError::FrameTooLarge)?.0[absolute % size_of::<AlignedBytes>()];
+        }
+        validate_frame_field_content(field_id, value_type, 1, &record[..stride])?;
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", test))]
+trait FrameFieldSink {
+    fn push_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError>;
+    fn push_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8]) -> Result<(), FrameError> {
+        self.push_field(OwnedFrameField::new(field_id, element_count, bytes.to_vec())?)
+    }
+    fn push_generated<F>(
+        &mut self, field_id: u32, element_count: u32, payload_bytes: usize, fill: F,
+    ) -> Result<(), FrameError>
+    where F: FnOnce(&mut FramePayloadWriter<'_>) -> Result<(), FrameError>;
+}
+
+#[cfg(any(target_os = "android", test))]
+impl<T: FrameFieldSink + ?Sized> FrameFieldSink for &mut T {
+    fn push_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError> {
+        (**self).push_field(field)
+    }
+    fn push_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8]) -> Result<(), FrameError> {
+        (**self).push_bytes(field_id, element_count, bytes)
+    }
+    fn push_generated<F>(
+        &mut self, field_id: u32, element_count: u32, payload_bytes: usize, fill: F,
+    ) -> Result<(), FrameError>
+    where F: FnOnce(&mut FramePayloadWriter<'_>) -> Result<(), FrameError> {
+        (**self).push_generated(field_id, element_count, payload_bytes, fill)
+    }
+}
+
+#[cfg(test)]
+impl FrameFieldSink for Vec<OwnedFrameField> {
+    fn push_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError> {
+        self.push(field);
+        Ok(())
+    }
+    fn push_generated<F>(
+        &mut self, field_id: u32, element_count: u32, payload_bytes: usize, fill: F,
+    ) -> Result<(), FrameError>
+    where F: FnOnce(&mut FramePayloadWriter<'_>) -> Result<(), FrameError> {
+        let mut bytes = Vec::new();
+        bytes.try_reserve_exact(payload_bytes).map_err(|_| FrameError::FieldTooLarge)?;
+        bytes.resize(payload_bytes, 0);
+        let mut writer = FramePayloadWriter::owned(&mut bytes);
+        fill(&mut writer)?;
+        writer.finish()?;
+        self.push_field(OwnedFrameField::new(field_id, element_count, bytes)?)
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+impl FrameArenaWriter {
+    fn new(
+        layout: FrameLayout,
+        window_generation: u32,
+        frame_id: u64,
+        drawable_width: u32,
+        drawable_height: u32,
+    ) -> Result<Self, FrameError> {
+        Self::new_with_storage_gate(
+            layout, window_generation, frame_id, drawable_width, drawable_height, |_| Ok(())
+        )
+    }
+
+    fn new_with_storage_gate<F>(
+        layout: FrameLayout,
+        window_generation: u32,
+        frame_id: u64,
+        drawable_width: u32,
+        drawable_height: u32,
+        before_payload_storage: F,
+    ) -> Result<Self, FrameError>
+    where F: FnOnce(usize) -> Result<(), FrameError>, {
+        if drawable_width == 0 || drawable_height == 0 ||
+            drawable_width > MAX_DRAWABLE_DIMENSION || drawable_height > MAX_DRAWABLE_DIMENSION {
+            return Err(FrameError::InvalidDimensions);
+        }
+        if layout.aggregate_bytes as u64 > MAX_FRAME_BYTES ||
+            layout.storage_bytes % size_of::<AlignedBytes>() != 0 {
+            return Err(FrameError::FrameTooLarge);
+        }
+
+        // Reserve the small descriptor array before the single final payload arena.
+        let mut fields = Vec::new();
+        fields.try_reserve_exact(FIELD_COUNT).map_err(|_| FrameError::FrameTooLarge)?;
+        let storage_len = layout.storage_bytes / size_of::<AlignedBytes>();
+        // Observe/inject the exact request before the fallible final Vec reservation.
+        before_payload_storage(storage_len.checked_mul(size_of::<AlignedBytes>())
+            .ok_or(FrameError::FrameTooLarge)?)?;
+        let mut storage = Vec::new();
+        storage.try_reserve_exact(storage_len).map_err(|_| FrameError::FrameTooLarge)?;
+        storage.resize(storage_len, AlignedBytes::default());
+
+        Ok(Self {
+            window_generation,
+            frame_id,
+            drawable_width,
+            drawable_height,
+            layout,
+            storage,
+            fields,
+            next_field: 0,
+        })
+    }
+
+    fn write_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError> {
+        self.write_field_parts(field.field_id, field.value_type, field.element_count, &field.bytes)
+    }
+
+    fn write_field_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8]) -> Result<(), FrameError> {
+        let index = self.next_field;
+        if index >= FIELD_COUNT { return Err(FrameError::BadFieldCount); }
+        let expected_id = index as u32 + 1;
+        if field_id != expected_id { return Err(FrameError::FieldOrder); }
+        self.write_field_parts(field_id, FIELD_VALUE_TYPES[index], element_count, bytes)
+    }
+
+    fn write_field_generated<F>(
+        &mut self, field_id: u32, element_count: u32, payload_bytes: usize, fill: F,
+    ) -> Result<(), FrameError>
+    where F: FnOnce(&mut FramePayloadWriter<'_>) -> Result<(), FrameError> {
+        let index = self.next_field;
+        if index >= FIELD_COUNT { return Err(FrameError::BadFieldCount); }
+        let expected = self.layout.fields[index];
+        validate_frame_field_metadata(
+            field_id, FIELD_VALUE_TYPES[index], element_count, payload_bytes, index, expected,
+        )?;
+        let storage_bytes = self.storage.len().checked_mul(size_of::<AlignedBytes>())
+            .ok_or(FrameError::FrameTooLarge)?;
+        let end = expected.offset.checked_add(payload_bytes).ok_or(FrameError::FrameTooLarge)?;
+        if end > storage_bytes { return Err(FrameError::FrameTooLarge); }
+
+        {
+            let mut destination = FramePayloadWriter::arena(&mut self.storage, expected.offset, payload_bytes);
+            fill(&mut destination)?;
+            destination.finish()?;
+        }
+        validate_frame_field_storage(field_id, FIELD_VALUE_TYPES[index], element_count, &self.storage, expected)?;
+        self.push_field_descriptor(field_id, FIELD_VALUE_TYPES[index], element_count, payload_bytes, expected)
+    }
+
+    fn write_field_parts(
+        &mut self, field_id: u32, value_type: u32, element_count: u32, bytes: &[u8],
+    ) -> Result<(), FrameError> {
+        let index = self.next_field;
+        if index >= FIELD_COUNT { return Err(FrameError::BadFieldCount); }
+        let expected = self.layout.fields[index];
+        validate_frame_field_metadata(field_id, value_type, element_count, bytes.len(), index, expected)?;
+        validate_frame_field_content(field_id, value_type, element_count, bytes)?;
+
+        let storage_bytes = self.storage.len().checked_mul(size_of::<AlignedBytes>())
+            .ok_or(FrameError::FrameTooLarge)?;
+        let end = expected.offset.checked_add(bytes.len()).ok_or(FrameError::FrameTooLarge)?;
+        if end > storage_bytes { return Err(FrameError::FrameTooLarge); }
+        if !bytes.is_empty() {
+            // Write complete aligned chunks through the typed arena; the last
+            // partial chunk keeps its zero padding.
+            let first_chunk = expected.offset / size_of::<AlignedBytes>();
+            for (chunk_index, source) in bytes.chunks(size_of::<AlignedBytes>()).enumerate() {
+                let destination = &mut self.storage[first_chunk + chunk_index].0;
+                destination[..source.len()].copy_from_slice(source);
+            }
+        }
+
+        self.push_field_descriptor(field_id, value_type, element_count, bytes.len(), expected)
+    }
+
+    fn push_field_descriptor(
+        &mut self, field_id: u32, value_type: u32, element_count: u32,
+        payload_bytes: usize, expected: FrameFieldLayout,
+    ) -> Result<(), FrameError> {
+        let index = self.next_field;
+        if index >= FIELD_COUNT { return Err(FrameError::BadFieldCount); }
+        let base = self.storage.as_ptr().cast::<u8>();
+        let data = if element_count == 0 {
+            ptr::null()
+        } else {
+            base.wrapping_add(expected.offset).cast::<c_void>()
+        };
+        self.fields.push(PavoFrameFieldV1 {
+            field_id,
+            value_type,
+            payload: PavoSliceV1 {
+                data,
+                element_count,
+                element_stride: FIELD_STRIDES[index],
+                element_type: value_type,
+                payload_bytes: u32::try_from(payload_bytes).map_err(|_| FrameError::FieldTooLarge)?,
+            },
+        });
+        self.next_field += 1;
+        Ok(())
+    }
+
+    fn finish(self) -> Result<FrameArena, FrameError> {
+        if self.next_field != FIELD_COUNT || self.fields.len() != FIELD_COUNT {
+            return Err(FrameError::BadFieldCount);
+        }
+        let descriptor = PavoGles2FrameV1 {
+            struct_size: size_of::<PavoGles2FrameV1>() as u32,
+            abi_version: ABI_VERSION,
+            window_generation: self.window_generation,
+            frame_id: self.frame_id,
+            drawable_width: self.drawable_width,
+            drawable_height: self.drawable_height,
+            field_count: FIELD_COUNT as u32,
+            frame_flags: 0,
+            fields: self.fields.as_ptr(),
+        };
+        #[cfg(test)]
+        let offsets = std::array::from_fn(|index| self.layout.fields[index].offset);
+        Ok(FrameArena {
+            _storage: self.storage,
+            fields: self.fields,
+            descriptor,
+            #[cfg(test)] offsets,
+        })
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+impl FrameFieldSink for FrameArenaWriter {
+    fn push_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError> {
+        self.write_field(field)
+    }
+    fn push_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8]) -> Result<(), FrameError> {
+        self.write_field_bytes(field_id, element_count, bytes)
+    }
+    fn push_generated<F>(
+        &mut self, field_id: u32, element_count: u32, payload_bytes: usize, fill: F,
+    ) -> Result<(), FrameError>
+    where F: FnOnce(&mut FramePayloadWriter<'_>) -> Result<(), FrameError> {
+        self.write_field_generated(field_id, element_count, payload_bytes, fill)
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+fn nested_payload_end(total: usize, bytes: usize) -> Result<usize, FrameError> {
+    if bytes == 0 { return Ok(total); }
+    if bytes as u64 > MAX_FIELD_BYTES { return Err(FrameError::FieldTooLarge); }
+    let start = total.checked_add(7).ok_or(FrameError::FieldTooLarge)? & !7;
+    let end = start.checked_add(bytes).ok_or(FrameError::FieldTooLarge)?;
+    if end as u64 > MAX_FIELD_BYTES { return Err(FrameError::FieldTooLarge); }
+    Ok(end)
+}
+
+#[cfg(any(target_os = "android", test))]
+fn align_wire_offset(total: usize) -> Result<usize, FrameError> {
+    total.checked_add(7).map(|value| value & !7).ok_or(FrameError::FieldTooLarge)
+}
+
+#[cfg(any(target_os = "android", test))]
+fn hud_payload_len(hud: &crate::hud::HudBatch) -> Result<usize, FrameError> {
+    if !hud.inline_profiles.is_empty() { return Err(FrameError::InvalidCount); }
+    if !hud.scale.is_finite() || !hud.width.is_finite() || !hud.height.is_finite() ||
+        !hud.glint_alpha.is_finite() || !hud.game_time.is_finite() ||
+        !hud.end_portal.game_time.is_finite() || hud.end_portal.sprites.iter().flatten().any(|value| !value.is_finite()) {
+        return Err(FrameError::NonFinite);
+    }
+    checked_wire_count(hud.vertices.len())?;
+    checked_wire_count(hud.patches.len())?;
+    checked_wire_count(hud.blends.len())?;
+    for vertex in &hud.vertices {
+        if vertex.pos.iter().chain(vertex.uv.iter()).chain(std::iter::once(&vertex.depth))
+            .chain(vertex.glint_uv.iter()).any(|value| !value.is_finite()) {
+            return Err(FrameError::NonFinite);
+        }
+    }
+    let mut total = 84usize;
+    total = nested_payload_end(total, checked_wire_bytes(hud.vertices.len(), 36)?)?;
+    for patch in &hud.patches {
+        if patch.width == 0 || patch.height == 0 { return Err(FrameError::InvalidCount); }
+        let pixels = (patch.width as usize).checked_mul(patch.height as usize)
+            .and_then(|value| value.checked_mul(4)).ok_or(FrameError::FieldTooLarge)?;
+        if pixels != patch.rgba.len() { return Err(FrameError::InvalidStride); }
+        total = nested_payload_end(total, patch.rgba.len())?;
+    }
+    total = nested_payload_end(total, checked_wire_bytes(hud.patches.len(), 24)?)?;
+    let mut previous_end = 0u32;
+    for (range, _) in &hud.blends {
+        if range.start >= range.end || range.end as usize > hud.vertices.len() || range.start < previous_end {
+            return Err(FrameError::InvalidCount);
+        }
+        previous_end = range.end;
+    }
+    total = nested_payload_end(total, checked_wire_bytes(hud.blends.len(), 28)?)?;
+    Ok(total)
+}
+
+#[cfg(any(target_os = "android", test))]
+fn clouds_payload_layout(input: Option<&crate::clouds::Input<'_>>) -> Result<(usize, usize), FrameError> {
+    let Some(input) = input else { return Ok((0, 0)); };
+    let (width, height, bitmap) = input.texture;
+    let expected = (*width).checked_mul(*height).ok_or(FrameError::InvalidCount)?;
+    if *width == 0 || *height == 0 || expected as usize != bitmap.len() || bitmap.len() > 65_536 {
+        return Err(FrameError::InvalidCount);
+    }
+    if input.uv.iter().any(|value| !value.is_finite()) ||
+        [input.camera.x, input.camera.y, input.camera.z].iter().any(|value| !value.is_finite()) ||
+        !input.partial_tick.is_finite() || input.color.iter().any(|value| !value.is_finite()) {
+        return Err(FrameError::NonFinite);
+    }
+    checked_wire_count(bitmap.len())?;
+    Ok((1, nested_payload_end(88, bitmap.len())?))
+}
+
+#[cfg(any(target_os = "android", test))]
+fn lightning_payload_len(input: &crate::gfx::lightning::Input<'_>) -> Result<usize, FrameError> {
+    if input.bolts.len() > 32 { return Err(FrameError::FieldTooLarge); }
+    checked_wire_count(input.bolts.len())?;
+    if input.uv.iter().any(|value| !value.is_finite() || !(0.0..=1.0).contains(value)) {
+        return Err(FrameError::NonFinite);
+    }
+    if input.bolts.iter().flat_map(|bolt| bolt.at).any(|value| !value.is_finite()) {
+        return Err(FrameError::NonFinite);
+    }
+    nested_payload_end(16, checked_wire_bytes(input.bolts.len(), 32)?)
+}
+
+#[cfg(any(target_os = "android", test))]
+fn border_payload_layout(border: Option<&crate::gfx::BorderDraw>) -> Result<(usize, usize), FrameError> {
+    let Some(border) = border else { return Ok((0, 0)); };
+    if border.sides.len() > 4 { return Err(FrameError::InvalidCount); }
+    if border.vertices.iter().flatten().any(|value| !value.is_finite()) ||
+        border.transforms.color.iter().chain(border.transforms.model_offset.iter())
+            .chain(std::iter::once(&border.transforms.texture_offset)).any(|value| !value.is_finite()) {
+        return Err(FrameError::NonFinite);
+    }
+    let mut seen = 0u32;
+    for side in &border.sides {
+        if *side >= 4 || (seen & (1u32 << *side)) != 0 { return Err(FrameError::InvalidCount); }
+        seen |= 1u32 << *side;
+    }
+    let bytes = checked_wire_bytes(border.sides.len(), 4)?;
+    Ok((1, nested_payload_end(364, bytes)?))
+}
+
+#[cfg(any(target_os = "android", test))]
+fn post_payload_len(request: &crate::post_chain::Request<'_>) -> Result<usize, FrameError> {
+    if request.effects.len() > 32 { return Err(FrameError::InvalidCount); }
+    if !request.menu_blur_radius.is_finite() || !request.globals.glint_alpha.is_finite() ||
+        request.globals.camera_offset.iter().any(|value| !value.is_finite()) ||
+        !request.globals.game_time.is_finite() { return Err(FrameError::NonFinite); }
+    let mut total = 52usize;
+    for effect in request.effects {
+        if effect.is_empty() || effect.len() > 128 { return Err(FrameError::InvalidCount); }
+        total = nested_payload_end(total, effect.len())?;
+    }
+    nested_payload_end(total, checked_wire_bytes(request.effects.len(), 8)?)
+}
+
+#[cfg(any(target_os = "android", test))]
+fn add_frame_layout_field(
+    fields: &mut [FrameFieldLayout; FIELD_COUNT], total: &mut usize,
+    field_id: u32, element_count: usize, payload_bytes: usize,
+) -> Result<(), FrameError> {
+    if field_id == 0 || field_id as usize > FIELD_COUNT { return Err(FrameError::FieldOrder); }
+    if payload_bytes as u64 > MAX_FIELD_BYTES { return Err(FrameError::FieldTooLarge); }
+    let element_count = checked_wire_count(element_count)?;
+    let offset = total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;
+    let end = offset.checked_add(payload_bytes).ok_or(FrameError::FrameTooLarge)?;
+    fields[field_id as usize - 1] = FrameFieldLayout { element_count, payload_bytes, offset };
+    *total = end;
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", test))]
+fn add_fixed_frame_layout_field(
+    fields: &mut [FrameFieldLayout; FIELD_COUNT], total: &mut usize,
+    field_id: u32, element_count: usize,
+) -> Result<(), FrameError> {
+    if field_id == 0 { return Err(FrameError::FieldOrder); }
+    let stride = *FIELD_STRIDES.get(field_id as usize - 1).ok_or(FrameError::FieldOrder)? as usize;
+    add_frame_layout_field(fields, total, field_id, element_count,
+        checked_wire_bytes(element_count, stride)?)
+}
+
+#[cfg(any(target_os = "android", test))]
+fn frame_layout_for_frame(frame: &crate::gfx::Frame<'_>) -> Result<FrameLayout, FrameError> {
+    let mut fields = [FrameFieldLayout::default(); FIELD_COUNT];
+    let mut total = 0usize;
+    macro_rules! fixed {
+        ($id:expr, $count:expr) => {
+            add_fixed_frame_layout_field(&mut fields, &mut total, $id, $count)?;
+        };
+    }
+    macro_rules! custom {
+        ($id:expr, $count:expr, $bytes:expr) => {
+            add_frame_layout_field(&mut fields, &mut total, $id, $count, $bytes)?;
+        };
+    }
+
+    fixed!(1, 1); fixed!(2, 1); fixed!(3, 1); fixed!(4, 1); fixed!(5, 1);
+    fixed!(6, 1); fixed!(7, 1); fixed!(8, 1); fixed!(9, 1); fixed!(10, 1);
+    fixed!(11, 1); fixed!(12, 1); fixed!(13, 1); fixed!(14, 1); fixed!(15, 1);
+    fixed!(16, 1); fixed!(17, 1);
+    fixed!(18, usize::from(frame.water_plane.is_some()));
+    fixed!(19, 1); fixed!(20, 1); fixed!(21, 1); fixed!(22, 1); fixed!(23, 1);
+    fixed!(24, usize::from(frame.end_sky_sprite.is_some()));
+    fixed!(25, usize::from(frame.environment_fog.is_some()));
+    fixed!(26, 1);
+    fixed!(27, usize::from(frame.fog.is_some()));
+    fixed!(28, 1);
+    fixed!(29, frame.outline.len()); fixed!(30, 1); fixed!(31, 1);
+    fixed!(32, frame.debug_lines.len()); fixed!(33, frame.debug_lines_on_top.len());
+    fixed!(34, frame.debug_crosshair.len());
+    custom!(35, 1, hud_payload_len(frame.hud)?);
+    fixed!(36, 1); fixed!(37, 1); fixed!(38, 1);
+    fixed!(39, frame.entities.len()); fixed!(40, frame.glowing.len());
+    fixed!(41, frame.entity_spans.len()); fixed!(42, frame.weather.len());
+    preflight_dynamic_light_count(frame.dynamic_lights.len())?;
+    fixed!(43, 1); fixed!(44, frame.dynamic_lights.len());
+    preflight_colored_light_count(frame.colored_lights.len())?;
+    fixed!(45, frame.colored_lights.len());
+    preflight_emissive_layer_count(frame.emissive_layers.len())?;
+    fixed!(46, frame.emissive_layers.len());
+    let (cloud_count, cloud_bytes) = clouds_payload_layout(frame.clouds.as_ref())?;
+    custom!(47, cloud_count, cloud_bytes);
+    custom!(48, 1, lightning_payload_len(&frame.lightning)?);
+    fixed!(49, frame.additive.len()); fixed!(50, frame.see_through.len());
+    fixed!(51, frame.shadow_only.len()); fixed!(52, frame.celestial.len());
+    fixed!(53, usize::from(frame.stars.is_some())); fixed!(54, frame.hand.len());
+    fixed!(55, 1);
+    if frame.screen.len() > MAX_SCREEN_QUADS { return Err(FrameError::InvalidCount); }
+    fixed!(56, frame.screen.len()); fixed!(57, 1);
+    let (border_count, border_bytes) = border_payload_layout(frame.border.as_ref())?;
+    custom!(58, border_count, border_bytes);
+    fixed!(59, 1); fixed!(60, 1); fixed!(61, 1); fixed!(62, 1); fixed!(63, 1);
+    fixed!(64, 1); fixed!(65, 1); fixed!(66, 1); fixed!(67, 1);
+    fixed!(68, usize::from(frame.menu_blur.is_some())); fixed!(69, 1); fixed!(70, 1);
+    custom!(71, 1, post_payload_len(&frame.post_effects)?);
+
+    let storage_bytes = total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;
+    let descriptor_bytes = size_of::<PavoFrameFieldV1>().checked_mul(FIELD_COUNT)
+        .ok_or(FrameError::FrameTooLarge)?
+        .checked_add(size_of::<PavoGles2FrameV1>()).ok_or(FrameError::FrameTooLarge)?;
+    let aggregate_bytes = storage_bytes.checked_add(descriptor_bytes).ok_or(FrameError::FrameTooLarge)?;
+    if aggregate_bytes as u64 > MAX_FRAME_BYTES { return Err(FrameError::FrameTooLarge); }
+    Ok(FrameLayout { fields, storage_bytes, aggregate_bytes })
+}
+
+#[cfg(any(target_os = "android", test))]
+fn verify_frame_arena_layout(arena: &FrameArena, layout: &FrameLayout) -> Result<(), FrameError> {
+    let actual_storage_bytes = arena._storage.len().checked_mul(size_of::<AlignedBytes>())
+        .ok_or(FrameError::FrameTooLarge)?;
+    if actual_storage_bytes != layout.storage_bytes || arena.fields.len() != FIELD_COUNT ||
+        layout.aggregate_bytes as u64 > MAX_FRAME_BYTES {
+        return Err(FrameError::InvalidStride);
+    }
+    let base = arena._storage.as_ptr() as usize;
+    for (index, field) in arena.fields.iter().enumerate() {
+        let expected = layout.fields[index];
+        if field.payload.element_count != expected.element_count ||
+            field.payload.payload_bytes as usize != expected.payload_bytes {
+            return Err(FrameError::InvalidStride);
+        }
+        if expected.element_count == 0 {
+            if !field.payload.data.is_null() { return Err(FrameError::InvalidCount); }
+        } else if (field.payload.data as usize).checked_sub(base) != Some(expected.offset) {
+            return Err(FrameError::MisalignedPayload);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(any(target_os = "android", test))]
 pub fn encode_frame(
     frame: &crate::gfx::Frame<'_>,
@@ -1663,26 +2702,68 @@ pub fn encode_frame(
     drawable_height: u32,
     post_root_token: u32,
 ) -> Result<FrameArena, FrameError> {
-    let mut fields = Vec::new();
-    fields.try_reserve_exact(FIELD_COUNT).map_err(|_| FrameError::FrameTooLarge)?;
-    let mut bytes = Vec::new();
+    // Reject aggregate over-budget frames before creating any field payload Vec.
+    if drawable_width == 0 || drawable_height == 0 ||
+        drawable_width > MAX_DRAWABLE_DIMENSION || drawable_height > MAX_DRAWABLE_DIMENSION {
+        return Err(FrameError::InvalidDimensions);
+    }
+    let layout = frame_layout_for_frame(frame)?;
+    let mut writer = FrameArenaWriter::new(
+        layout, window_generation, frame_id, drawable_width, drawable_height,
+    )?;
+    encode_frame_fields(frame, &mut writer, post_root_token)?;
+    let arena = writer.finish()?;
+    verify_frame_arena_layout(&arena, &layout)?;
+    Ok(arena)
+}
+
+#[cfg(any(target_os = "android", test))]
+fn encode_frame_fields<S: FrameFieldSink>(
+    frame: &crate::gfx::Frame<'_>,
+    mut fields: S,
+    post_root_token: u32,
+) -> Result<(), FrameError> {
     let mut accumulated_payload_bytes = 0usize;
 
     // 1 camera
-    bytes.clear(); for x in [frame.camera.x, frame.camera.y, frame.camera.z] { bytes.extend_from_slice(&x.to_le_bytes()); }
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(1, 1, std::mem::take(&mut bytes))?)?;
+    let mut camera_bytes = [0u8; 24];
+    for (index, value) in [frame.camera.x, frame.camera.y, frame.camera.z].into_iter().enumerate() {
+        let offset = index * 8;
+        camera_bytes[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 1, 1, &camera_bytes)?;
     // 2..7 camera angles and first-person flag
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(2, 1, frame.yaw.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(3, 1, frame.pitch.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(4, 1, frame.fov_degrees.to_le_bytes().to_vec())?)?;
-    bytes.clear(); for x in [frame.eye.x, frame.eye.y, frame.eye.z] { bytes.extend_from_slice(&x.to_le_bytes()); }
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(5, 1, std::mem::take(&mut bytes))?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(6, 1, frame.eye_rotation.iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(7, 1, u32::from(frame.first_person).to_le_bytes().to_vec())?)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 2, 1, &frame.yaw.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 3, 1, &frame.pitch.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 4, 1, &frame.fov_degrees.to_le_bytes())?;
+    let mut eye_bytes = [0u8; 24];
+    for (index, value) in [frame.eye.x, frame.eye.y, frame.eye.z].into_iter().enumerate() {
+        let offset = index * 8;
+        eye_bytes[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 5, 1, &eye_bytes)?;
+    let mut eye_rotation_bytes = [0u8; 8];
+    for (index, value) in frame.eye_rotation.iter().enumerate() {
+        let offset = index * 4;
+        eye_rotation_bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 6, 1, &eye_rotation_bytes)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 7, 1, &u32::from(frame.first_person).to_le_bytes())?;
     // 8..10 matrices and sky
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(8, 1, frame.bob.to_cols_array().iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(9, 1, frame.spin.to_cols_array().iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
-    bytes.clear();
+    let mut bob_bytes = [0u8; 64];
+    for (index, value) in frame.bob.to_cols_array().into_iter().enumerate() {
+        let offset = index * 4;
+        bob_bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 8, 1, &bob_bytes)?;
+    let mut spin_bytes = [0u8; 64];
+    for (index, value) in frame.spin.to_cols_array().into_iter().enumerate() {
+        let offset = index * 4;
+        spin_bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 9, 1, &spin_bytes)?;
+    let mut sky_bytes = [0u8; 128];
+    let mut sky_offset = 0usize;
     for group in [
         frame.sky.sky_color.as_slice(), frame.sky.fog_color.as_slice(),
         std::slice::from_ref(&frame.sky.sky_light_factor), frame.sky.sky_light_color.as_slice(),
@@ -1692,162 +2773,331 @@ pub fn encode_frame(
         frame.sky.sunrise_color.as_slice(), frame.sky.cloud_color.as_slice(),
         std::slice::from_ref(&frame.sky.sky_light_level), std::slice::from_ref(&frame.sky.fog_start),
         std::slice::from_ref(&frame.sky.fog_end), std::slice::from_ref(&frame.sky.cloud_fog_end),
-    ] { for x in group { bytes.extend_from_slice(&x.to_le_bytes()); } }
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(10, 1, std::mem::take(&mut bytes))?)?;
+    ] {
+        for x in group {
+            sky_bytes[sky_offset..sky_offset + 4].copy_from_slice(&x.to_le_bytes());
+            sky_offset += 4;
+        }
+    }
+    if sky_offset != sky_bytes.len() { return Err(FrameError::InvalidStride); }
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 10, 1, &sky_bytes)?;
     // 11..28 scalar, optional and fog state
-    bytes.clear(); bytes.extend_from_slice(&frame.shadow_scene_revision.0.to_le_bytes()); bytes.extend_from_slice(&frame.shadow_scene_revision.1.to_le_bytes());
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(11, 1, std::mem::take(&mut bytes))?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(12, 1, u32::from(frame.shadow_cache).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(13, 1, frame.distance.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(14, 1, frame.detail_distance.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(15, 1, u32::from(frame.distant_terrain).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(16, 1, frame.depth_far.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(17, 1, u32::from(frame.underwater).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(18, u32::from(frame.water_plane.is_some()), frame.water_plane.map(|v| v.to_le_bytes().to_vec()).unwrap_or_default())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(19, 1, u32::from(frame.cave_culling).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(20, 1, u32::from(frame.title).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(21, 1, u32::from(frame.sky_blocked).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(22, 1, u32::from(frame.skybox).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(23, 1, u32::from(frame.end_sky).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(24, u32::from(frame.end_sky_sprite.is_some()), frame.end_sky_sprite.map(|v| v.iter().flat_map(|x| x.to_le_bytes()).collect()).unwrap_or_default())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(25, u32::from(frame.environment_fog.is_some()), frame.environment_fog.map(|v| [v.0.to_le_bytes(), v.1.to_le_bytes()].concat()).unwrap_or_default())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(26, 1, frame.water_fog.iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
-    let fog_bytes = frame.fog.as_ref().map(|fog| {
-        let mut out = Vec::with_capacity(40);
-        for x in fog.color { out.extend_from_slice(&x.to_le_bytes()); }
-        for x in [fog.environmental_start, fog.environmental_end, fog.render_distance_start, fog.render_distance_end, fog.sky_end, fog.cloud_end] { out.extend_from_slice(&x.to_le_bytes()); }
-        out
-    }).unwrap_or_default();
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(27, u32::from(frame.fog.is_some()), fog_bytes)?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(28, 1, u32::from(frame.dark_disc).to_le_bytes().to_vec())?)?;
+    let mut shadow_revision_bytes = [0u8; 16];
+    shadow_revision_bytes[0..8].copy_from_slice(&frame.shadow_scene_revision.0.to_le_bytes());
+    shadow_revision_bytes[8..16].copy_from_slice(&frame.shadow_scene_revision.1.to_le_bytes());
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 11, 1, &shadow_revision_bytes)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 12, 1, &u32::from(frame.shadow_cache).to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 13, 1, &frame.distance.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 14, 1, &frame.detail_distance.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 15, 1, &u32::from(frame.distant_terrain).to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 16, 1, &frame.depth_far.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 17, 1, &u32::from(frame.underwater).to_le_bytes())?;
+    let mut water_plane_bytes = [0u8; 4];
+    let water_plane_count = if let Some(value) = frame.water_plane {
+        water_plane_bytes.copy_from_slice(&value.to_le_bytes());
+        1u32
+    } else { 0u32 };
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 18, water_plane_count, &water_plane_bytes[..water_plane_count as usize * 4])?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 19, 1, &u32::from(frame.cave_culling).to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 20, 1, &u32::from(frame.title).to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 21, 1, &u32::from(frame.sky_blocked).to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 22, 1, &u32::from(frame.skybox).to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 23, 1, &u32::from(frame.end_sky).to_le_bytes())?;
+    let mut end_sky_sprite_bytes = [0u8; 16];
+    let end_sky_sprite_count = if let Some(value) = frame.end_sky_sprite {
+        for (index, component) in value.iter().enumerate() {
+            let offset = index * 4;
+            end_sky_sprite_bytes[offset..offset + 4].copy_from_slice(&component.to_le_bytes());
+        }
+        1u32
+    } else { 0u32 };
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 24, end_sky_sprite_count, &end_sky_sprite_bytes[..end_sky_sprite_count as usize * 16])?;
+    let mut environment_fog_bytes = [0u8; 8];
+    let environment_fog_count = if let Some(value) = frame.environment_fog {
+        environment_fog_bytes[0..4].copy_from_slice(&value.0.to_le_bytes());
+        environment_fog_bytes[4..8].copy_from_slice(&value.1.to_le_bytes());
+        1u32
+    } else { 0u32 };
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 25, environment_fog_count, &environment_fog_bytes[..environment_fog_count as usize * 8])?;
+    let mut water_fog_bytes = [0u8; 12];
+    for (index, value) in frame.water_fog.iter().enumerate() {
+        let offset = index * 4;
+        water_fog_bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 26, 1, &water_fog_bytes)?;
+    let mut fog_bytes = [0u8; 40];
+    let fog_count = if let Some(fog) = frame.fog.as_ref() {
+        let mut fog_offset = 0usize;
+        for value in fog.color { append_stack_bytes(&mut fog_bytes, &mut fog_offset, &value.to_le_bytes())?; }
+        for value in [fog.environmental_start, fog.environmental_end, fog.render_distance_start, fog.render_distance_end, fog.sky_end, fog.cloud_end] {
+            append_stack_bytes(&mut fog_bytes, &mut fog_offset, &value.to_le_bytes())?;
+        }
+        if fog_offset != fog_bytes.len() { return Err(FrameError::InvalidStride); }
+        1u32
+    } else { 0u32 };
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 27, fog_count, &fog_bytes[..fog_count as usize * 40])?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 28, 1, &u32::from(frame.dark_disc).to_le_bytes())?;
     // 29..34 outlines and debug geometry
-    bytes.clear();
-    preflight_wire_records(accumulated_payload_bytes, frame.outline.len(), 48)?;
-    let outline_count = reserve_wire_records(&mut bytes, frame.outline.len(), 48)?;
-    for item in &frame.outline { for x in item { bytes.extend_from_slice(&x.to_le_bytes()); } }
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(29, outline_count, std::mem::take(&mut bytes))?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(30, 1, u32::from(frame.outline_after_terrain).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(31, 1, u32::from(frame.outline_high_contrast).to_le_bytes().to_vec())?)?;
+    push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 29, frame.outline.len(), 48, |out| {
+        for item in &frame.outline {
+            let mut destination = [0u8; 48];
+            let mut offset = 0usize;
+            for value in item { append_stack_bytes(&mut destination, &mut offset, &value.to_le_bytes())?; }
+            if offset != destination.len() { return Err(FrameError::InvalidStride); }
+            out.write(&destination)?;
+        }
+        Ok(())
+    })?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 30, 1, &u32::from(frame.outline_after_terrain).to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 31, 1, &u32::from(frame.outline_high_contrast).to_le_bytes())?;
     for (id, lines) in [(32u32, frame.debug_lines), (33, frame.debug_lines_on_top), (34, frame.debug_crosshair)] {
-        bytes.clear();
-        preflight_wire_records(accumulated_payload_bytes, lines.len(), 32)?;
-        let count = reserve_wire_records(&mut bytes, lines.len(), 32)?;
-        for line in lines { for x in line { bytes.extend_from_slice(&x.to_le_bytes()); } }
-        push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(id, count, std::mem::take(&mut bytes))?)?;
+        push_frame_generated(&mut fields, &mut accumulated_payload_bytes, id, lines.len(), 32, |out| {
+            for line in lines {
+                let mut destination = [0u8; 32];
+                let mut offset = 0usize;
+                for value in line { append_stack_bytes(&mut destination, &mut offset, &value.to_le_bytes())?; }
+                if offset != destination.len() { return Err(FrameError::InvalidStride); }
+                out.write(&destination)?;
+            }
+            Ok(())
+        })?;
     }
     // 35 HUD
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(35, 1, encode_hud(frame)?)?)?;
+    push_frame_generated_payload(
+        &mut fields, &mut accumulated_payload_bytes, 35, 1, hud_payload_len(frame.hud)?,
+        |out| encode_hud_batch_into(out, frame.hud),
+    )?;
     // 36..38 glint and lighting mode
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(36, 1, frame.glint_alpha.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(37, 1, frame.glint_ticks.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(38, 1, u32::from(frame.nether_lighting).to_le_bytes().to_vec())?)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 36, 1, &frame.glint_alpha.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 37, 1, &frame.glint_ticks.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 38, 1, &u32::from(frame.nether_lighting).to_le_bytes())?;
     // 39..46 entities, weather and dynamic lighting
     for (id, vertices) in [(39u32, frame.entities), (40, frame.glowing)] {
-        bytes.clear();
-        preflight_wire_records(accumulated_payload_bytes, vertices.len(), 44)?;
-        let count = reserve_wire_records(&mut bytes, vertices.len(), 44)?;
-        for v in vertices { encode_frame_vertex(&mut bytes, v); }
-        push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(id, count, std::mem::take(&mut bytes))?)?;
+        push_frame_generated(&mut fields, &mut accumulated_payload_bytes, id, vertices.len(), 44, |out| {
+            for vertex in vertices {
+                let mut destination = [0u8; 44];
+                encode_frame_vertex_into(&mut destination, vertex)?;
+                out.write(&destination)?;
+            }
+            Ok(())
+        })?;
     }
-    bytes.clear();
-    preflight_wire_records(accumulated_payload_bytes, frame.entity_spans.len(), 28)?;
-    let entity_span_count = reserve_wire_records(&mut bytes, frame.entity_spans.len(), 28)?;
-    for span in frame.entity_spans {
-        bytes.extend_from_slice(&span.start.to_le_bytes()); bytes.extend_from_slice(&span.stage.to_le_bytes());
-        bytes.extend_from_slice(&span.id.to_le_bytes());
-        for flag in [span.translucent, span.hidden, span.player, span.emissive] { bytes.extend_from_slice(&u32::from(flag).to_le_bytes()); }
+    push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 41, frame.entity_spans.len(), 28, |out| {
+        for span in frame.entity_spans {
+            let mut destination = [0u8; 28];
+            let mut offset = 0usize;
+            append_stack_bytes(&mut destination, &mut offset, &span.start.to_le_bytes())?;
+            append_stack_bytes(&mut destination, &mut offset, &span.stage.to_le_bytes())?;
+            append_stack_bytes(&mut destination, &mut offset, &span.id.to_le_bytes())?;
+            for flag in [span.translucent, span.hidden, span.player, span.emissive] {
+                append_stack_bytes(&mut destination, &mut offset, &u32::from(flag).to_le_bytes())?;
+            }
+            if offset != destination.len() { return Err(FrameError::InvalidStride); }
+            out.write(&destination)?;
+        }
+        Ok(())
+    })?;
+    push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 42, frame.weather.len(), 80, |out| {
+        for vertex in frame.weather {
+            let mut destination = [0u8; 80];
+            encode_weather_vertex_into(&mut destination, vertex)?;
+            out.write(&destination)?;
+        }
+        Ok(())
+    })?;
+    let mut weather_time_bytes = [0u8; 16];
+    let mut weather_time_offset = 0usize;
+    for value in frame.weather_time.values {
+        append_stack_bytes(&mut weather_time_bytes, &mut weather_time_offset, &value.to_le_bytes())?;
     }
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(41, entity_span_count, std::mem::take(&mut bytes))?)?;
-    bytes.clear();
-    preflight_wire_records(accumulated_payload_bytes, frame.weather.len(), 80)?;
-    let weather_count = reserve_wire_records(&mut bytes, frame.weather.len(), 80)?;
-    for v in frame.weather { encode_weather_vertex(&mut bytes, v); }
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(42, weather_count, std::mem::take(&mut bytes))?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(43, 1, frame.weather_time.values.iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
-    bytes.clear();
-    preflight_wire_records(accumulated_payload_bytes, frame.dynamic_lights.len(), 16)?;
-    let dynamic_light_count = reserve_wire_records(&mut bytes, frame.dynamic_lights.len(), 16)?;
-    for v in frame.dynamic_lights { for x in v { bytes.extend_from_slice(&x.to_le_bytes()); } }
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(44, dynamic_light_count, std::mem::take(&mut bytes))?)?;
-    bytes.clear();
+    if weather_time_offset != weather_time_bytes.len() { return Err(FrameError::InvalidStride); }
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 43, 1, &weather_time_bytes)?;
+    preflight_dynamic_light_count(frame.dynamic_lights.len())?;
+    let dynamic_light_count = frame.dynamic_lights.len();
+    preflight_wire_records(accumulated_payload_bytes, dynamic_light_count, 16)?;
+    let mut dynamic_light_bytes = [0u8; 256];
+    let mut dynamic_light_offset = 0usize;
+    for light in frame.dynamic_lights {
+        for value in light { append_stack_bytes(&mut dynamic_light_bytes, &mut dynamic_light_offset, &value.to_le_bytes())?; }
+    }
+    if dynamic_light_offset != dynamic_light_count * 16 { return Err(FrameError::InvalidStride); }
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 44, dynamic_light_count as u32, &dynamic_light_bytes[..dynamic_light_offset])?;
     preflight_colored_light_count(frame.colored_lights.len())?;
-    preflight_wire_records(accumulated_payload_bytes, frame.colored_lights.len(), 32)?;
-    let colored_light_count = reserve_wire_records(&mut bytes, frame.colored_lights.len(), 32)?;
-    for v in frame.colored_lights { for row in v { for x in row { bytes.extend_from_slice(&x.to_le_bytes()); } } }
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(45, colored_light_count, std::mem::take(&mut bytes))?)?;
-    bytes.clear();
-    preflight_wire_records(accumulated_payload_bytes, frame.emissive_layers.len(), 16)?;
-    let emissive_layer_count = reserve_wire_records(&mut bytes, frame.emissive_layers.len(), 16)?;
-    for v in frame.emissive_layers { for x in v { bytes.extend_from_slice(&x.to_le_bytes()); } }
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(46, emissive_layer_count, std::mem::take(&mut bytes))?)?;
+    let colored_light_count = frame.colored_lights.len();
+    preflight_wire_records(accumulated_payload_bytes, colored_light_count, 32)?;
+    let mut colored_light_bytes = [0u8; 512];
+    let mut colored_light_offset = 0usize;
+    for light in frame.colored_lights {
+        for row in light {
+            for value in row { append_stack_bytes(&mut colored_light_bytes, &mut colored_light_offset, &value.to_le_bytes())?; }
+        }
+    }
+    if colored_light_offset != colored_light_count * 32 { return Err(FrameError::InvalidStride); }
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 45, colored_light_count as u32, &colored_light_bytes[..colored_light_offset])?;
+    preflight_emissive_layer_count(frame.emissive_layers.len())?;
+    let emissive_layer_count = frame.emissive_layers.len();
+    preflight_wire_records(accumulated_payload_bytes, emissive_layer_count, 16)?;
+    let mut emissive_layer_bytes = [0u8; 512];
+    let mut emissive_layer_offset = 0usize;
+    for layer in frame.emissive_layers {
+        for value in layer { append_stack_bytes(&mut emissive_layer_bytes, &mut emissive_layer_offset, &value.to_le_bytes())?; }
+    }
+    if emissive_layer_offset != emissive_layer_count * 16 { return Err(FrameError::InvalidStride); }
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 46, emissive_layer_count as u32, &emissive_layer_bytes[..emissive_layer_offset])?;
     // 47 clouds, 48 lightning
-    let (cloud_count, cloud_bytes) = encode_clouds(frame.clouds.as_ref())?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(47, cloud_count, cloud_bytes)?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(48, 1, encode_lightning(&frame.lightning)?)?)?;
+    let (cloud_count, cloud_bytes) = clouds_payload_layout(frame.clouds.as_ref())?;
+    push_frame_generated_payload(
+        &mut fields, &mut accumulated_payload_bytes, 47, cloud_count, cloud_bytes,
+        |out| match frame.clouds.as_ref() {
+            Some(input) => encode_clouds_into(out, input),
+            None => Ok(()),
+        },
+    )?;
+    push_frame_generated_payload(
+        &mut fields, &mut accumulated_payload_bytes, 48, 1,
+        lightning_payload_len(&frame.lightning)?,
+        |out| encode_lightning_into(out, &frame.lightning),
+    )?;
     // 49..55 entity render groups and hand FOV
     for (id, vertices) in [(49u32, frame.additive), (50, frame.see_through), (51, frame.shadow_only), (52, frame.celestial)] {
-        bytes.clear();
-        preflight_wire_records(accumulated_payload_bytes, vertices.len(), 44)?;
-        let count = reserve_wire_records(&mut bytes, vertices.len(), 44)?;
-        for v in vertices { encode_frame_vertex(&mut bytes, v); }
-        push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(id, count, std::mem::take(&mut bytes))?)?;
+        push_frame_generated(&mut fields, &mut accumulated_payload_bytes, id, vertices.len(), 44, |out| {
+            for vertex in vertices {
+                let mut destination = [0u8; 44];
+                encode_frame_vertex_into(&mut destination, vertex)?;
+                out.write(&destination)?;
+            }
+            Ok(())
+        })?;
     }
-    let star_bytes = frame.stars.map(|(matrix, brightness)| {
-        let mut out = matrix.to_cols_array().iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<_>>();
-        out.extend_from_slice(&brightness.to_le_bytes()); out
-    }).unwrap_or_default();
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(53, bool32(frame.stars.is_some()), star_bytes)?)?;
-    bytes.clear();
-    preflight_wire_records(accumulated_payload_bytes, frame.hand.len(), 44)?;
-    let hand_count = reserve_wire_records(&mut bytes, frame.hand.len(), 44)?;
-    for v in frame.hand { encode_frame_vertex(&mut bytes, v); }
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(54, hand_count, std::mem::take(&mut bytes))?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(55, 1, frame.hand_fov_degrees.to_le_bytes().to_vec())?)?;
+    let mut star_bytes = [0u8; 68];
+    let star_count = if let Some((matrix, brightness)) = frame.stars {
+        let mut star_offset = 0usize;
+        for value in matrix.to_cols_array() { append_stack_bytes(&mut star_bytes, &mut star_offset, &value.to_le_bytes())?; }
+        append_stack_bytes(&mut star_bytes, &mut star_offset, &brightness.to_le_bytes())?;
+        if star_offset != star_bytes.len() { return Err(FrameError::InvalidStride); }
+        1u32
+    } else { 0u32 };
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 53, star_count, &star_bytes[..star_count as usize * 68])?;
+    push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 54, frame.hand.len(), 44, |out| {
+        for vertex in frame.hand {
+            let mut destination = [0u8; 44];
+            encode_frame_vertex_into(&mut destination, vertex)?;
+            out.write(&destination)?;
+        }
+        Ok(())
+    })?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 55, 1, &frame.hand_fov_degrees.to_le_bytes())?;
     // 56 screen quads
-    bytes.clear();
-    preflight_screen_quads(accumulated_payload_bytes, frame.screen.len())?;
-    let screen_count = reserve_wire_records(&mut bytes, frame.screen.len(), 200)?;
-    encode_screen_quads(&mut bytes, frame.screen);
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(56, screen_count, std::mem::take(&mut bytes))?)?;
+    if frame.screen.len() > MAX_SCREEN_QUADS { return Err(FrameError::InvalidCount); }
+    push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 56, frame.screen.len(), 200, |out| {
+        for quad in frame.screen {
+            let mut destination = [0u8; 200];
+            encode_screen_quad_into(&mut destination, quad)?;
+            out.write(&destination)?;
+        }
+        Ok(())
+    })?;
     // 57 shader-pack uniforms
-    bytes.clear();
     let pack = &frame.pack;
-    bytes.extend_from_slice(&pack.day_time.to_le_bytes());
-    for x in [pack.rain, pack.thunder] { bytes.extend_from_slice(&x.to_le_bytes()); }
-    bytes.extend_from_slice(&pack.eye_in.to_le_bytes()); bytes.extend_from_slice(&pack.blindness.to_le_bytes());
-    for x in pack.eye_light { bytes.extend_from_slice(&x.to_le_bytes()); }
-    bytes.extend_from_slice(&u32::from(pack.hide_gui).to_le_bytes()); bytes.extend_from_slice(&pack.brightness.to_le_bytes());
-    for x in [pack.biome, pack.biome_category, pack.biome_precipitation] { bytes.extend_from_slice(&x.to_le_bytes()); }
-    for x in [pack.temperature, pack.rainfall] { bytes.extend_from_slice(&x.to_le_bytes()); }
-    bytes.extend_from_slice(&u32::from(pack.biome_known).to_le_bytes());
-    for x in pack.held_items { bytes.extend_from_slice(&x.to_le_bytes()); }
-    for x in pack.held_light { bytes.extend_from_slice(&x.to_le_bytes()); }
-    for row in pack.mod_params { for x in row { bytes.extend_from_slice(&x.to_le_bytes()); } }
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(57, 1, std::mem::take(&mut bytes))?)?;
+    let mut pack_bytes = [0u8; 208];
+    let mut pack_offset = 0usize;
+    append_stack_bytes(&mut pack_bytes, &mut pack_offset, &pack.day_time.to_le_bytes())?;
+    for value in [pack.rain, pack.thunder] { append_stack_bytes(&mut pack_bytes, &mut pack_offset, &value.to_le_bytes())?; }
+    append_stack_bytes(&mut pack_bytes, &mut pack_offset, &pack.eye_in.to_le_bytes())?;
+    append_stack_bytes(&mut pack_bytes, &mut pack_offset, &pack.blindness.to_le_bytes())?;
+    for value in pack.eye_light { append_stack_bytes(&mut pack_bytes, &mut pack_offset, &value.to_le_bytes())?; }
+    append_stack_bytes(&mut pack_bytes, &mut pack_offset, &u32::from(pack.hide_gui).to_le_bytes())?;
+    append_stack_bytes(&mut pack_bytes, &mut pack_offset, &pack.brightness.to_le_bytes())?;
+    for value in [pack.biome, pack.biome_category, pack.biome_precipitation] { append_stack_bytes(&mut pack_bytes, &mut pack_offset, &value.to_le_bytes())?; }
+    for value in [pack.temperature, pack.rainfall] { append_stack_bytes(&mut pack_bytes, &mut pack_offset, &value.to_le_bytes())?; }
+    append_stack_bytes(&mut pack_bytes, &mut pack_offset, &u32::from(pack.biome_known).to_le_bytes())?;
+    for value in pack.held_items { append_stack_bytes(&mut pack_bytes, &mut pack_offset, &value.to_le_bytes())?; }
+    for value in pack.held_light { append_stack_bytes(&mut pack_bytes, &mut pack_offset, &value.to_le_bytes())?; }
+    for row in pack.mod_params { for value in row { append_stack_bytes(&mut pack_bytes, &mut pack_offset, &value.to_le_bytes())?; } }
+    if pack_offset != pack_bytes.len() { return Err(FrameError::InvalidStride); }
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 57, 1, &pack_bytes)?;
     // 58 border
-    let (border_count, border_bytes) = encode_border(frame.border.as_ref())?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(58, border_count, border_bytes)?)?;
+    let (border_count, border_bytes) = border_payload_layout(frame.border.as_ref())?;
+    push_frame_generated_payload(
+        &mut fields, &mut accumulated_payload_bytes, 58, border_count, border_bytes,
+        |out| match frame.border.as_ref() {
+            Some(border) => encode_border_into(out, border),
+            None => Ok(()),
+        },
+    )?;
     // 59..70 global time, lightmap, and fade inputs
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(59, 1, frame.game_time.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(60, 1, frame.shader_game_time.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(61, 1, frame.end_portal_sprites.iter().flatten().flat_map(|v| v.to_le_bytes()).collect())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(62, 1, frame.crumbling_sprite.iter().flat_map(|v| v.to_le_bytes()).collect())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(63, 1, frame.ticks.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(64, 1, [frame.darkness.0.to_le_bytes(), frame.darkness.1.to_le_bytes()].concat())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(65, 1, frame.night_vision.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(66, 1, frame.block_flicker.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(67, 1, frame.boss_darken.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(68, u32::from(frame.menu_blur.is_some()), frame.menu_blur.map(|v| v.to_le_bytes().to_vec()).unwrap_or_default())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(69, 1, u32::from(frame.menu_blur_cache).to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(70, 1, frame.chunk_fade.to_le_bytes().to_vec())?)?;
-    push_frame_field(&mut fields, &mut accumulated_payload_bytes, OwnedFrameField::new(71, 1, encode_post_effects(&frame.post_effects, post_root_token)?)?)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 59, 1, &frame.game_time.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 60, 1, &frame.shader_game_time.to_le_bytes())?;
+    let mut end_portal_sprite_bytes = [0u8; 32];
+    for (index, value) in frame.end_portal_sprites.iter().flatten().enumerate() {
+        let offset = index * 4;
+        end_portal_sprite_bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 61, 1, &end_portal_sprite_bytes)?;
+    let mut crumbling_sprite_bytes = [0u8; 16];
+    for (index, value) in frame.crumbling_sprite.iter().enumerate() {
+        let offset = index * 4;
+        crumbling_sprite_bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 62, 1, &crumbling_sprite_bytes)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 63, 1, &frame.ticks.to_le_bytes())?;
+    let mut darkness_bytes = [0u8; 8];
+    darkness_bytes[0..4].copy_from_slice(&frame.darkness.0.to_le_bytes());
+    darkness_bytes[4..8].copy_from_slice(&frame.darkness.1.to_le_bytes());
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 64, 1, &darkness_bytes)?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 65, 1, &frame.night_vision.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 66, 1, &frame.block_flicker.to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 67, 1, &frame.boss_darken.to_le_bytes())?;
+    let mut menu_blur_bytes = [0u8; 4];
+    let menu_blur_count = if let Some(value) = frame.menu_blur {
+        menu_blur_bytes.copy_from_slice(&value.to_le_bytes());
+        1u32
+    } else { 0u32 };
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 68, menu_blur_count, &menu_blur_bytes[..menu_blur_count as usize * 4])?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 69, 1, &u32::from(frame.menu_blur_cache).to_le_bytes())?;
+    push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 70, 1, &frame.chunk_fade.to_le_bytes())?;
+    push_frame_generated_payload(
+        &mut fields, &mut accumulated_payload_bytes, 71, 1, post_payload_len(&frame.post_effects)?,
+        |out| encode_post_effects_into(out, &frame.post_effects, post_root_token),
+    )?;
 
-    FrameArena::new(window_generation, frame_id, drawable_width, drawable_height, fields)
+    Ok(())
+}
+
+#[cfg(test)]
+fn encode_frame_legacy(
+    frame: &crate::gfx::Frame<'_>,
+    window_generation: u32,
+    frame_id: u64,
+    drawable_width: u32,
+    drawable_height: u32,
+    post_root_token: u32,
+) -> Result<FrameArena, FrameError> {
+    if drawable_width == 0 || drawable_height == 0 ||
+        drawable_width > MAX_DRAWABLE_DIMENSION || drawable_height > MAX_DRAWABLE_DIMENSION {
+        return Err(FrameError::InvalidDimensions);
+    }
+    let layout = frame_layout_for_frame(frame)?;
+    let mut fields = Vec::new();
+    fields.try_reserve_exact(FIELD_COUNT).map_err(|_| FrameError::FrameTooLarge)?;
+    encode_frame_fields(frame, &mut fields, post_root_token)?;
+    let arena = FrameArena::new(window_generation, frame_id, drawable_width, drawable_height, fields)?;
+    verify_frame_arena_layout(&arena, &layout)?;
+    Ok(arena)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dynamic_light_encoder_accepts_sixteen_and_rejects_seventeen() {
+        assert!(preflight_dynamic_light_count(MAX_DYNAMIC_LIGHTS).is_ok());
+        assert_eq!(
+            preflight_dynamic_light_count(MAX_DYNAMIC_LIGHTS + 1),
+            Err(FrameError::FieldTooLarge),
+        );
+    }
 
     #[test]
     fn colored_light_encoder_accepts_sixteen_and_rejects_seventeen() {
@@ -1856,6 +3106,150 @@ mod tests {
             preflight_colored_light_count(crate::dynamic_light::MAX + 1),
             Err(FrameError::FieldTooLarge),
         );
+    }
+
+    #[test]
+    fn emissive_layer_encoder_accepts_thirty_two_and_rejects_thirty_three() {
+        assert!(preflight_emissive_layer_count(MAX_EMISSIVE_LAYERS).is_ok());
+        assert_eq!(
+            preflight_emissive_layer_count(MAX_EMISSIVE_LAYERS + 1),
+            Err(FrameError::FieldTooLarge),
+        );
+        let valid = vec![[0u32, 1, 0, 0]; MAX_EMISSIVE_LAYERS];
+        assert_eq!(valid.len(), 32);
+        assert!(OwnedFrameField::new(46, 32, vec![0u8; 32 * 16]).is_ok());
+        assert!(matches!(
+            OwnedFrameField::new(46, 33, vec![0u8; 33 * 16]),
+            Err(FrameError::FieldTooLarge),
+        ));
+    }
+
+    #[test]
+    fn frame_layout_nested_size_pass_preserves_eight_byte_alignment() {
+        assert_eq!(nested_payload_end(84, 0), Ok(84));
+        assert_eq!(nested_payload_end(84, 4), Ok(92));
+        assert_eq!(nested_payload_end(92, 24), Ok(120));
+        assert_eq!(nested_payload_end(MAX_FIELD_BYTES as usize, 1), Err(FrameError::FieldTooLarge));
+    }
+
+    #[test]
+    fn frame_arena_writer_accepts_largest_aligned_budget_and_rejects_next_unit_before_storage() {
+        let descriptor_bytes = size_of::<PavoFrameFieldV1>() * FIELD_COUNT
+            + size_of::<PavoGles2FrameV1>();
+        let largest_storage = ((MAX_FRAME_BYTES as usize - descriptor_bytes)
+            / size_of::<AlignedBytes>()) * size_of::<AlignedBytes>();
+        let largest_aggregate = largest_storage + descriptor_bytes;
+        assert!(largest_aggregate as u64 <= MAX_FRAME_BYTES);
+        assert!((largest_aggregate + size_of::<AlignedBytes>()) as u64 > MAX_FRAME_BYTES);
+
+        let accepted_layout = FrameLayout {
+            fields: [FrameFieldLayout::default(); FIELD_COUNT],
+            storage_bytes: largest_storage,
+            aggregate_bytes: largest_aggregate,
+        };
+        let mut accepted_storage_bytes = 0usize;
+        let accepted = FrameArenaWriter::new_with_storage_gate(
+            accepted_layout, 1, 1, 320, 240,
+            |requested_bytes| { accepted_storage_bytes = requested_bytes; Ok(()) },
+        ).unwrap();
+        assert_eq!(accepted_storage_bytes, largest_storage,
+            "the sole payload arena request must equal the preflighted aligned byte budget");
+        let field_descriptor_request_bytes = size_of::<PavoFrameFieldV1>() * FIELD_COUNT;
+        let peak_requested_bytes = field_descriptor_request_bytes + accepted_storage_bytes;
+        assert_eq!(peak_requested_bytes, field_descriptor_request_bytes + largest_storage,
+            "peak simultaneous heap requests must equal the field-descriptor and final-payload reservations");
+        let aggregate_accounted_bytes = peak_requested_bytes + size_of::<PavoGles2FrameV1>();
+        assert_eq!(aggregate_accounted_bytes, largest_aggregate,
+            "the top-level descriptor must be included in the aggregate wire budget");
+        assert!(aggregate_accounted_bytes as u64 <= MAX_FRAME_BYTES);
+        assert_eq!(
+            accepted.storage.len() * size_of::<AlignedBytes>(),
+            largest_storage,
+        );
+        drop(accepted);
+
+        let rejected_layout = FrameLayout {
+            fields: [FrameFieldLayout::default(); FIELD_COUNT],
+            storage_bytes: largest_storage + size_of::<AlignedBytes>(),
+            aggregate_bytes: largest_aggregate + size_of::<AlignedBytes>(),
+        };
+        let mut rejected_storage_started = false;
+        let rejected = FrameArenaWriter::new_with_storage_gate(
+            rejected_layout, 1, 2, 320, 240,
+            |_| { rejected_storage_started = true; Ok(()) },
+        );
+        assert_eq!(rejected.err(), Some(FrameError::FrameTooLarge));
+        assert!(!rejected_storage_started,
+            "the first aligned budget unit above the limit must fail before storage reservation");
+
+        let mut injected_failure_requested = 0usize;
+        let allocation_failure = FrameArenaWriter::new_with_storage_gate(
+            accepted_layout, 1, 3, 320, 240,
+            |requested_bytes| {
+                injected_failure_requested = requested_bytes;
+                Err(FrameError::FrameTooLarge)
+            },
+        );
+        assert_eq!(allocation_failure.err(), Some(FrameError::FrameTooLarge));
+        assert_eq!(injected_failure_requested, largest_storage,
+            "an allocation failure must report the exact preflighted request and return before arena allocation");
+    }
+
+    #[test]
+    fn composite_frame_layout_sizes_match_existing_wire_encoders() {
+        let texture = (2u32, 2u32, vec![true, false, true, false]);
+        let clouds = crate::clouds::Input {
+            texture: &texture, uv: [0.25, 0.75], camera: glam::DVec3::new(1.0, 2.0, 3.0),
+            time: 17, partial_tick: 0.5, range: 4, fast: false, color: [0.1, 0.2, 0.3, 0.4],
+        };
+        let (cloud_count, cloud_bytes) = encode_clouds(Some(&clouds)).unwrap();
+        assert_eq!(clouds_payload_layout(Some(&clouds)).unwrap(), (cloud_count as usize, cloud_bytes.len()));
+        let mut clouds_direct = vec![0u8; cloud_bytes.len()];
+        let mut clouds_writer = FramePayloadWriter::owned(&mut clouds_direct);
+        encode_clouds_into(&mut clouds_writer, &clouds).unwrap();
+        clouds_writer.finish().unwrap();
+        assert_eq!(clouds_direct, cloud_bytes, "direct clouds nested writer changed the legacy wire bytes");
+
+        let bolts = [crate::gfx::lightning::Bolt { at: [1.0, 2.0, 3.0], seed: 7 }];
+        let lightning = crate::gfx::lightning::Input { bolts: &bolts, uv: [0.25, 0.75] };
+        let lightning_legacy = encode_lightning(&lightning).unwrap();
+        let lightning_len = lightning_payload_len(&lightning).unwrap();
+        assert_eq!(lightning_len, lightning_legacy.len());
+        let mut lightning_direct = vec![0u8; lightning_len];
+        let mut lightning_writer = FramePayloadWriter::owned(&mut lightning_direct);
+        encode_lightning_into(&mut lightning_writer, &lightning).unwrap();
+        lightning_writer.finish().unwrap();
+        assert_eq!(lightning_direct, lightning_legacy, "direct lightning nested writer changed the legacy wire bytes");
+
+        let border = crate::gfx::BorderDraw {
+            vertices: [[0.0; 5]; 16], rebuilt: false,
+            transforms: crate::border_render::BorderTransforms {
+                color: [0.25, 0.5, 0.75, 1.0], model_offset: [1.0, 2.0, 3.0], texture_offset: 0.125,
+            },
+            sides: vec![3, 1],
+        };
+        let (border_count, border_bytes) = encode_border(Some(&border)).unwrap();
+        assert_eq!(border_payload_layout(Some(&border)).unwrap(), (border_count as usize, border_bytes.len()));
+        let mut border_direct = vec![0u8; border_bytes.len()];
+        let mut border_writer = FramePayloadWriter::owned(&mut border_direct);
+        encode_border_into(&mut border_writer, &border).unwrap();
+        border_writer.finish().unwrap();
+        assert_eq!(border_direct, border_bytes, "direct border nested writer changed the legacy wire bytes");
+
+        let effects = vec![String::from("minecraft:foo"), String::from("minecraft:bar")];
+        let root = std::path::Path::new(".");
+        let post = crate::post_chain::Request {
+            effects: &effects, root, menu_blur_radius: 1.0,
+            globals: crate::post_chain::Globals::default(),
+        };
+        let post_legacy = encode_post_effects(&post, 7).unwrap();
+        let post_len = post_payload_len(&post).unwrap();
+        assert_eq!(post_len, post_legacy.len());
+        let mut post_direct = vec![0u8; post_len];
+        let mut post_writer = FramePayloadWriter::owned(&mut post_direct);
+        encode_post_effects_into(&mut post_writer, &post, 7).unwrap();
+        post_writer.finish().unwrap();
+        assert_eq!(post_direct, post_legacy, "direct post-effects nested writer changed the legacy wire bytes");
     }
 
     #[test]
@@ -1874,11 +3268,22 @@ mod tests {
             cloud_color: [25.0, 26.0, 27.0, 28.0], sky_light_level: 29.0,
             fog_start: 30.0, fog_end: 31.0, cloud_fog_end: 32.0,
         };
-        let hud = HudBatch {
+        let mut hud = HudBatch {
             vertices: Vec::new(), scale: 1.0, width: 320.0, height: 240.0,
             patches: Vec::new(), blends: Vec::new(), end_portal: EndPortalFill::default(),
             glint_alpha: 0.0, game_time: 0.0, blur_at: 0, inline_profiles: Vec::new(),
         };
+        hud.vertices.push(crate::hud::HudVertex {
+            pos: [1.0, 2.0], uv: [0.25, 0.75], color: 0x1122_3344, depth: 0.5,
+            glint_uv: [2.25, 3.5], text: 1,
+        });
+        hud.patches.push(crate::font::Patch { x: 3, y: 5, width: 1, height: 1, rgba: vec![0x11, 0x22, 0x33, 0x44] });
+        hud.blends.push((0..1, crate::hud::Blend::Depth([10, 20, 30, 40])));
+        hud.end_portal.sprites = [[0.1, 0.2, 0.3, 0.4], [0.5, 0.6, 0.7, 0.8]];
+        hud.end_portal.game_time = 0.75;
+        hud.glint_alpha = 0.5;
+        hud.game_time = 1.25;
+        hud.blur_at = 1;
         let bob = [
             1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0,
             9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0,
@@ -1887,12 +3292,73 @@ mod tests {
             -16.0, 15.0, -14.0, 13.0, -12.0, 11.0, -10.0, 9.0,
             -8.0, 7.0, -6.0, 5.0, -4.0, 3.0, -2.0, 1.0,
         ];
-        let effects: [String; 0] = [];
+        let effects = vec![String::from("minecraft:foo"), String::from("minecraft:bar")];
         let root = Path::new(".");
         let colored_lights = [[
             [1.25f32, -2.5, 3.75, 4.0],
             [0.25, 0.5, 0.75, 1.0],
         ]];
+        let dynamic_lights = [[-1.5f32, 2.25, 3.75, 0.625]];
+        let emissive_layers = [[3u32, 9u32, 0u32, 0u32]];
+        let record_vertices: [crate::mesher::Vertex; 4] = std::array::from_fn(|_| crate::mesher::Vertex {
+            pos: [1.25, -2.5, 3.75], uv: [0.125, 0.875], layer: 7,
+            color: 0x1234_5678, light: 0x000f_00e0, normal: [-127, -1, 0, 127],
+            glint_uv: [0.25, 0.5],
+        });
+        let debug_records = [[1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]];
+        let entity_spans = [crate::gfx::pack_draw::EntitySpan {
+            start: 0, stage: 5, id: 42, translucent: true, hidden: false, player: true, emissive: true,
+        }];
+        // Field 42 is a four-vertex collection in the native Frame validator.
+        // Weather is submitted as complete four-vertex quads by the live
+        // GLES2 path. Keep the cross-language fixture valid under the same
+        // collection cardinality rule instead of using a one-vertex record.
+        let weather_records = [crate::weather::Vertex {
+            pos: [1.0, 2.0, 3.0], uv: [0.25, 0.75], rect: [0.1, 0.2, 0.3, 0.4],
+            animation: [1.0, 2.0, 3.0, 4.0], bases: [5, 6, 7, 8],
+            color: 0xAABB_CCDD, light: 0x000F_00E0, snow: 1,
+        }, crate::weather::Vertex {
+            pos: [1.0, 2.0, 3.0], uv: [0.25, 0.75], rect: [0.1, 0.2, 0.3, 0.4],
+            animation: [1.0, 2.0, 3.0, 4.0], bases: [5, 6, 7, 8],
+            color: 0xAABB_CCDD, light: 0x000F_00E0, snow: 1,
+        }, crate::weather::Vertex {
+            pos: [1.0, 2.0, 3.0], uv: [0.25, 0.75], rect: [0.1, 0.2, 0.3, 0.4],
+            animation: [1.0, 2.0, 3.0, 4.0], bases: [5, 6, 7, 8],
+            color: 0xAABB_CCDD, light: 0x000F_00E0, snow: 1,
+        }, crate::weather::Vertex {
+            pos: [1.0, 2.0, 3.0], uv: [0.25, 0.75], rect: [0.1, 0.2, 0.3, 0.4],
+            animation: [1.0, 2.0, 3.0, 4.0], bases: [5, 6, 7, 8],
+            color: 0xAABB_CCDD, light: 0x000F_00E0, snow: 1,
+        }];
+        let cloud_texture = (2u32, 1u32, vec![true, false]);
+        let clouds = crate::clouds::Input {
+            texture: &cloud_texture, uv: [0.25, 0.75], camera: glam::DVec3::new(1.0, 2.0, 3.0),
+            time: 17, partial_tick: 0.5, range: 4, fast: false, color: [0.1, 0.2, 0.3, 0.4],
+        };
+        let lightning_bolts = [crate::gfx::lightning::Bolt { at: [1_600_000_000.125, 72.5, -1_600_000_000.875], seed: -918273645 }];
+        let lightning = crate::gfx::lightning::Input { bolts: &lightning_bolts, uv: [0.375, 0.625] };
+        let border = crate::gfx::BorderDraw {
+            vertices: std::array::from_fn(|index| {
+                let value = index as f32;
+                [value + 0.1, value + 0.2, value + 0.3, value + 0.4, value + 0.5]
+            }),
+            rebuilt: true,
+            transforms: crate::border_render::BorderTransforms {
+                color: [0.25, 0.5, 0.75, 1.0], model_offset: [1.0, 2.0, 3.0], texture_offset: 0.125,
+            },
+            sides: vec![3, 1],
+        };
+        let screen_records = [crate::screen_effects::ScreenQuad {
+            vertices: std::array::from_fn(|index| {
+                let value = index as f32;
+                crate::screen_effects::ScreenVertex {
+                    pos: [value + 0.1, value + 0.2], uv: [value + 0.3, value + 0.4],
+                    rect: [value + 0.5, value + 0.6, value + 0.7, value + 0.8],
+                    color: [value + 0.9, value + 1.0, value + 1.1, value + 1.2],
+                }
+            }),
+            blend: crate::screen_effects::Blend::Vignette, sampling: 3,
+        }];
         let frame = Frame {
             camera: DVec3::new(1_600_000_000.125, -64.5, -1_600_000_000.875),
             yaw: 123.25, pitch: -47.5, fov_degrees: 73.125,
@@ -1901,29 +3367,48 @@ mod tests {
             bob: Mat4::from_cols_array(&bob), spin: Mat4::from_cols_array(&spin), sky,
             shadow_scene_revision: (0, 0), shadow_cache: false, distance: 0.0,
             detail_distance: 0.0, distant_terrain: false, depth_far: 0.0, underwater: false,
-            water_plane: None, cave_culling: false, title: false, sky_blocked: false,
-            skybox: true, end_sky: false, end_sky_sprite: None, environment_fog: None,
-            water_fog: [0.0; 3], fog: None, dark_disc: false, outline: Vec::new(),
+            water_plane: Some(1.25), cave_culling: false, title: false, sky_blocked: false,
+            skybox: true, end_sky: false, end_sky_sprite: Some([0.125, 0.25, 0.5, 0.75]),
+            environment_fog: Some((5.5, 6.5)), water_fog: [7.5, 8.5, 9.5],
+            fog: Some(crate::fog::FogData {
+                color: [1.0, 2.0, 3.0, 4.0], environmental_start: 5.0,
+                environmental_end: 6.0, render_distance_start: 7.0,
+                render_distance_end: 8.0, sky_end: 9.0, cloud_end: 10.0,
+            }),
+            dark_disc: false, outline: vec![[1.0f64, 2.0, 3.0, 4.0, 5.0, 6.0]],
             outline_after_terrain: false, outline_high_contrast: false,
-            debug_lines: &[], debug_lines_on_top: &[], debug_crosshair: &[], hud: &hud,
+            debug_lines: &debug_records, debug_lines_on_top: &debug_records, debug_crosshair: &debug_records, hud: &hud,
             glint_alpha: 0.0, glint_ticks: 0.0, nether_lighting: false,
-            entities: &[], glowing: &[], entity_spans: &[], weather: &[],
-            weather_time: crate::weather::Time { values: [0.0; 4] },
-            dynamic_lights: &[], colored_lights: &colored_lights, emissive_layers: &[], clouds: None,
-            lightning: crate::gfx::lightning::Input::default(), additive: &[], see_through: &[],
-            shadow_only: &[], celestial: &[], stars: None, hand: &[], hand_fov_degrees: 0.0,
-            screen: &[], pack: crate::gfx::pack_uniforms::PackInputs::default(), border: None,
+            entities: &record_vertices, glowing: &record_vertices, entity_spans: &entity_spans, weather: &weather_records,
+            weather_time: crate::weather::Time { values: [11.0, 12.0, 13.0, 14.0] },
+            dynamic_lights: &dynamic_lights, colored_lights: &colored_lights, emissive_layers: &emissive_layers,
+            clouds: Some(clouds), lightning, additive: &record_vertices, see_through: &record_vertices,
+            shadow_only: &record_vertices, celestial: &record_vertices,
+            stars: Some((Mat4::from_cols_array(&bob), 0.875)), hand: &record_vertices, hand_fov_degrees: 0.0,
+            screen: &screen_records, pack: crate::gfx::pack_uniforms::PackInputs::default(), border: Some(border),
             game_time: 0.0, shader_game_time: 0.0, end_portal_sprites: [[0.0; 4]; 2],
             crumbling_sprite: [0.0; 4], ticks: 0, darkness: (0.0, 0.0), night_vision: 0.0,
-            block_flicker: 0.0, boss_darken: 0.0, menu_blur: None, menu_blur_cache: false,
+            block_flicker: 0.0, boss_darken: 0.0, menu_blur: Some(2.25), menu_blur_cache: false,
             chunk_fade: 0.0,
             post_effects: crate::post_chain::Request {
-                effects: &effects, root, menu_blur_radius: 0.0,
-                globals: crate::post_chain::Globals::default(),
+                effects: &effects, root, menu_blur_radius: 1.5,
+                globals: crate::post_chain::Globals {
+                    camera_block_pos: [1, 2, 3], glint_alpha: 0.25,
+                    camera_offset: [0.5, 0.75, 1.0], game_time: 1.25, use_rgss: true,
+                },
             },
         };
+        let legacy = encode_frame_legacy(&frame, 19, 0x1020_3040_5060_7080, 320, 240, 1).unwrap();
         let arena = encode_frame(&frame, 19, 0x1020_3040_5060_7080, 320, 240, 1).unwrap();
+        let legacy_path = Path::new(&path).with_extension("legacy.bin");
+        legacy.write_test_fixture(&legacy_path).unwrap();
         arena.write_test_fixture(Path::new(&path)).unwrap();
+        assert_eq!(
+            std::fs::read(&legacy_path).unwrap(),
+            std::fs::read(&path).unwrap(),
+            "direct FrameArenaWriter must match the legacy 71-field packet byte-for-byte",
+        );
+        std::fs::remove_file(legacy_path).unwrap();
     }
 
     fn hud_v1_put_u32(bytes: &mut [u8], offset: usize, value: u32) {
@@ -2036,6 +3521,12 @@ mod tests {
         batch.blends.push((18..24, Blend::Additive));
 
         let encoded = encode_hud_batch(&batch).unwrap();
+        assert_eq!(hud_payload_len(&batch).unwrap(), encoded.len());
+        let mut direct = vec![0u8; encoded.len()];
+        let mut writer = FramePayloadWriter::owned(&mut direct);
+        encode_hud_batch_into(&mut writer, &batch).unwrap();
+        writer.finish().unwrap();
+        assert_eq!(direct, encoded, "direct HUD nested writer changed the legacy wire bytes");
         let decoded = decode_hud_batch_payload(&encoded).unwrap();
 
         assert_eq!((decoded.scale, decoded.width, decoded.height), (2.0, 320.0, 240.0));
@@ -2134,6 +3625,9 @@ mod tests {
         };
         let mut bytes = Vec::new();
         encode_frame_vertex(&mut bytes, &vertex);
+        let mut direct = [0u8; 44];
+        encode_frame_vertex_into(&mut direct, &vertex).unwrap();
+        assert_eq!(direct.as_slice(), bytes.as_slice(), "direct vertex writer changed the legacy wire bytes");
         let decoded = decode_entity_vertices(&bytes, 1).unwrap();
         assert_eq!(decoded.len(), 1);
         assert_eq!(decoded[0].pos, vertex.pos);
@@ -2146,22 +3640,38 @@ mod tests {
     }
 
     #[test]
+    fn weather_vertex_direct_slice_matches_the_legacy_wire_encoder() {
+        let vertex = crate::weather::Vertex {
+            pos: [1.25, -2.5, 3.75], uv: [0.125, 0.875],
+            rect: [0.25, 0.5, 0.75, 1.0], animation: [2.0, 3.0, 4.0, 5.0],
+            bases: [6, 7, 8, 9], color: 0x1234_5678, light: 0x000f_00e0, snow: 1,
+        };
+        let mut legacy = Vec::new();
+        encode_weather_vertex(&mut legacy, &vertex);
+        let mut direct = [0u8; 80];
+        encode_weather_vertex_into(&mut direct, &vertex).unwrap();
+        assert_eq!(direct.as_slice(), legacy.as_slice());
+    }
+
+    #[test]
     fn entity_vertex_decoder_rejects_wrong_count_and_truncated_records() {
         assert!(matches!(decode_entity_vertices(&[0u8; 43], 1), Err(FrameError::InvalidStride)));
         assert!(matches!(decode_entity_vertices(&[0u8; 44], 0), Err(FrameError::InvalidStride)));
     }
 
     #[test]
-    fn dynamic_light_decoder_caps_to_the_native_sixteen_light_limit() {
+    fn dynamic_light_decoder_rejects_more_than_the_native_sixteen_light_limit() {
         let mut bytes = Vec::new();
-        for index in 0..20u32 {
+        for index in 0..17u32 {
             for value in [index as f32, 2.0, 3.0, 15.0] { bytes.extend_from_slice(&value.to_le_bytes()); }
         }
-        let decoded = decode_dynamic_lights(&bytes, 20).unwrap();
+        assert_eq!(decode_dynamic_lights(&bytes, 17).unwrap_err(), FrameError::FieldTooLarge);
+        let maximum_payload = &bytes[..16 * 16];
+        let decoded = decode_dynamic_lights(maximum_payload, 16).unwrap();
         assert_eq!(decoded.len(), 16);
         assert_eq!(decoded[0], [0.0, 2.0, 3.0, 15.0]);
         assert_eq!(decoded[15], [15.0, 2.0, 3.0, 15.0]);
-        assert_eq!(decode_dynamic_lights(&bytes[..bytes.len() - 1], 20).unwrap_err(), FrameError::InvalidStride);
+        assert_eq!(decode_dynamic_lights(&maximum_payload[..maximum_payload.len() - 1], 16).unwrap_err(), FrameError::InvalidStride);
     }
 
     #[test]
@@ -2376,6 +3886,30 @@ mod tests {
     }
 
     #[test]
+    fn frame_payload_writer_copies_across_aligned_arena_chunks_without_touching_neighbors() {
+        let mut storage = [AlignedBytes([0xAA; 8]); 5];
+        {
+            let mut writer = FramePayloadWriter::arena(&mut storage, 8, 19);
+            writer.write(&[1, 2, 3, 4, 5, 6, 7]).unwrap();
+            writer.write(&[8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]).unwrap();
+            writer.finish().unwrap();
+        }
+        assert_eq!(storage[0].0, [0xAA; 8]);
+        assert_eq!(storage[1].0, [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(storage[2].0, [9, 10, 11, 12, 13, 14, 15, 16]);
+        assert_eq!(&storage[3].0[..3], &[17, 18, 19]);
+        assert_eq!(&storage[3].0[3..], &[0xAA; 5]);
+        assert_eq!(storage[4].0, [0xAA; 8]);
+
+        let mut owned = [0u8; 4];
+        let mut writer = FramePayloadWriter::owned(&mut owned);
+        writer.write(&[0x10, 0x20]).unwrap();
+        writer.write(&[0x30, 0x40]).unwrap();
+        writer.finish().unwrap();
+        assert_eq!(owned, [0x10, 0x20, 0x30, 0x40]);
+    }
+
+    #[test]
     fn screen_quad_count_is_capped_before_wire_reservation() {
         assert_eq!(preflight_screen_quads(0, MAX_SCREEN_QUADS), Ok(MAX_SCREEN_QUADS * 200));
         assert_eq!(preflight_screen_quads(0, MAX_SCREEN_QUADS + 1), Err(FrameError::InvalidCount));
@@ -2398,9 +3932,12 @@ mod tests {
             }
         });
         let quad = ScreenQuad { vertices: make_vertices(), blend: Blend::Vignette, sampling: 3 };
+        let mut direct = [0u8; 200];
+        encode_screen_quad_into(&mut direct, &quad).unwrap();
         let mut bytes = Vec::new();
         let count = reserve_wire_records(&mut bytes, 1, 200).unwrap();
         encode_screen_quads(&mut bytes, &[quad]);
+        assert_eq!(direct.as_slice(), bytes.as_slice(), "direct screen writer changed the legacy wire bytes");
         assert_eq!(count, 1);
         assert_eq!(bytes.len(), 200);
         for vertex_index in 0..4 {
@@ -2610,17 +4147,18 @@ mod tests {
     fn frame_descriptor_layout_is_stable() {
         assert_eq!(size_of::<NestedSliceV1>(), 16);
         assert_eq!(align_of::<NestedSliceV1>(), 4);
-        let armv7 = cfg!(target_pointer_width = "32");
-        assert_eq!(size_of::<PavoSliceV1>(), if armv7 { 20 } else { 24 });
-        assert_eq!(size_of::<PavoFrameFieldV1>(), if armv7 { 28 } else { 32 });
+        let is_32_bit = cfg!(target_pointer_width = "32");
+        let is_x86 = cfg!(target_arch = "x86");
+        assert_eq!(size_of::<PavoSliceV1>(), if is_32_bit { 20 } else { 24 });
+        assert_eq!(size_of::<PavoFrameFieldV1>(), if is_32_bit { 28 } else { 32 });
         assert_eq!(
             offset_of!(PavoSliceV1, payload_bytes),
-            if armv7 { 16 } else { 20 }
+            if is_32_bit { 16 } else { 20 }
         );
-        assert_eq!(size_of::<PavoGles2FrameV1>(), 48);
+        assert_eq!(size_of::<PavoGles2FrameV1>(), if is_x86 { 40 } else { 48 });
         assert_eq!(align_of::<PavoGles2FrameV1>(), 8);
-        assert_eq!(offset_of!(PavoGles2FrameV1, frame_id), 16);
-        assert_eq!(offset_of!(PavoGles2FrameV1, fields), 40);
+        assert_eq!(offset_of!(PavoGles2FrameV1, frame_id), if is_x86 { 12 } else { 16 });
+        assert_eq!(offset_of!(PavoGles2FrameV1, fields), if is_x86 { 36 } else { 40 });
     }
 
     #[test]

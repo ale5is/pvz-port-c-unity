@@ -17,12 +17,10 @@ Los manifiestos de Simple Voice Chat son referencias opcionales. La implementaci
 
 ## Horizon 0.7.8 vendorizado
 
-El árbol completo de Horizon Android 0.7.8 está copiado en `upstream/horizon-078/` desde el commit `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`. Se conserva el LICENSE upstream. El código se mantiene como fuente vendorizada para aplicar los parches GLES2 y compilar ARMv7/API 22.
+El arbol completo de Horizon Android 0.7.8 procede del repositorio oficial `https://github.com/horizon-rust/horizon`, commit `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29` (etiqueta de version de runtime; no se afirma que exista un tag oficial). Se conserva el LICENSE upstream. El codigo se mantiene como fuente vendorizada para aplicar los parches GLES2 y compilar Android API 22.
 
 La identidad verificable de la copia local está fijada en
-`patches/horizon-078/android5-upstream-vendor.json`: árbol Git
-`b7d09a67bb39b52ae14643e753e0982767c293a0`, 4.579 archivos rastreados,
-sin modificaciones locales y sin gitlink. `.gitmodules` contiene únicamente
+`patches/horizon-078/android5-upstream-vendor.json`: upstream tree `b7d09a67bb39b52ae14643e753e0982767c293a0`, vendored port snapshot tree `a408e9909cb85b7a6fc972ff09dddfc6307dfc65`, 4.579 archivos rastreados; sin cambios locales pendientes ni gitlink. `.gitmodules` contiene únicamente
 `sources/jade-horizon`; los workflows deben consumir el árbol vendorizado con
 rutas desde el repositorio principal, no ejecutar `git submodule update` ni
 `git -C upstream/horizon-078` como si fuera un checkout independiente.

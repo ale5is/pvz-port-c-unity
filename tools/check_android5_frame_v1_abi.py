@@ -162,6 +162,23 @@ def main() -> None:
     nested = schema.get("nested_slice_layout", {})
     if nested.get("size_armv7") != 8 or nested.get("align_armv7") != 4:
         raise SystemExit("NestedSliceRefV1 must be an 8-byte ARMv7 wire header")
+    descriptor_layout = schema.get("descriptor_layout", {})
+    if descriptor_layout.get("PavoSliceV1", {}).get("size_x86") != 20:
+        raise SystemExit("PavoSliceV1 must remain 20 bytes on i686")
+    if descriptor_layout.get("PavoFrameFieldV1", {}).get("size_x86") != 28:
+        raise SystemExit("PavoFrameFieldV1 must remain 28 bytes on i686")
+    x86_descriptor = descriptor_layout.get("PavoGles2FrameV1", {})
+    expected_x86_fields = [
+        ["struct_size", "u32", 0], ["abi_version", "u32", 4],
+        ["window_generation", "u32", 8], ["frame_id", "u64", 12],
+        ["drawable_width", "u32", 20], ["drawable_height", "u32", 24],
+        ["field_count", "u32", 28], ["frame_flags", "u32", 32],
+        ["fields", "pointer", 36],
+    ]
+    if x86_descriptor.get("size_x86") != 40 or x86_descriptor.get("align_x86") != 8:
+        raise SystemExit("PavoGles2FrameV1 must be a 40-byte, 8-byte-aligned i686 descriptor")
+    if x86_descriptor.get("fields_x86") != expected_x86_fields:
+        raise SystemExit("PavoGles2FrameV1 i686 field offsets differ from the native C++ contract")
     layouts = schema.get("composite_record_layouts", {})
     required_layouts = {
         "HudBatchV1": 84, "CloudsInputV1": 88, "LightningInputV1": 16,
@@ -275,6 +292,22 @@ def main() -> None:
     ):
         if marker not in header:
             raise SystemExit(f"missing ARMv7 ABI assertion: {marker}")
+
+    for marker in (
+        "sizeof(PavoGles2FrameV1) == 40",
+        "alignof(PavoGles2FrameV1) == 8",
+        "offsetof(PavoGles2FrameV1, struct_size) == 0",
+        "offsetof(PavoGles2FrameV1, abi_version) == 4",
+        "offsetof(PavoGles2FrameV1, window_generation) == 8",
+        "offsetof(PavoGles2FrameV1, frame_id) == 12",
+        "offsetof(PavoGles2FrameV1, drawable_width) == 20",
+        "offsetof(PavoGles2FrameV1, drawable_height) == 24",
+        "offsetof(PavoGles2FrameV1, field_count) == 28",
+        "offsetof(PavoGles2FrameV1, frame_flags) == 32",
+        "offsetof(PavoGles2FrameV1, fields) == 36",
+    ):
+        if marker not in header:
+            raise SystemExit(f"missing i686 ABI assertion: {marker}")
 
     bridge_h = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h").read_text(encoding="utf-8")
     bridge_cpp = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp").read_text(encoding="utf-8")
@@ -1117,7 +1150,7 @@ def main() -> None:
     if min(see_through_copy_at, see_through_draw_at, hand_draw_at, hand_clear_at, hand_mvp_at, hud_draw_at) < 0 or not see_through_copy_at < see_through_draw_at < hand_draw_at < hand_clear_at < hand_mvp_at < hud_draw_at:
         raise SystemExit("GLES2 must draw validated see-through text, the supported hand pass, and HUD in vanilla order")
 
-    print("PASS: Frame v1 native ABI metadata matches all 71 schema fields and ARMv7 descriptor assertions.")
+    print("PASS: Frame v1 native ABI metadata matches all 71 schema fields and ARMv7/i686 descriptor assertions.")
 
 
 if __name__ == "__main__":

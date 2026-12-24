@@ -35,7 +35,9 @@
           "u32",
           16
         ]
-      ]
+      ],
+      "size_x86": 20,
+      "align_x86": 4
     },
     "PavoFrameFieldV1": {
       "size_armv7": 28,
@@ -56,7 +58,9 @@
           "PavoSliceV1",
           8
         ]
-      ]
+      ],
+      "size_x86": 28,
+      "align_x86": 4
     },
     "PavoGles2FrameV1": {
       "size_armv7": 48,
@@ -106,6 +110,55 @@
           "fields",
           "pointer",
           40
+        ]
+      ],
+      "size_x86": 40,
+      "align_x86": 8,
+      "fields_x86": [
+        [
+          "struct_size",
+          "u32",
+          0
+        ],
+        [
+          "abi_version",
+          "u32",
+          4
+        ],
+        [
+          "window_generation",
+          "u32",
+          8
+        ],
+        [
+          "frame_id",
+          "u64",
+          12
+        ],
+        [
+          "drawable_width",
+          "u32",
+          20
+        ],
+        [
+          "drawable_height",
+          "u32",
+          24
+        ],
+        [
+          "field_count",
+          "u32",
+          28
+        ],
+        [
+          "frame_flags",
+          "u32",
+          32
+        ],
+        [
+          "fields",
+          "pointer",
+          36
         ]
       ]
     }

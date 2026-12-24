@@ -153,6 +153,18 @@ native_patcher = (Path(__file__).resolve().parents[1] / "patches/horizon-078/gle
 # consecutive fields are emitted by compact loops, so collect both direct
 # OwnedFrameField::new IDs, borrowed-byte writes and the field IDs in loops.
 frame_abi_patcher = (Path(__file__).resolve().parents[1] / "patches/horizon-078/renderer-frame-v1-abi.py").read_text(encoding="utf-8")
+for marker in (
+    '#[cfg(any(target_arch = "arm", target_pointer_width = "64"))]',
+    '#[cfg(target_arch = "x86")]',
+    "assert!(size_of::<PavoGles2FrameV1>() == 48);",
+    "assert!(size_of::<PavoGles2FrameV1>() == 40);",
+    "assert!(offset_of!(PavoGles2FrameV1, frame_id) == 12);",
+    "assert!(offset_of!(PavoGles2FrameV1, fields) == 36);",
+    'let is_x86 = cfg!(target_arch = "x86");',
+    "if is_x86 {{ 40 }} else {{ 48 }}",
+):
+    if marker not in frame_abi_patcher:
+        raise SystemExit(f"Frame v1 generator is missing architecture-specific ABI layout: {marker}")
 encoder_start = frame_abi_patcher.find("pub fn encode_frame(")
 encoder_end = frame_abi_patcher.find("FrameArena::new(", encoder_start)
 if encoder_start < 0 or encoder_end < 0:
@@ -340,8 +352,22 @@ for marker in (
 ):
     if marker not in source:
         raise SystemExit(f"Rust Frame v1 module is missing: {marker}")
+for marker in (
+    '#[cfg(any(target_arch = "arm", target_pointer_width = "64"))]',
+    '#[cfg(target_arch = "x86")]',
+    "assert!(size_of::<PavoGles2FrameV1>() == 48);",
+    "assert!(size_of::<PavoGles2FrameV1>() == 40);",
+    "assert!(offset_of!(PavoGles2FrameV1, frame_id) == 12);",
+    "assert!(offset_of!(PavoGles2FrameV1, fields) == 36);",
+    'let is_x86 = cfg!(target_arch = "x86");',
+    "if is_x86 { 40 } else { 48 }",
+    "if is_x86 { 12 } else { 16 }",
+    "if is_x86 { 36 } else { 40 }",
+):
+    if marker not in source:
+        raise SystemExit(f"Rust Frame v1 module is missing architecture-specific ABI layout: {marker}")
 for name in ("FIELD_VALUE_TYPES", "FIELD_STRIDES", "FIELD_OPTIONAL", "FIELD_NAMES"):
     match = re.search(rf"{name}: \[[^]]+; FIELD_COUNT\] = \[(.*?)\];", source, re.S)
     if not match or len([x for x in match.group(1).split(",") if x.strip()]) != 71:
         raise SystemExit(f"{name} must contain exactly 71 entries")
-print("PASS: Rust Frame v1 ABI module is installed with 71 schema entries and ARMv7 layout assertions.")
+print("PASS: Rust Frame v1 ABI module is installed with 71 schema entries and ARMv7/i686 layout assertions.")
