@@ -319,3 +319,6 @@ do not silently fall back to a PC-built game module.
 - The latest diagnostics are now compiled by CI. Their live guest-state values and the SDL logical-window/output dimensions still need to be read from a running device to distinguish game loading from framebuffer/surface presentation failure.
 
 **Still not verified:** importing the user's disc in the latest APK, on-device analysis/recompilation and private module build/load on the Philips device, progression beyond the Sony intro, entry into N. Sanity Beach, controllable gameplay, touch controls in a level, audio, saves, Mali-450 compatibility, RAM, thermals or frame pacing. Public CI remains stub-backed and contains no private game data.
+
+
+The extracted APK from run [#51612234999](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51612234999) was independently downloaded and ZIP-integrity checked: `Crash1-Android5-API22-ARMv7-touch-controls.apk`, 108,822,410 bytes, SHA-256 `f52a2ee60b1e22888b09507c90f6482bdde49fdbc5204cd6d158bca9a2d19d2b`. Archive contents include the ARMv7 `libmain.so`, `libSDL2.so`, `libc++_shared.so` and packaged Clang archive; this verifies artifact extraction, not installation or gameplay.
