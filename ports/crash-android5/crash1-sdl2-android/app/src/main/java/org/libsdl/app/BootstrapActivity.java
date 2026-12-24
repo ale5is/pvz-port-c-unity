@@ -843,6 +843,11 @@ public final class BootstrapActivity extends Activity {
         if (!recoverDirectorySwap(toolchain, backup)) {
             return "Could not recover the previous compiler installation.";
         }
+        File includeTarget = new File(compilerDirectory, "include");
+        File includeBackup = new File(compilerDirectory, "include.previous");
+        if (!recoverDirectorySwap(includeTarget, includeBackup)) {
+            return "Could not recover the previous compiler headers.";
+        }
         File compiler = new File(toolchain, "bin/clang++");
         File linker = new File(toolchain, "bin/ld.lld");
         File resource = new File(toolchain, "lib/clang/20/include/stdint.h");
@@ -976,11 +981,6 @@ public final class BootstrapActivity extends Activity {
         deleteTree(backup);
 
         File includeStaging = new File(compilerDirectory, "include.importing");
-        File includeTarget = new File(compilerDirectory, "include");
-        File includeBackup = new File(compilerDirectory, "include.previous");
-        if (!recoverDirectorySwap(includeTarget, includeBackup)) {
-            return "Could not recover the previous compiler headers.";
-        }
         deleteTree(includeStaging);
         copyAssetTree("compiler/include", includeStaging);
         if (!new File(includeStaging, "runtime/ps1_runtime_macros.h").isFile()
