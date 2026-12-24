@@ -9,24 +9,32 @@ runs:
         distribution: temurin
         java-version: '17'
 
+    - name: Use user-writable Android SDK root
+      shell: bash
+      run: |
+        SDK_ROOT="$HOME/.android/sdk"
+        mkdir -p "$SDK_ROOT"
+        echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+        echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
     - name: Restore Android 5.1 ARMv7 SDK and QEMU1 cache
       id: android-cache
       uses: actions/cache/restore@v4
       with:
         path: |
-          /usr/local/lib/android/sdk/cmdline-tools/22.0
-          /usr/local/lib/android/sdk/platform-tools
-          /usr/local/lib/android/sdk/platforms/android-34
-          /usr/local/lib/android/sdk/build-tools/34.0.0
-          /usr/local/lib/android/sdk/ndk/28.2.13676358
-          /usr/local/lib/android/sdk/cmake/3.22.1
-          /usr/local/lib/android/sdk/system-images/android-22/google_apis/armeabi-v7a
-          /usr/local/lib/android/sdk/emulator-28.0.25
+          ~/.android/sdk/cmdline-tools/22.0
+          ~/.android/sdk/platform-tools
+          ~/.android/sdk/platforms/android-34
+          ~/.android/sdk/build-tools/34.0.0
+          ~/.android/sdk/ndk/28.2.13676358
+          ~/.android/sdk/cmake/3.22.1
+          ~/.android/sdk/system-images/android-22/google_apis/armeabi-v7a
+          ~/.android/sdk/emulator-28.0.25
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r2
+        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r3
         restore-keys: |
-          crash1-android22-linux-x64-sdk-cmdline-tools-
+          crash1-android22-linux-x64-home-sdk-cmdline-tools-
 
     - name: Validate cached Android command-line tools
       id: cmdline-cache
@@ -35,7 +43,7 @@ runs:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
       run: |
         set -euo pipefail
-        if [ ! -x "/usr/local/lib/android/sdk/cmdline-tools/22.0/bin/sdkmanager" ] || ! grep -Eq "^Pkg.Revision[[:space:]]*=[[:space:]]*22[.]0" "/usr/local/lib/android/sdk/cmdline-tools/22.0/source.properties"; then
+        if [ ! -x "~/.android/sdk/cmdline-tools/22.0/bin/sdkmanager" ] || ! grep -Eq "^Pkg.Revision[[:space:]]*=[[:space:]]*22[.]0" "~/.android/sdk/cmdline-tools/22.0/source.properties"; then
           echo "Pinned Android command-line tools 22.0 are missing from cache."
           echo "cmdline-cache-repaired=true" >> "$GITHUB_OUTPUT"
         else
@@ -53,7 +61,7 @@ runs:
       shell: bash
       env:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
-        CACHE_KEY: crash1-android22-linux-x64-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r2
+        CACHE_KEY: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r3
         GH_TOKEN: ${{ github.token }}
         CMDLINE_CACHE_REPAIRED: ${{ steps.cmdline-cache.outputs.cmdline-cache-repaired }}
       run: |
@@ -223,14 +231,14 @@ runs:
       uses: actions/cache/save@v4
       with:
         path: |
-          /usr/local/lib/android/sdk/cmdline-tools/22.0
-          /usr/local/lib/android/sdk/platform-tools
-          /usr/local/lib/android/sdk/platforms/android-34
-          /usr/local/lib/android/sdk/build-tools/34.0.0
-          /usr/local/lib/android/sdk/ndk/28.2.13676358
-          /usr/local/lib/android/sdk/cmake/3.22.1
-          /usr/local/lib/android/sdk/system-images/android-22/google_apis/armeabi-v7a
-          /usr/local/lib/android/sdk/emulator-28.0.25
+          ~/.android/sdk/cmdline-tools/22.0
+          ~/.android/sdk/platform-tools
+          ~/.android/sdk/platforms/android-34
+          ~/.android/sdk/build-tools/34.0.0
+          ~/.android/sdk/ndk/28.2.13676358
+          ~/.android/sdk/cmake/3.22.1
+          ~/.android/sdk/system-images/android-22/google_apis/armeabi-v7a
+          ~/.android/sdk/emulator-28.0.25
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r2
+        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r3
