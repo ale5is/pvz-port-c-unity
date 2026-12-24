@@ -13,10 +13,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Checkout pinned PS1Recomp source and dependencies
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: PS1Recomp/ps1-recomp
           ref: 49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1
@@ -95,7 +95,7 @@ jobs:
           (cd build/crash1-ondevice-tools && sha256sum ps1Analyzer ps1Recomp data/*.toml > SHA256SUMS.txt)
 
       - name: Upload Android 5.1 ARMv7 analyzer and recompiler tools
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: crash1-ondevice-tools-api22-armv7
           path: build/crash1-ondevice-tools/
