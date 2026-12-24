@@ -10,8 +10,9 @@ on:
       - "ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch"
       - "ports/crash-android5/patches/psxrecomp-android5-gles2.patch"
       - "ports/crash-android5/patches/ps1runtime-game-module.patch"
+      - "ports/crash-android5/patches/ps1recomp-libapi-dmacallback.patch"
       - "ports/crash-android5/crash1-sdl2-android/**"
-      - "ports/crash-android5/tests/**"
+      - "ports/crash-android5/tests/test_crash1_game_cpp_selection.py"
       - ".github/workflows/crash1-psxrecomp-armv7-audit.yml"
   workflow_dispatch:
 
