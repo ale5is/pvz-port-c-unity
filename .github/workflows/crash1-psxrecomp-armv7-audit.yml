@@ -424,4 +424,5 @@ jobs:
 
       - name: Compile patched Crash 1 Android Java sources without requiring an emulator
         working-directory: build/tomba-android/template/android
-        run: "$CRASH1_GRADLE_HOME/bin/gradle" --no-daemon --stacktrace :app:compileDebugJavaWithJavac
+        run: |
+          "$CRASH1_GRADLE_HOME/bin/gradle" --no-daemon --stacktrace :app:compileDebugJavaWithJavac
