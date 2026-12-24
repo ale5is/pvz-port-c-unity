@@ -31,6 +31,8 @@ public final class BootstrapActivity extends Activity {
     private static final String BIOS_RELATIVE_PATH = "bios/SCPH1001.BIN";
     private static final String BIOS_SHA256 = "71af94d1e47a68c11e8fdb9f8368040601514a42a5a399cda48c7d3bff1e99d3";
     private static final String DISC_CUE_NAME = "Crash Bandicoot - Warped (USA).cue";
+    private static final long DISC_TRACK_SIZE = 285130608L;
+    private static final String DISC_TRACK_SHA1 = "ae57f60f577c610476c7b8885bd76a6bea20d9de";
     private static final Pattern CUE_FILE = Pattern.compile(
         "(?im)^\\s*FILE\\s+(?:\\\"([^\\\"]+)\\\"|([^\\s]+))\\s+(?:BINARY|MOTOROLA|WAVE)\\b"
     );
@@ -358,19 +360,24 @@ public final class BootstrapActivity extends Activity {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 new java.io.FileInputStream(cue), "UTF-8"))) {
             String line;
-            boolean found = false;
+            int fileCount = 0;
+            int trackCount = 0;
+            File dataTrack = null;
             while ((line = reader.readLine()) != null) {
                 Matcher match = CUE_FILE.matcher(line);
                 if (match.find()) {
-                    found = true;
+                    fileCount++;
                     String track = match.group(1) != null ? match.group(1) : match.group(2);
                     if (track.length() == 0 || track.contains("/") ||
                         track.contains("\\") || track.equals(".") || track.equals("..")) return false;
-                    File trackFile = new File(discDir, track);
-                    if (!trackFile.isFile() || trackFile.length() == 0) return false;
+                    dataTrack = new File(discDir, track);
+                    if (!dataTrack.isFile() || dataTrack.length() == 0) return false;
                 }
+                if (line.trim().toUpperCase(Locale.ROOT).startsWith("TRACK ")) trackCount++;
             }
-            return found;
+            return fileCount == 1 && trackCount == 1 && dataTrack != null
+                    && dataTrack.length() == DISC_TRACK_SIZE
+                    && DISC_TRACK_SHA1.equals(sha1(dataTrack));
         } catch (Exception error) {
             return false;
         }
@@ -422,6 +429,18 @@ public final class BootstrapActivity extends Activity {
             temporary.delete();
             throw new IllegalStateException("Could not finish copying a selected file.");
         }
+    }
+
+    private String sha1(File file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-1");
+        try (InputStream input = new FileInputStream(file)) {
+            byte[] buffer = new byte[1024 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+        }
+        StringBuilder result = new StringBuilder();
+        for (byte value : digest.digest()) result.append(String.format(Locale.ROOT, "%02x", value & 0xff));
+        return result.toString();
     }
 
     private String sha256(File file) throws Exception {
