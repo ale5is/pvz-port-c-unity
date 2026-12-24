@@ -1,0 +1,174 @@
+name: Crash 1 Android 5.1 APK with virtual touch controls
+
+on:
+  push:
+    branches:
+      - port/crash-trilogy-android5-armv7
+    paths:
+      - '.github/workflows/crash1-package-touch-controls.yml'
+      - 'ports/crash-android5/crash1-sdl2-android/**'
+      - 'ports/crash-android5/patches/**'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      # These exact toolchain artifacts passed the Android 5.1/API22 ARMv7
+      # compiler smoke job in run 51387298177. The Java/UI-only change does
+      # not alter the analyzer, recompiler, or compiler toolchain.
+      - name: Download previously smoke-validated ARMv7 tools
+        uses: actions/download-artifact@v4
+        with:
+          name: crash1-ondevice-tools-api22-armv7
+          path: build/artifacts/tools
+          run-id: 51387298177
+          github-token: ${{ github.token }}
+
+      - name: Download previously smoke-validated ARMv7 compiler
+        uses: actions/download-artifact@v4
+        with:
+          name: crash1-selfhosted-clang-api22-armv7
+          path: build/artifacts/compiler
+          run-id: 51387298177
+          github-token: ${{ github.token }}
+
+      - name: Checkout pinned PS1Recomp runtime
+        uses: actions/checkout@v4
+        with:
+          repository: PS1Recomp/ps1-recomp
+          ref: 49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1
+          path: build/ps1-recomp
+          submodules: recursive
+
+      - name: Apply Android 5.1 GLES2 and dynamic module ABI patches
+        run: |
+          set -euo pipefail
+          for patch in ps1recomp-armv7-write-guard.patch psxrecomp-android5-gles2.patch ps1runtime-game-module.patch ps1recomp-libapi-dmacallback.patch; do
+            git -C build/ps1-recomp apply --unidiff-zero --check "$GITHUB_WORKSPACE/ports/crash-android5/patches/$patch"
+            git -C build/ps1-recomp apply --unidiff-zero "$GITHUB_WORKSPACE/ports/crash-android5/patches/$patch"
+          done
+
+      - uses: android-actions/setup-android@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android API 22 NDK and Gradle build tools
+        run: sdkmanager 'platforms;android-34' 'ndk;28.2.13676358' 'cmake;3.22.1' 'build-tools;34.0.0'
+
+      - name: Configure and build the ARMv7 GLES2 SDL2 runtime shell
+        run: |
+          set -euo pipefail
+          cmake -S build/ps1-recomp -B build/ps1-recomp-android -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-22 \
+            -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release \
+            -DPS1RECOMP_BUILD_TESTS=OFF -DPS1RECOMP_BUILD_INTERFACE=OFF \
+            -DPS1RECOMP_USE_STUB=ON -DPS1RECOMP_REQUIRE_GAME_C=OFF -DSDL_OPENGLES=ON -DSDL_VULKAN=OFF
+          cmake --build build/ps1-recomp-android --parallel 2 --target ps1Runtime
+          mkdir -p build/native
+          find build/ps1-recomp-android -name libmain.so -exec cp {} build/native/libmain.so \; -quit
+          find build/ps1-recomp-android -name libSDL2.so -exec cp {} build/native/libSDL2.so \; -quit
+          test -s build/native/libmain.so
+          test -s build/native/libSDL2.so
+          READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          for lib in build/native/libmain.so build/native/libSDL2.so; do
+            "$READELF" -h "$lib" | grep -q 'Class:.*ELF32'
+            "$READELF" -h "$lib" | grep -q 'Machine:.*ARM'
+          done
+          "$READELF" -d build/native/libmain.so | grep -q 'libSDL2.so'
+          "$READELF" -d build/native/libSDL2.so | grep -q 'libGLESv2.so'
+
+      - name: Stage public tools, compiler and Android application
+        run: |
+          set -euo pipefail
+          APP=ports/crash-android5/crash1-sdl2-android/app
+          mkdir -p "$APP/src/main/assets/tools/data" "$APP/src/main/assets/compiler"
+          cp build/artifacts/tools/ps1Analyzer "$APP/src/main/assets/tools/"
+          cp build/artifacts/tools/ps1Recomp "$APP/src/main/assets/tools/"
+          cp build/artifacts/tools/data/psyq_signatures.toml "$APP/src/main/assets/tools/data/"
+          cp build/artifacts/tools/data/psyq_metadata.toml "$APP/src/main/assets/tools/data/"
+          cp build/artifacts/compiler/crash1-clang-armv7-api22.zip "$APP/src/main/assets/compiler/clang-armv7-api22.zip"
+          cp build/artifacts/compiler/crash1-clang-armv7-api22.zip.sha256 "$APP/src/main/assets/compiler/clang-armv7-api22.zip.sha256"
+          mkdir -p build/compiler
+          unzip -q build/artifacts/compiler/crash1-clang-armv7-api22.zip -d build/compiler
+          mkdir -p "$APP/src/main/assets/compiler/include/runtime" "$APP/src/main/assets/compiler/include/fmt" "$APP/src/main/assets/compiler/include/SDL2"
+          cp -a build/ps1-recomp/ps1Runtime/include/. "$APP/src/main/assets/compiler/include/"
+          cp build/ps1-recomp/ps1Runtime/src/recomp_game_module.cpp "$APP/src/main/assets/compiler/recomp_game_module.cpp"
+          cp -a build/ps1-recomp/third_party/fmt/include/fmt/. "$APP/src/main/assets/compiler/include/fmt/"
+          cp -a build/ps1-recomp-android/_deps/sdl2-src/include/. "$APP/src/main/assets/compiler/include/SDL2/"
+          SDL_CONFIG=$(find build/ps1-recomp-android/_deps/sdl2-build -type f -path '*/SDL2/SDL_config.h' -print -quit)
+          test -n "$SDL_CONFIG" && test -s "$SDL_CONFIG"
+          cp "$SDL_CONFIG" "$APP/src/main/assets/compiler/include/SDL2/SDL_config.h"
+          mkdir -p build/crash1-android
+          cp -a build/ps1-recomp-android/_deps/sdl2-src/android-project/. build/crash1-android/
+          mkdir -p build/crash1-android/app/src/main
+          cp -a "$APP/src/main/." build/crash1-android/app/src/main/
+          cp "$APP/build.gradle" build/crash1-android/app/build.gradle
+          mkdir -p build/crash1-android/app/src/main/jniLibs/armeabi-v7a
+          cp build/native/*.so build/crash1-android/app/src/main/jniLibs/armeabi-v7a/
+          cp build/compiler/sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so build/crash1-android/app/src/main/jniLibs/armeabi-v7a/
+
+      - name: Verify API22 compatibility and virtual touch controls
+        run: |
+          set -euo pipefail
+          APP=ports/crash-android5/crash1-sdl2-android/app/src/main
+          CONTROLS="$APP/java/org/libsdl/app/Crash1TouchControlsView.java"
+          ACTIVITY="$APP/java/org/libsdl/app/Crash1Activity.java"
+          BOOTSTRAP="$APP/java/org/libsdl/app/BootstrapActivity.java"
+          grep -q 'SDLActivity.onNativeKeyDown(keyCode)' "$CONTROLS"
+          grep -q 'SDLActivity.onNativeKeyUp(keyCode)' "$CONTROLS"
+          grep -q 'MotionEvent.ACTION_POINTER_DOWN' "$CONTROLS"
+          grep -q 'MotionEvent.ACTION_POINTER_UP' "$CONTROLS"
+          grep -q 'MotionEvent.ACTION_CANCEL' "$CONTROLS"
+          grep -q 'KEYCODE_DPAD_UP' "$CONTROLS"
+          grep -q 'KEYCODE_Z' "$CONTROLS"
+          grep -q 'KEYCODE_A' "$CONTROLS"
+          grep -q 'KEYCODE_ENTER' "$CONTROLS"
+          grep -q 'new Crash1TouchControlsView(this)' "$ACTIVITY"
+          if grep -Eq 'redirect(Output|Input|Error)[[:space:]]*\(' "$BOOTSTRAP"; then
+            echo 'ProcessBuilder redirection is not API22 compatible.' >&2; exit 1
+          fi
+          grep -q 'captureProcessOutput' "$BOOTSTRAP"
+          grep -q 'Crash1-error-' "$BOOTSTRAP"
+
+      - name: Assemble install-first Android 5.1 APK
+        run: |
+          cd build/crash1-android
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Verify APK ABI, SDK, touch overlay and absence of private game data
+        run: |
+          set -euo pipefail
+          APK=build/crash1-android/app/build/outputs/apk/debug/app-debug.apk
+          AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt"
+          "$AAPT" dump badging "$APK" | grep -q "package: name='com.pavo.crash1'"
+          "$AAPT" dump badging "$APK" | grep -q "sdkVersion:'22'"
+          "$AAPT" dump badging "$APK" | grep -q "native-code: 'armeabi-v7a'"
+          unzip -l "$APK" > build/apk-entries.txt
+          for item in assets/tools/ps1Analyzer assets/tools/ps1Recomp assets/compiler/clang-armv7-api22.zip lib/armeabi-v7a/libmain.so lib/armeabi-v7a/libSDL2.so lib/armeabi-v7a/libc++_shared.so; do
+            grep -Fq "$item" build/apk-entries.txt
+          done
+          if grep -Ei '\.(bin|cue|boot\.exe)$|recompiled_out\.cpp$' build/apk-entries.txt; then
+            echo 'APK must not contain user game data or generated proprietary code.' >&2; exit 1
+          fi
+          sha256sum "$APK" | tee build/Crash1-Android5-API22-ARMv7-touch-controls.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crash1-android5-api22-armv7-touch-controls
+          path: |
+            build/crash1-android/app/build/outputs/apk/debug/app-debug.apk
+            build/Crash1-Android5-API22-ARMv7-touch-controls.sha256
+          if-no-files-found: error
+          retention-days: 30
