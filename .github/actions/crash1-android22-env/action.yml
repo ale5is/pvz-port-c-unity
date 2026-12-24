@@ -212,6 +212,8 @@ runs:
         fi
         install -m 0755 "$LEGACY_ROOT/emulator/emulator64-arm" "$EMU/emulator/emulator64-arm"
 
+        test -x "$LEGACY_ROOT/emulator/emulator"
+
         file "$EMU/emulator/emulator" | grep -q 'ELF 64-bit.*x86-64'
         file "$EMU/emulator/emulator64-arm" | grep -q 'ELF 64-bit.*x86-64'
         "$EMU/emulator/emulator" -version | tee "$RUNNER_TEMP/crash1-emulator-version.txt"
@@ -313,6 +315,13 @@ runs:
         echo "CRASH1_LEGACY_EMULATOR=$LEGACY_ROOT/emulator/emulator" >> "$GITHUB_ENV"
         echo "CRASH1_LEGACY_EMULATOR_LIBS=$LEGACY_ROOT/emulator/lib64/qt/lib:$LEGACY_ROOT/emulator/lib64/gles_swiftshader:$LEGACY_ROOT/emulator/lib64" >> "$GITHUB_ENV"
         echo "CRASH1_LEGACY_QT_ROOT=$LEGACY_ROOT/emulator/lib64/qt" >> "$GITHUB_ENV"
+        LEGACY_LIBS="$LEGACY_ROOT/emulator/lib64/qt/lib:$LEGACY_ROOT/emulator/lib64/gles_swiftshader:$LEGACY_ROOT/emulator/lib64"
+        env LD_LIBRARY_PATH="$LEGACY_LIBS" \
+          ANDROID_QT_LIB_PATH="$QT_ROOT" \
+          QT_QPA_PLATFORM_PLUGIN_PATH="$QT_ROOT/plugins" \
+          "$LEGACY_ROOT/emulator/emulator" -version \
+          > "$RUNNER_TEMP/crash1-legacy-emulator-version.txt" 2>&1
+        grep -Fq '28.0.25' "$RUNNER_TEMP/crash1-legacy-emulator-version.txt"
         echo "Crash1 Android 5.1 SDK, ARMv7 image, QEMU1 engine and software GLES2 dependencies validated."
 
     - name: Warm API 22 ARMv7 AVD and shut it down cleanly
@@ -392,6 +401,7 @@ runs:
         path: |
           ${{ runner.temp }}/crash1-api22-avd-warm.log
           ${{ runner.temp }}/crash1-emulator-version.txt
+          ${{ runner.temp }}/crash1-legacy-emulator-version.txt
           ${{ runner.temp }}/crash1-emulator-ldd.txt
         if-no-files-found: ignore
         retention-days: 14
