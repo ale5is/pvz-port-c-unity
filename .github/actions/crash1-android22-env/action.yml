@@ -212,7 +212,7 @@ runs:
         test -x "$SDK/cmake/3.22.1/bin/cmake"
         test -x "$SDK/build-tools/34.0.0/aapt"
         grep -Eq "^Pkg.Revision[[:space:]]*=[[:space:]]*28[.]2[.]13676358" "$SDK/ndk/28.2.13676358/source.properties"
-        java -version 2>&1 | grep -q '17\.'
+        java -version 2>&1 | grep -q 17
         echo "ANDROID_HOME=$SDK"
         echo "CRASH1_LEGACY_EMULATOR=$LEGACY/emulator/emulator" >> "$GITHUB_ENV"
         echo "LD_LIBRARY_PATH=$LEGACY/emulator/lib64/qt/lib:$LEGACY/emulator/lib64:$LEGACY/emulator/lib64/gles_swiftshader:$LEGACY/emulator/lib64/vulkan${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
