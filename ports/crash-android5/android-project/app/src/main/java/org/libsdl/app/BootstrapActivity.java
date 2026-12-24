@@ -29,6 +29,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -56,6 +57,9 @@ public final class BootstrapActivity extends Activity {
     private String pendingLogText;
     private String pendingLogName;
     private static final int REQUEST_LOG_STORAGE = 43;
+    private static final String RUNTIME_MARKER_NAME = "RUNTIME-IN-PROGRESS.txt";
+    private static final String RUNTIME_LOG_NAME = "Crash3-runtime.log";
+    private static final String CRASH_REPORT_NAME = "psx_last_run_report.json";
     private File gameRoot;
 
     @Override
@@ -66,6 +70,7 @@ public final class BootstrapActivity extends Activity {
             showFatal("Could not create the Crash 3 private game directory.");
             return;
         }
+        if (showPreviousRuntimeFailure()) return;
         if (!stageGameConfig()) {
             showFatal("The game configuration is missing from this APK. Reinstall a complete build.");
             return;
@@ -518,9 +523,76 @@ public final class BootstrapActivity extends Activity {
     }
 
     private void launchGame() {
-        Toast.makeText(this, "BIOS and disc imported. Starting Crash 3…", Toast.LENGTH_SHORT).show();
-        startActivity(new Intent(this, Crash3Activity.class));
-        finish();
+        if (runtimeIsStub()) {
+            String message = "This APK is currently a bootstrap/runtime stub. It can verify and preserve your BIOS and Crash 3 disc, but it does not include generated Crash 3 game code or an on-device recompiler, so it cannot run the game yet.";
+            showFailureReport("Crash 3 runtime not ready", "Launch", message,
+                    buildErrorReport("Launch blocked: runtime stub", message, null), false);
+            return;
+        }
+        if (!writeRuntimeMarker()) {
+            String message = "Could not create the native runtime recovery marker. The game was not started so a later crash cannot silently lose its report.";
+            showFailureReport("Crash 3 startup blocked", "Launch", message,
+                    buildErrorReport("Runtime marker", message, null), false);
+            return;
+        }
+        try {
+            startActivity(new Intent(this, Crash3Activity.class));
+            finish();
+        } catch (Exception error) {
+            new File(gameRoot, RUNTIME_MARKER_NAME).delete();
+            String message = error.getMessage() == null ? error.toString() : error.getMessage();
+            showFailureReport("Crash 3 launch failed", "Launch", message,
+                    buildErrorReport("Launch", message, error), false);
+        }
+    }
+
+    private boolean runtimeIsStub() {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                getAssets().open("runtime-build-status.txt"), "UTF-8"))) {
+            String status = reader.readLine();
+            return status == null || !"full".equals(status.trim());
+        } catch (Exception missingOrUnreadableStatus) {
+            return true;
+        }
+    }
+
+    private boolean writeRuntimeMarker() {
+        File marker = new File(gameRoot, RUNTIME_MARKER_NAME);
+        try (FileOutputStream output = new FileOutputStream(marker)) {
+            output.write(("Crash 3 runtime started: " + new java.util.Date().toString() + "\n")
+                    .getBytes(StandardCharsets.UTF_8));
+            output.getFD().sync();
+            return true;
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
+    private boolean showPreviousRuntimeFailure() {
+        File marker = new File(gameRoot, RUNTIME_MARKER_NAME);
+        if (!marker.isFile()) return false;
+        String markerText = readTail(marker);
+        String message = "The previous Crash 3 native session ended without a clean shutdown. The saved native log and crash-handler report are attached.";
+        String report = buildErrorReport("Native runtime recovery", message, null)
+                + "\nPrevious session marker:\n" + markerText;
+        marker.delete();
+        showFailureReport("Previous Crash 3 session interrupted", "Native runtime",
+                message, report, true);
+        return true;
+    }
+
+    private String readTail(File file) {
+        if (!file.isFile()) return "(file not present)";
+        try (RandomAccessFile input = new RandomAccessFile(file, "r")) {
+            long length = input.length();
+            long start = Math.max(0, length - 32768);
+            byte[] bytes = new byte[(int) (length - start)];
+            input.seek(start);
+            input.readFully(bytes);
+            return new String(bytes, StandardCharsets.UTF_8);
+        } catch (Exception error) {
+            return "(could not read " + file.getName() + ": " + error.toString() + ")";
+        }
     }
 
     private void showFatal(String message) {
@@ -580,8 +652,16 @@ public final class BootstrapActivity extends Activity {
         appendFileSummary(report, "Game configuration", new File(gameRoot, "game.toml"));
         appendFileSummary(report, "BIOS", new File(gameRoot, BIOS_RELATIVE_PATH));
         appendFileSummary(report, "Crash 3 CUE", new File(new File(gameRoot, "disc"), DISC_CUE_NAME));
+        appendLogTail(report, "Native runtime log", new File(gameRoot, RUNTIME_LOG_NAME));
+        appendLogTail(report, "Native crash-handler report", new File(gameRoot, CRASH_REPORT_NAME));
         report.append("\nBIOS and disc contents are not included in this report.\n");
         return report.toString();
+    }
+
+    private void appendLogTail(StringBuilder report, String label, File file) {
+        report.append("\n").append(label).append("\n");
+        report.append("--------------------\n");
+        report.append(readTail(file)).append('\n');
     }
 
     private void appendFileSummary(StringBuilder report, String label, File file) {
