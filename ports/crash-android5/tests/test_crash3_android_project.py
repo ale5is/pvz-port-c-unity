@@ -143,6 +143,40 @@ class Crash3AndroidProjectTests(unittest.TestCase):
         self.assertIn("buildErrorReport(message, detail, error)", task)
         self.assertIn("showFailureReport", task)
 
+    def test_stub_apk_is_fail_closed_and_does_not_launch_a_missing_game_runtime(self):
+        source = (
+            APP / "src" / "main" / "java" / "org" / "libsdl" / "app"
+            / "BootstrapActivity.java"
+        ).read_text(encoding="utf-8")
+        launch = source.split("private void launchGame()", 1)[1].split(
+            "private void showFatal", 1
+        )[0]
+        self.assertIn("if (runtimeIsStub())", launch)
+        self.assertIn("does not include generated Crash 3 game code", launch)
+        self.assertLess(launch.index("if (runtimeIsStub())"), launch.index("startActivity("))
+        self.assertIn('getAssets().open("runtime-build-status.txt")', source)
+        self.assertIn('!"full".equals(status.trim())', source)
+        self.assertIn("catch (Exception missingOrUnreadableStatus)", source)
+
+        workflow = (ROOT.parents[1] / ".github" / "workflows" / "crash3-armv7-fiber.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("printf 'stub\\n' > \"$APP/app/src/main/assets/runtime-build-status.txt\"", workflow)
+        self.assertIn("unzip -p \"$APK\" assets/runtime-build-status.txt | grep -Fxq 'stub'", workflow)
+
+    def test_previous_native_crash_is_reported_and_native_logs_are_included(self):
+        source = (
+            APP / "src" / "main" / "java" / "org" / "libsdl" / "app"
+            / "BootstrapActivity.java"
+        ).read_text(encoding="utf-8")
+        self.assertIn("showPreviousRuntimeFailure()", source)
+        self.assertIn("RUNTIME-IN-PROGRESS.txt", source)
+        self.assertIn("Crash3-runtime.log", source)
+        self.assertIn("psx_last_run_report.json", source)
+        self.assertIn("private String readTail(File file)", source)
+        self.assertIn("appendLogTail(report, \"Native runtime log\"", source)
+        self.assertIn("marker.delete();", source)
+
     def test_sdl_activity_uses_default_sdl3_then_main_loader(self):
         source = (
             APP / "src" / "main" / "java" / "org" / "libsdl" / "app"
