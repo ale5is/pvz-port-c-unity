@@ -50,6 +50,11 @@ on:
         required: false
         default: false
         type: boolean
+      build_armv7_apk:
+        description: Build public ARMv7 and x86 API-22 GLES2 APKs and smoke-test x86 on an Android 5 emulator
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -883,6 +888,11 @@ jobs:
       # The marker is intentionally required on push: ordinary source/docs updates
       # stay static-only; explicit ARMv7 or x86 markers opt into a native library build.
       # Neither artifact is an APK or proof of device gameplay.
+      - name: Adapt and test upstream Android 5 API-22 GLES2 packaging
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        run: |
+          python3 tools/test_android5_packaging_patcher.py
+          python3 patches/horizon-078/android5-packaging.py "$RUNNER_TEMP/horizon-078"
       - name: Install API-22 NDK and Rust ARMv7 target for the explicitly requested library build
         if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
         uses: android-actions/setup-android@v3
@@ -962,6 +972,130 @@ jobs:
           name: horizon-078-android5-armv7-api22-${{ github.sha }}
           path: ${{ runner.temp }}/pavo-horizon-armv7-api22/*
           if-no-files-found: error
+          retention-days: 14
+
+      - name: Install Java 17 and Gradle 8.14 for APK packaging
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Gradle 8.14
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14'
+
+      - name: Install Android 35 packaging SDK
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+
+      - name: Prepare pinned official Minecraft resources for public APK
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        working-directory: ${{ runner.temp }}/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: python3 tools/android_prepare.py --java-home "$JAVA_HOME"
+
+      - name: Build optimized public ARMv7 API-22 GLES2 APK
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        working-directory: ${{ runner.temp }}/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: |
+          python3 tools/android_build.py --abi armeabi-v7a --public --profile release \
+            --sdk "$ANDROID_HOME" --java-home "$JAVA_HOME" --gradle "$(command -v gradle)" \
+            --ndk-version 27.2.12479018 --build-tools-version 35.0.0 \
+            --dev-build "pavo-${GITHUB_RUN_NUMBER}.${GITHUB_SHA:0:12}" \
+            --dev-version-code "$((1000 + GITHUB_RUN_NUMBER))"
+
+      - name: Install x86 Rust target and build API-22 emulator APK
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        working-directory: ${{ runner.temp }}/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: |
+          set -euo pipefail
+          rustup target add --toolchain "$RUST_TOOLCHAIN" i686-linux-android
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          echo "CARGO_TARGET_I686_LINUX_ANDROID_LINKER=$TOOLCHAIN/i686-linux-android22-clang" >> "$GITHUB_ENV"
+          echo "CC_i686_linux_android=$TOOLCHAIN/i686-linux-android22-clang" >> "$GITHUB_ENV"
+          echo "CXX_i686_linux_android=$TOOLCHAIN/i686-linux-android22-clang++" >> "$GITHUB_ENV"
+          echo "AR_i686_linux_android=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
+          python3 tools/android_build.py --abi x86 --public --profile release \
+            --sdk "$ANDROID_HOME" --java-home "$JAVA_HOME" --gradle "$(command -v gradle)" \
+            --ndk-version 27.2.12479018 --build-tools-version 35.0.0 \
+            --dev-build "pavo-${GITHUB_RUN_NUMBER}.${GITHUB_SHA:0:12}" \
+            --dev-version-code "$((1000 + GITHUB_RUN_NUMBER))"
+
+      - name: Collect APKs and checksums
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        working-directory: ${{ runner.temp }}/horizon-078
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          for abi in armeabi-v7a x86; do
+            apk=".local/android/apk/$abi/horizon-android-public.apk"
+            test -s "$apk"
+            cp "$apk" "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-Android5-API22-$abi.apk"
+          done
+          (cd "$GITHUB_WORKSPACE/dist" && sha256sum *.apk > SHA256SUMS.txt)
+          {
+            echo "source_revision=$HORIZON_REV"
+            echo "repository_revision=$GITHUB_SHA"
+            echo "android_min_sdk=22"
+            echo "required_gles=2.0"
+            echo "primary_abi=armeabi-v7a"
+            echo "emulator_abi=x86"
+            echo "profile=release"
+            echo "public_resources=generated engine tables; original game assets download from official sources"
+            echo "device_tested=false"
+            echo "world_entry_tested=false"
+          } > "$GITHUB_WORKSPACE/dist/BUILD-INFO.txt"
+
+      - name: Upload Android 5 API-22 GLES2 APKs
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        uses: actions/upload-artifact@v4
+        with:
+          name: pavohorizon-android5-api22-gles2-${{ github.sha }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Smoke-test x86 APK on Android 5.1/API-22 emulator
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 22
+          target: default
+          arch: x86
+          profile: Nexus 5
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            adb install "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-Android5-API22-x86.apk"
+            adb logcat -c
+            adb shell monkey -p dev.horizon.android.dev 1
+            sleep 25
+            adb shell pidof dev.horizon.android.dev
+            adb shell dumpsys activity activities | grep -F dev.horizon.android.dev
+            adb logcat -d > "$GITHUB_WORKSPACE/dist/android5-api22-emulator-logcat.txt"
+            if grep -E "FATAL EXCEPTION|Fatal signal [0-9]+|SIGSEGV" "$GITHUB_WORKSPACE/dist/android5-api22-emulator-logcat.txt"; then
+              exit 1
+            fi
+
+      - name: Upload Android 5 emulator smoke log
+        if: always() && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
+        uses: actions/upload-artifact@v4
+        with:
+          name: pavohorizon-android5-emulator-log-${{ github.sha }}
+          path: dist/android5-api22-emulator-logcat.txt
+          if-no-files-found: ignore
           retention-days: 14
 
       - name: Publish the exact validation scope and source revision
