@@ -483,18 +483,18 @@ def main() -> None:
 
     replace_once(
         build_service,
-        "import android.os.StatFs;\\n",
-        "import android.os.StatFs;\\nimport android.util.Log;\\n",
+        "import android.os.StatFs;\n",
+        "import android.os.StatFs;\nimport android.util.Log;\n",
     )
     replace_once(
         build_service,
-        "import java.io.IOException;\\n",
-        "import java.io.IOException;\\nimport java.io.FileOutputStream;\\n",
+        "import java.io.IOException;\n",
+        "import java.io.IOException;\nimport java.io.FileOutputStream;\n",
     )
     replace_once(
         build_service,
-        "    private volatile boolean cancelled;\\n",
-        "    private volatile boolean cancelled;\\n    private volatile boolean running;\\n",
+        "    private volatile boolean cancelled;\n",
+        "    private volatile boolean cancelled;\n    private volatile boolean running;\n",
     )
     replace_once(
         build_service,
