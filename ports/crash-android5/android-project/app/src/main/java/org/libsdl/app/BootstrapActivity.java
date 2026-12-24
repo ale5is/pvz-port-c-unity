@@ -82,7 +82,10 @@ public final class BootstrapActivity extends Activity {
     }
 
     private void continueBootstrap() {
-        if (!new File(gameRoot, BIOS_RELATIVE_PATH).isFile()) {
+        File biosFile = new File(gameRoot, BIOS_RELATIVE_PATH);
+        File biosBackup = new File(biosFile.getParentFile(), biosFile.getName() + ".previous");
+        if (!biosFile.exists() && biosBackup.isFile()) biosBackup.renameTo(biosFile);
+        if (!biosFile.isFile()) {
             chooseBios();
         } else if (!discReady()) {
             chooseDisc();
@@ -298,7 +301,10 @@ public final class BootstrapActivity extends Activity {
     }
 
     private boolean discReady() {
-        return discReady(new File(gameRoot, "disc"));
+        File discDir = new File(gameRoot, "disc");
+        File backup = new File(gameRoot, "disc.previous");
+        if (!discDir.exists() && backup.isDirectory()) backup.renameTo(discDir);
+        return discReady(discDir);
     }
 
     private boolean discReady(File discDir) {
