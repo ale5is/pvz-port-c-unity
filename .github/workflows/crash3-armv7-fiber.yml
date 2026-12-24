@@ -17,6 +17,10 @@ on:
       - "ports/crash-android5/android-project/**"
   workflow_dispatch:
 
+concurrency:
+  group: crash3-armv7-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   armv7-fiber:
     runs-on: ubuntu-24.04
