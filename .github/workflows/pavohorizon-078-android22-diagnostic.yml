@@ -22,7 +22,6 @@ on:
       - "tools/gles2-hud-prototype/app/src/main/cpp/**"
       - "tools/gles2-hud-prototype/app/src/test/cpp/**"
       - "!patches/horizon-078/ANDROID5-GAME-FRAME-MIGRATION.md"
-      - "!.github/workflows/pavohorizon-078-android22-diagnostic.yml"
       - "!tools/check_gles2_terrain_renderer.py"
       - "!tools/gles2-hud-prototype/app/src/main/cpp/gles2_mesh_bounds.h"
       - "!tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_partition.h"
