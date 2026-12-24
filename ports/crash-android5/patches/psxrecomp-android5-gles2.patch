@@ -497,7 +497,7 @@ diff --git a/ps1Runtime/src/psyq/psyq_pad.cpp b/ps1Runtime/src/psyq/psyq_pad.cpp
 +  fmt::print(stderr, "[pad-init] PadStopCom active=0\n");
 +#endif
    ctx->r[V0] = 0;
-@@ -95,3 +104,6 @@ void hle_libetc_PadInitDirect(recomp_context *ctx) {
+@@ -95,3 +104,7 @@ void hle_libetc_PadInitDirect(recomp_context *ctx) {
    g_state.buf1Addr = ctx->r[A0];
    g_state.buf2Addr = ctx->r[A1];
    g_state.active   = true;
@@ -507,7 +507,7 @@ diff --git a/ps1Runtime/src/psyq/psyq_pad.cpp b/ps1Runtime/src/psyq/psyq_pad.cpp
 +#endif
  
    auto *input = inputOf(ctx);
-@@ -165,3 +177,19 @@ void hle_libetc_PadRead(recomp_context *ctx) {
+@@ -165,3 +178,24 @@ void hle_libetc_PadRead(recomp_context *ctx) {
    ctx->r[V0] = ~((static_cast<uint32_t>(port2) << 16) |
                   static_cast<uint32_t>(port1));
 +#if defined(__ANDROID__)
