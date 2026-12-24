@@ -25,7 +25,6 @@ jobs:
         run: |
           set -euo pipefail
           adb start-server
-          adb start-server
           env LD_LIBRARY_PATH="$CRASH1_QEMU2_LIBS" "$CRASH1_QEMU2_EMULATOR" \
             -avd crash1-api22-armv7 \
             -verbose -no-window -no-accel -no-audio -no-boot-anim \
