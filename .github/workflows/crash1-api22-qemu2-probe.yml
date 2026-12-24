@@ -21,59 +21,10 @@ jobs:
       - name: Restore the shared Android 5.1 SDK and ARMv7 system image
         uses: ./.github/actions/crash1-android22-env
 
-      - name: Install Linux audio runtime required by legacy QEMU2
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y libpulse0
-
-      - name: Restore cached QEMU2 emulator 29.0.11
-        id: qemu2-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.android/sdk/emulator-29.0.11
-          key: crash1-api22-linux-x64-qemu2-emulator-29.0.11-build5598178-r1
-          restore-keys: |
-            crash1-api22-linux-x64-qemu2-emulator-29.0.11-
-
-      - name: Install and validate QEMU2 emulator 29.0.11
-        run: |
-          set -euo pipefail
-          EMU2="$ANDROID_HOME/emulator-29.0.11"
-          if [ ! -x "$EMU2/emulator/emulator" ]; then
-            ARCHIVE="$RUNNER_TEMP/emulator-linux-5598178.zip"
-            rm -rf "$EMU2"
-            mkdir -p "$EMU2"
-            curl --fail --location --retry 3 --retry-delay 2 --output "$ARCHIVE" \
-              https://dl.google.com/android/repository/emulator-linux-5598178.zip
-            unzip -q "$ARCHIVE" -d "$EMU2"
-          fi
-          test -x "$EMU2/emulator/emulator"
-          file "$EMU2/emulator/emulator" | grep -q 'ELF 64-bit.*x86-64'
-          "$EMU2/emulator/emulator" -version | tee "$RUNNER_TEMP/crash1-qemu2-version.txt"
-          EMU2_LIBS="$EMU2/emulator/lib64/qt/lib:$EMU2/emulator/lib64:$EMU2/emulator/lib64/gles_swiftshader:$EMU2/emulator/lib64/vulkan"
-          LD_LIBRARY_PATH="$EMU2_LIBS" ldd "$EMU2/emulator/emulator" | tee "$RUNNER_TEMP/crash1-qemu2-ldd.txt"
-          for qemu in "$EMU2"/emulator/qemu/linux-x86_64/qemu-system-*; do
-            if [ -x "$qemu" ]; then
-              LD_LIBRARY_PATH="$EMU2_LIBS" ldd "$qemu" | tee -a "$RUNNER_TEMP/crash1-qemu2-ldd.txt"
-            fi
-          done
-          if grep -q 'not found' "$RUNNER_TEMP/crash1-qemu2-ldd.txt"; then
-            echo "QEMU2 emulator has unresolved host dependencies." >&2
-            exit 1
-          fi
-          echo "CRASH1_QEMU2_EMULATOR=$EMU2/emulator/emulator" >> "$GITHUB_ENV"
-          echo "CRASH1_QEMU2_LIBS=$EMU2_LIBS" >> "$GITHUB_ENV"
-
-      - name: Save QEMU2 emulator cache
-        if: steps.qemu2-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.android/sdk/emulator-29.0.11
-          key: crash1-api22-linux-x64-qemu2-emulator-29.0.11-build5598178-r1
-
       - name: Boot the unchanged Android 5.1 ARMv7 image using QEMU2
         run: |
           set -euo pipefail
+          adb start-server
           adb start-server
           env LD_LIBRARY_PATH="$CRASH1_QEMU2_LIBS" "$CRASH1_QEMU2_EMULATOR" \
             -avd crash1-api22-armv7 \
