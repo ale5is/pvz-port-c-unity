@@ -337,6 +337,7 @@ jobs:
             -avd crash1-api22-armv7 \
             -verbose -no-window -no-accel -no-audio -no-boot-anim \
             -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect \
+            -qemu -cpu cortex-a7 \
             > "$RUNNER_TEMP/crash1-api22-qemu2.log" 2>&1 &
           EMU_PID=$!
           echo "$EMU_PID" > "$RUNNER_TEMP/crash1-api22-qemu2.pid"
@@ -435,7 +436,8 @@ jobs:
           if [ "$NEON_STATUS" -eq 0 ] && printf '%s\n' "$NEON_OUTPUT" | grep -q '^CRASH1_NEON_EXECUTION_OK$'; then
             echo 'CRASH1_NEON_EXECUTION_SUPPORTED'
           else
-            echo 'CRASH1_NEON_EXECUTION_UNAVAILABLE_ON_EMULATOR'
+            echo 'CRASH1_NEON_EXECUTION_UNAVAILABLE_ON_EMULATOR' >&2
+            exit 1
           fi
       - name: Run the packaged ARMv7 compiler and C++ link test on Android 5.1
         run: |
