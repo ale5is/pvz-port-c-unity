@@ -3111,7 +3111,17 @@ bool Gles2TerrainRenderer::draw_entity_batch(
         } else {
             glEnable(GL_BLEND);
             glBlendEquation(GL_FUNC_ADD);
-            glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+            if (additive) {
+                // WGPU's additive entity pipeline uses SRC_ALPHA/ONE for both
+                // colour and alpha; keep the classic additive factors intact.
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            } else {
+                // WGPU ALPHA_BLENDING uses SrcAlpha/OneMinusSrcAlpha for RGB,
+                // but One/OneMinusSrcAlpha for alpha. glBlendFunc would apply
+                // SrcAlpha to alpha too, so match both components explicitly.
+                glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
+                                    GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+            }
         }
         const GLuint entity_program = water_mask ? water_mask_program_ :
             (entity_shadow ? entity_shadow_program_ :

@@ -1576,3 +1576,40 @@ if "static_cast<float>(entry.first[0]) * kSectionSize" in source or "static_cast
     raise SystemExit("FAIL: absolute section coordinates are narrowed to f32 before camera subtraction")
 print("PASS: near terrain and far LOD transform/cull relative to the live camera while preserving camera-relative spherical/cylindrical fog metrics")
 
+# Match WGPU's component-specific ALPHA_BLENDING factors for ordinary entity
+# materials. GLES2 glBlendFunc applies one factor pair to both RGB and alpha;
+# that is not equivalent because WGPU uses One for the source alpha component.
+entity_draw_start = source.find("bool Gles2TerrainRenderer::draw_entity_batch(")
+entity_draw_end = source.find("bool Gles2TerrainRenderer::clear_depth_for_hand()", entity_draw_start)
+if min(entity_draw_start, entity_draw_end) < 0:
+    raise SystemExit("FAIL: could not isolate native entity material draw state")
+entity_draw = source[entity_draw_start:entity_draw_end]
+additive_branch = entity_draw.find("if (additive) {")
+additive_blend = entity_draw.find("glBlendFunc(GL_SRC_ALPHA, GL_ONE);", additive_branch)
+ordinary_branch = entity_draw.find("} else {", additive_blend)
+ordinary_blend = entity_draw.find(
+    "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,", ordinary_branch
+)
+ordinary_alpha = entity_draw.find("GL_ONE, GL_ONE_MINUS_SRC_ALPHA);", ordinary_blend)
+if min(additive_branch, additive_blend, ordinary_branch, ordinary_blend, ordinary_alpha) < 0 or not (
+    additive_branch < additive_blend < ordinary_branch < ordinary_blend < ordinary_alpha
+):
+    raise SystemExit("FAIL: ordinary entity alpha blending must match WGPU ALPHA_BLENDING while additive remains SRC_ALPHA/ONE")
+if "let alpha_blend = wgpu::BlendState::ALPHA_BLENDING;" not in pinned_gfx:
+    raise SystemExit("FAIL: pinned WGPU ordinary entity pipeline no longer uses ALPHA_BLENDING; re-audit native factors")
+additive_start = pinned_gfx.find("let additive_descriptor = wgpu::RenderPipelineDescriptor")
+additive_end = pinned_gfx.find("let additive_pipeline =", additive_start)
+if min(additive_start, additive_end) < 0:
+    raise SystemExit("FAIL: pinned WGPU additive entity pipeline could not be isolated")
+additive_pipeline = pinned_gfx[additive_start:additive_end]
+if additive_pipeline.count("src_factor: wgpu::BlendFactor::SrcAlpha") != 2 or additive_pipeline.count("dst_factor: wgpu::BlendFactor::One") != 2:
+    raise SystemExit("FAIL: pinned WGPU additive colour and alpha factors changed; re-audit GLES2 additive blend")
+for marker in (
+    "glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend_src_alpha_);",
+    "glGetIntegerv(GL_BLEND_DST_ALPHA, &blend_dst_alpha_);",
+    "glBlendFuncSeparate(static_cast<GLenum>(blend_src_rgb_),",
+):
+    if marker not in source:
+        raise SystemExit("FAIL: TerrainDrawBindings must preserve/restore separate RGB and alpha blend factors: " + marker)
+print("PASS: ordinary entity RGB/alpha blend factors match WGPU ALPHA_BLENDING; additive factors and GL state restoration remain exact")
+

@@ -24,6 +24,12 @@
 - Local checks passed: `test_android5_screen_pass_patcher.py`, `test_android5_sprite_policy_patcher.py`, `test_android5_game_menu_blur_capability_patcher.py`, and `git diff --check`. These are patcher/fixture checks only. The complete generated clean-upstream source check, Rust compilation, and fresh ARMv7/API-22 build still require the next GitHub diagnostic run; no APK or device validation is claimed for these changes.
 - GitHub GLES2 terrain host workflow run #84 (`51484180560`) exposed a separate clean-checkout migration defect: `gles2-terrain-adapter.py` refused the exact pre-`cfg(test)` adapter committed in the pinned vendor snapshot. The patcher now upgrades only that known normalized-source SHA-256 (`8daf562d…514ec6`) and still rejects unknown contents; `test_gles2_terrain_adapter_patcher.py` covers pristine generation, exact legacy upgrade, and idempotence. Run #84 had already passed native C++ source compilation and GLSL contract checks before this patcher failure; the follow-up workflow run must verify the repair.
 
+## Entity alpha-blend component parity (2026-12-23)
+
+- The pinned WGPU ordinary `Entities` pipeline uses `BlendState::ALPHA_BLENDING`: RGB factors are `SrcAlpha/OneMinusSrcAlpha`, but alpha factors are `One/OneMinusSrcAlpha`. Native GLES2 previously used `glBlendFunc`, incorrectly applying `SrcAlpha` to alpha as well.
+- `draw_entity_batch` now uses `glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)` for non-additive entity materials. Generic additive batches retain `SRC_ALPHA/ONE` for both components, matching the pinned additive pipeline. Existing `TerrainDrawBindings` restores the four separate factors.
+- `tools/check_gles2_terrain_renderer.py tools/gles2-hud-prototype/app/src/main/cpp` passes, including the new pinned-WGPU blend-factor and state-restoration contract. GitHub host C++/GLSL compilation and the complete API-22 patcher chain remain pending; no device/pixel-equivalence claim is made.
+
 ## Target and pinned source
 
 - Repository: `ale5is/pvz-port-c-unity`
