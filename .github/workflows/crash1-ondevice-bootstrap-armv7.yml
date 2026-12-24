@@ -422,3 +422,13 @@ jobs:
             adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$(cat "$RUNNER_TEMP/crash1-apk-api22-qemu1.pid")" 2>/dev/null || true
           fi
 
+      - name: Upload Android 5.1 boot and APK test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: crash1-android5-api22-apk-test-diagnostics
+          path: |
+            ${{ runner.temp }}/crash1-apk-api22-qemu1.log
+            build/apk-native-check/
+          if-no-files-found: ignore
+          retention-days: 14
