@@ -126,6 +126,8 @@ public final class BootstrapActivity extends Activity {
     }
 
     private boolean stageTools() {
+        File backup = new File(getFilesDir(), "crash1-tools.previous");
+        if (!recoverDirectorySwap(toolsDirectory, backup)) return false;
         File marker = new File(toolsDirectory, "TOOL-VERSION.txt");
         if (marker.isFile()) {
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(
@@ -165,7 +167,6 @@ public final class BootstrapActivity extends Activity {
             return false;
         }
 
-        File backup = new File(getFilesDir(), "crash1-tools.previous");
         deleteTree(backup);
         if (toolsDirectory.exists() && !toolsDirectory.renameTo(backup)) {
             deleteTree(staging);
@@ -280,6 +281,10 @@ public final class BootstrapActivity extends Activity {
     }
 
     private String importDisc(ArrayList<Uri> uris) throws Exception {
+        File backup = new File(gameRoot, "disc.previous");
+        if (!recoverDirectorySwap(discDirectory, backup)) {
+            return "Could not recover the previous imported disc safely.";
+        }
         File staging = new File(gameRoot, "disc.importing");
         deleteTree(staging);
         if (!staging.mkdirs()) return "Could not create temporary private disc storage.";
@@ -359,7 +364,11 @@ public final class BootstrapActivity extends Activity {
             return "The CUE references a track that was not selected. Select the BIN, CUE, and every referenced track together.";
         }
 
-        File backup = new File(gameRoot, "disc.previous");
+        deleteTree(new File(gameRoot, "generated"));
+        new File(gameRoot, "game.toml").delete();
+        new File(gameRoot, "libcrash1game.so").delete();
+        new File(gameRoot, "libcrash1game.so.new").delete();
+        new File(gameRoot, "libcrash1game.so.sha256").delete();
         deleteTree(backup);
         if (discDirectory.exists() && !discDirectory.renameTo(backup)) {
             deleteTree(staging);
@@ -371,11 +380,6 @@ public final class BootstrapActivity extends Activity {
             return "Could not finish moving the imported disc into private storage.";
         }
         deleteTree(backup);
-        deleteTree(new File(gameRoot, "generated"));
-        new File(gameRoot, "game.toml").delete();
-        new File(gameRoot, "libcrash1game.so").delete();
-        new File(gameRoot, "libcrash1game.so.new").delete();
-        new File(gameRoot, "libcrash1game.so.sha256").delete();
         return null;
     }
 
@@ -493,7 +497,10 @@ public final class BootstrapActivity extends Activity {
 
         File old = new File(gameRoot, "generated");
         File backup = new File(gameRoot, "generated.previous");
-        deleteTree(backup);
+        if (!recoverDirectorySwap(old, backup)) {
+            deleteTree(staging);
+            return "Could not recover the previous generated build.";
+        }
         if (old.exists() && !old.renameTo(backup)) {
             deleteTree(staging);
             return "Could not safely replace the previous generated build.";
@@ -506,7 +513,11 @@ public final class BootstrapActivity extends Activity {
         File configTarget = new File(gameRoot, "game.toml");
         File configTemp = new File(gameRoot, "game.toml.importing");
         File configBackup = new File(gameRoot, "game.toml.previous");
-        deleteTree(configBackup);
+        if (!recoverFileSwap(configTarget, configBackup)) {
+            deleteTree(old);
+            if (backup.exists()) backup.renameTo(old);
+            return "Could not recover the previous private game configuration.";
+        }
         copyFile(new File(old, "game.toml"), configTemp);
         if (configTarget.exists() && !configTarget.renameTo(configBackup)) {
             deleteTree(configTemp);
@@ -698,9 +709,13 @@ public final class BootstrapActivity extends Activity {
     }
     private boolean generatedReady() {
         File generatedDirectory = new File(gameRoot, "generated");
+        File generatedBackup = new File(gameRoot, "generated.previous");
+        File configBackup = new File(gameRoot, "game.toml.previous");
+        File config = new File(gameRoot, "game.toml");
+        if (!recoverDirectorySwap(generatedDirectory, generatedBackup)
+                || !recoverFileSwap(config, configBackup)) return false;
         File cpp = new File(generatedDirectory, "recompiled_out.cpp");
         File generatedConfig = new File(generatedDirectory, "game.toml");
-        File config = new File(gameRoot, "game.toml");
         File boot = new File(discDirectory, BOOT_EXE_NAME);
         File marker = new File(generatedDirectory, "TOOL-VERSION.txt");
         boolean toolVersionMatches = false;
@@ -806,6 +821,10 @@ public final class BootstrapActivity extends Activity {
             return "Could not create private compiler storage.";
         }
         File toolchain = new File(compilerDirectory, "toolchain");
+        File backup = new File(compilerDirectory, "toolchain.previous");
+        if (!recoverDirectorySwap(toolchain, backup)) {
+            return "Could not recover the previous compiler installation.";
+        }
         File compiler = new File(toolchain, "bin/clang++");
         File linker = new File(toolchain, "bin/ld.lld");
         File resource = new File(toolchain, "lib/clang/20/include/stdint.h");
@@ -861,7 +880,6 @@ public final class BootstrapActivity extends Activity {
         }
 
         File staging = new File(compilerDirectory, "toolchain.importing");
-        File backup = new File(compilerDirectory, "toolchain.previous");
         deleteTree(staging);
         if (!staging.mkdirs()) return "Could not create temporary compiler storage.";
         String stagingCanonical = staging.getCanonicalPath();
@@ -942,6 +960,9 @@ public final class BootstrapActivity extends Activity {
         File includeStaging = new File(compilerDirectory, "include.importing");
         File includeTarget = new File(compilerDirectory, "include");
         File includeBackup = new File(compilerDirectory, "include.previous");
+        if (!recoverDirectorySwap(includeTarget, includeBackup)) {
+            return "Could not recover the previous compiler headers.";
+        }
         deleteTree(includeStaging);
         copyAssetTree("compiler/include", includeStaging);
         if (!new File(includeStaging, "runtime/ps1_runtime_macros.h").isFile()
@@ -1321,19 +1342,26 @@ public final class BootstrapActivity extends Activity {
     }
 
     private void writeTextAtomically(File destination, String value) throws Exception {
+        File backup = new File(destination.getParentFile(), destination.getName() + ".previous");
+        if (backup.exists() && !destination.exists() && !backup.renameTo(destination)) {
+            throw new IllegalStateException("Could not recover " + destination.getName());
+        }
+        if (backup.exists() && destination.exists()) deleteTree(backup);
         File temporary = new File(destination.getParentFile(), destination.getName() + ".writing");
         try (FileOutputStream output = new FileOutputStream(temporary)) {
             output.write(value.getBytes(StandardCharsets.UTF_8));
             output.getFD().sync();
         }
-        if (destination.exists() && !destination.delete()) {
+        if (destination.exists() && !destination.renameTo(backup)) {
             deleteTree(temporary);
-            throw new IllegalStateException("Could not replace " + destination.getName());
+            throw new IllegalStateException("Could not preserve " + destination.getName());
         }
         if (!temporary.renameTo(destination)) {
+            if (backup.exists()) backup.renameTo(destination);
             deleteTree(temporary);
             throw new IllegalStateException("Could not activate " + destination.getName());
         }
+        deleteTree(backup);
     }
 
     private void startGame() {
@@ -1413,6 +1441,18 @@ public final class BootstrapActivity extends Activity {
         if (reader == null) return;
         try { reader.join(5000L); }
         catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+    }
+
+    private boolean recoverDirectorySwap(File target, File backup) {
+        if (backup.exists() && !target.exists() && !backup.renameTo(target)) return false;
+        if (backup.exists() && target.exists()) deleteTree(backup);
+        return !backup.exists();
+    }
+
+    private boolean recoverFileSwap(File target, File backup) {
+        if (backup.exists() && !target.exists() && !backup.renameTo(target)) return false;
+        if (backup.exists() && target.exists()) deleteTree(backup);
+        return !backup.exists();
     }
 
     private void deleteTree(File file) {
