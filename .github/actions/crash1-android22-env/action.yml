@@ -112,6 +112,8 @@ runs:
         for package in "${packages[@]}"; do
           if ! has_package "$package"; then missing+=("$package"); fi
         done
+        test "$(command -v cmake)" = "$SDK/cmake/3.22.1/bin/cmake"
+        cmake --version | grep -Fq 'cmake version 3.22.1'
         test -s "$AVD_DIR/userdata-qemu.img" || missing+=("__avd_userdata__")
 
         # Emulator 29.0.11 is the modern launcher/GPU stack. Its release notes
