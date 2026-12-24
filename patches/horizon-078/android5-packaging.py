@@ -54,8 +54,8 @@ def apply(root: Path) -> None:
 """
     b2 = replace_exact(
         b2,
-        "    assets = ROOT / '.local/android/gradle-assets'\\n",
-        runtime_copy + "    assets = ROOT / '.local/android/gradle-assets'\\n",
+        "    assets = ROOT / '.local/android/gradle-assets'\n",
+        runtime_copy + "    assets = ROOT / '.local/android/gradle-assets'\n",
         "ABI-matched libc++_shared packaging",
     )
 
