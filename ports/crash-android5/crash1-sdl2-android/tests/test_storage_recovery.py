@@ -71,7 +71,7 @@ class Crash1StorageRecoveryTests(unittest.TestCase):
         self.assertIn("gameRoot.getUsableSpace() < 128L * 1024L * 1024L", copy_asset)
 
     def test_text_markers_use_rollback_safe_atomic_replacement(self):
-        method = self.method("private void writeTextAtomically(", "private boolean recoverModuleSwap(")
+        method = self.method("private void writeTextAtomically(", "private boolean recoverDirectorySwap(")
         self.assertIn('destination.getName() + ".previous"', method)
         self.assertIn("destination.renameTo(backup)", method)
         self.assertIn("backup.renameTo(destination)", method)
