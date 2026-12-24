@@ -475,3 +475,60 @@ index 44ee631..142f648 100644
            SDL_SetWindowTitle(SDL_GL_GetCurrentWindow(), "ps1Recomp");
 +#endif
          }
+
+diff --git a/ps1Runtime/src/psyq/psyq_pad.cpp b/ps1Runtime/src/psyq/psyq_pad.cpp
+--- a/ps1Runtime/src/psyq/psyq_pad.cpp
++++ b/ps1Runtime/src/psyq/psyq_pad.cpp
+@@ -72,3 +72,6 @@ void hle_libetc_PadInit(recomp_context *ctx) {
+   g_state.active = true;
++#if defined(__ANDROID__)
++  fmt::print(stderr, "[pad-init] PadInit active=1\\n");
++#endif
+   ctx->r[V0] = 0;
+@@ -80,3 +83,6 @@ void hle_libetc_PadStartCom(recomp_context *ctx) {
+   g_state.active = true;
++#if defined(__ANDROID__)
++  fmt::print(stderr, "[pad-init] PadStartCom active=1\\n");
++#endif
+   ctx->r[V0] = 0;
+@@ -88,3 +94,6 @@ void hle_libetc_PadStopCom(recomp_context *ctx) {
+   g_state.active = false;
++#if defined(__ANDROID__)
++  fmt::print(stderr, "[pad-init] PadStopCom active=0\\n");
++#endif
+   ctx->r[V0] = 0;
+@@ -97,6 +106,9 @@ void hle_libetc_PadInitDirect(recomp_context *ctx) {
+   g_state.buf1Addr = ctx->r[A0];
+   g_state.buf2Addr = ctx->r[A1];
+   g_state.active   = true;
++#if defined(__ANDROID__)
++  fmt::print(stderr, "[pad-init] PadInitDirect buf1=0x{:08X} buf2=0x{:08X}\\n",
++             g_state.buf1Addr, g_state.buf2Addr);
++#endif
+ 
+   auto *input = inputOf(ctx);
+@@ -165,3 +177,19 @@ void hle_libetc_PadRead(recomp_context *ctx) {
+   ctx->r[V0] = ~((static_cast<uint32_t>(port2) << 16) |
+                  static_cast<uint32_t>(port1));
++#if defined(__ANDROID__)
++  // Log the first guest PadRead and every observable input/result transition.
++  // This is deliberately outside the VBlank watch: that watch samples before
++  // bios.updatePadBuffers(), so its pad RAM word can be one frame stale.
++  static bool tracePrimed = false;
++  static uint16_t lastRaw0 = 0xFFFF, lastRaw1 = 0xFFFF;
++  static uint32_t lastResult = 0;
++  const uint16_t raw0 = input ? input->buttonState(0) : 0xFFFF;
++  const uint16_t raw1 = input ? input->buttonState(1) : 0xFFFF;
++  const uint32_t result = ctx->r[V0];
++  if (!tracePrimed || raw0 != lastRaw0 || raw1 != lastRaw1 ||
++      result != lastResult) {
++    fmt::print(stderr, "[pad-read] raw0=0x{:04X} raw1=0x{:04X} result=0x{:08X} direct=0x{:08X}/0x{:08X} active={}\\n",
++               raw0, raw1, result, g_state.buf1Addr, g_state.buf2Addr,
++               g_state.active);
++    tracePrimed = true;
++    lastRaw0 = raw0;
++    lastRaw1 = raw1;
++    lastResult = result;
++  }
++#endif
+ }
