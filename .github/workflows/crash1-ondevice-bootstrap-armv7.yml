@@ -48,6 +48,7 @@ jobs:
             ${{ runner.temp }}/crash1-api22-avd-warm.log
             ${{ runner.temp }}/crash1-emulator-ldd.txt
             ${{ runner.temp }}/crash1-emulator-version.txt
+            ${{ runner.temp }}/crash1-headless-emulator-version.txt
           if-no-files-found: warn
           retention-days: 7
 
