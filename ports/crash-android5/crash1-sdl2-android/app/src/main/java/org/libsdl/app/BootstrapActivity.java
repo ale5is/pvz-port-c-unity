@@ -753,6 +753,17 @@ public final class BootstrapActivity extends Activity {
         boolean ready = cpp.isFile() && cpp.length() >= 1024 && config.isFile() && config.length() > 0 &&
                 generatedConfig.isFile() && configMatches && boot.isFile() && boot.length() > 0
                 && toolVersionMatches;
+        if (!ready && (generatedBackup.exists() || configBackup.exists())) {
+            if (generatedBackup.exists()) {
+                deleteTree(generatedDirectory);
+                if (!generatedBackup.renameTo(generatedDirectory)) return false;
+            }
+            if (configBackup.exists()) {
+                deleteTree(config);
+                if (!configBackup.renameTo(config)) return false;
+            }
+            return generatedReady();
+        }
         if (ready) {
             deleteTree(generatedBackup);
             deleteTree(configBackup);
@@ -764,6 +775,11 @@ public final class BootstrapActivity extends Activity {
         File backup = new File(gameRoot, "disc.previous");
         if (!recoverDirectorySwap(discDirectory, backup)) return false;
         boolean ready = discReady(discDirectory);
+        if (!ready && backup.exists()) {
+            deleteTree(discDirectory);
+            if (!backup.renameTo(discDirectory)) return false;
+            ready = discReady(discDirectory);
+        }
         if (ready) deleteTree(backup);
         return ready;
     }
