@@ -1035,6 +1035,12 @@ jobs:
           for abi in armeabi-v7a x86; do
             apk=".local/android/apk/$abi/horizon-android-public.apk"
             test -s "$apk"
+            aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+            "$aapt2" dump badging "$apk" > "$GITHUB_WORKSPACE/dist/$abi-badging.txt"
+            grep -F "sdkVersion:'22'" "$GITHUB_WORKSPACE/dist/$abi-badging.txt"
+            grep -F "uses-gl-es: '0x20000'" "$GITHUB_WORKSPACE/dist/$abi-badging.txt"
+            grep -F "native-code: '$abi'" "$GITHUB_WORKSPACE/dist/$abi-badging.txt"
+            unzip -l "$apk" | grep -F "lib/$abi/libc++_shared.so"
             cp "$apk" "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-Android5-API22-$abi.apk"
           done
           (cd "$GITHUB_WORKSPACE/dist" && sha256sum *.apk > SHA256SUMS.txt)
@@ -1078,17 +1084,20 @@ jobs:
             sleep 25
             adb shell pidof dev.horizon.android.dev
             adb shell dumpsys activity activities | grep -F dev.horizon.android.dev
+            adb shell screencap -p /sdcard/pavo-android5.png
+            adb pull /sdcard/pavo-android5.png "$GITHUB_WORKSPACE/dist/android5-api22-emulator-screen.png"
+            test -s "$GITHUB_WORKSPACE/dist/android5-api22-emulator-screen.png"
             adb logcat -d > "$GITHUB_WORKSPACE/dist/android5-api22-emulator-logcat.txt"
             if grep -E "FATAL EXCEPTION|Fatal signal [0-9]+|SIGSEGV" "$GITHUB_WORKSPACE/dist/android5-api22-emulator-logcat.txt"; then
               exit 1
             fi
 
-      - name: Upload Android 5 emulator smoke log
+      - name: Upload Android 5 emulator smoke evidence
         if: always() && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
         uses: actions/upload-artifact@v4
         with:
           name: pavohorizon-android5-emulator-log-${{ github.sha }}
-          path: dist/android5-api22-emulator-logcat.txt
+          path: dist/android5-api22-emulator-*
           if-no-files-found: ignore
           retention-days: 14
 
