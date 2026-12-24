@@ -325,11 +325,18 @@ runs:
         echo "Crash1 Android 5.1 SDK, ARMv7 image, QEMU1 engine and software GLES2 dependencies validated."
 
     - name: Warm API 22 ARMv7 AVD and shut it down cleanly
-      if: ${{ inputs.boot-emulator == 'true' && (steps.android-cache.outputs.cache-hit != 'true' || steps.components.outputs.cache-repaired == 'true') }}
+      if: ${{ inputs.boot-emulator == 'true' }}
       shell: bash
+      env:
+        CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
+        CACHE_REPAIRED: ${{ steps.components.outputs.cache-repaired }}
       run: |
         set -euo pipefail
         EMU_LOG="$RUNNER_TEMP/crash1-api22-avd-warm.log"
+        WIPE_DATA=()
+        if [ "$CACHE_HIT" != "true" ] || [ "$CACHE_REPAIRED" = "true" ]; then
+          WIPE_DATA=(-wipe-data)
+        fi
         AVD_DIR="$HOME/.android/avd/crash1-api22-armv7.avd"
         EMU_PID=""
         cleanup() {
@@ -341,7 +348,7 @@ runs:
         adb start-server
         env LD_LIBRARY_PATH="$CRASH1_EMULATOR_LIBS" "$CRASH1_EMULATOR" \
           -engine classic -avd crash1-api22-armv7 -port 5554 \
-          -verbose -no-window -no-audio -no-boot-anim -wipe-data \
+          -verbose -no-window -no-audio -no-boot-anim "${WIPE_DATA[@]}" \
           -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect \
           -qemu -cpu cortex-a8 > "$EMU_LOG" 2>&1 &
         EMU_PID=$!
