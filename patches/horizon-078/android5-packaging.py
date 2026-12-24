@@ -49,6 +49,12 @@ def apply(root: Path) -> None:
     m2 = replace_exact(m, 'android:glEsVersion="0x00030000"', 'android:glEsVersion="0x00020000"', "required GLES version")
     m2 = replace_exact(m2, 'android:label="Horizon Android"', 'android:label="PavoHorizon"', "application label")
     b2 = replace_exact(b, "min_sdk = 27 if legacy else 28", "min_sdk = 22 if legacy else 28", "legacy NDK compiler API floor")
+    b2 = replace_exact(
+        b2,
+        "    features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])",
+        "    features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if legacy else []",
+        "legacy ARMv7/x86 low-memory feature selection",
+    )
 
     runtime_copy = """    cxx_runtime_dir = {
         'armeabi-v7a': 'arm-linux-androideabi',
