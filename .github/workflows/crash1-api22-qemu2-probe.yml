@@ -2,12 +2,6 @@ name: Crash 1 API 22 ARMv7 QEMU2 compatibility probe
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - port/crash-trilogy-android5-armv7
-    paths:
-      - '.github/workflows/crash1-api22-qemu2-probe.yml'
-      - '.github/actions/crash1-android22-env/action.yml'
 
 permissions:
   contents: read
