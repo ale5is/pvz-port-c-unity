@@ -26,7 +26,6 @@ public final class Crash1Activity extends SDLActivity {
                     ViewGroup.LayoutParams.MATCH_PARENT);
             mLayout.addView(controls, params);
             controls.bringToFront();
-            controls.setVisibility(View.VISIBLE);
         }
     }
 }
