@@ -58,14 +58,30 @@ public final class BootstrapActivity extends Activity {
         File temporary = new File(gameRoot, "game.toml.importing");
         File backup = new File(gameRoot, "game.toml.previous");
         if (backup.exists() && !config.exists() && !backup.renameTo(config)) return false;
-        if (backup.exists() && !backup.delete()) return false;
+        String expectedHash;
+        try {
+            expectedHash = sha256Asset("game.toml");
+        } catch (Exception error) {
+            return false;
+        }
+        if (config.isFile()) {
+            try {
+                if (expectedHash.equals(sha256(config))) {
+                    if (backup.exists()) backup.delete();
+                    return true;
+                }
+            } catch (Exception ignored) { }
+        }
         try (InputStream input = getAssets().open("game.toml");
              FileOutputStream output = new FileOutputStream(temporary)) {
             byte[] buffer = new byte[32768];
             int count;
             while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
             output.getFD().sync();
-            if (temporary.length() == 0) { temporary.delete(); return false; }
+            if (temporary.length() == 0 || !expectedHash.equals(sha256(temporary))) {
+                temporary.delete();
+                return false;
+            }
             if (backup.exists() && !backup.delete()) return false;
             boolean hadConfig = config.isFile();
             if (hadConfig && !config.renameTo(backup)) return false;
@@ -84,13 +100,27 @@ public final class BootstrapActivity extends Activity {
     private void continueBootstrap() {
         File biosFile = new File(gameRoot, BIOS_RELATIVE_PATH);
         File biosBackup = new File(biosFile.getParentFile(), biosFile.getName() + ".previous");
-        if (!biosFile.exists() && biosBackup.isFile()) biosBackup.renameTo(biosFile);
-        if (!biosFile.isFile()) {
+        boolean biosReady = validBios(biosFile);
+        if (!biosReady && validBios(biosBackup)) {
+            deleteTree(biosFile);
+            biosReady = biosBackup.renameTo(biosFile) && validBios(biosFile);
+        }
+        if (biosReady && biosBackup.exists()) biosBackup.delete();
+        if (!biosReady) {
             chooseBios();
         } else if (!discReady()) {
             chooseDisc();
         } else {
             launchGame();
+        }
+    }
+
+    private boolean validBios(File file) {
+        try {
+            return file.isFile() && file.length() == 524288L
+                    && BIOS_SHA256.equals(sha256(file));
+        } catch (Exception ignored) {
+            return false;
         }
     }
 
@@ -303,8 +333,15 @@ public final class BootstrapActivity extends Activity {
     private boolean discReady() {
         File discDir = new File(gameRoot, "disc");
         File backup = new File(gameRoot, "disc.previous");
-        if (!discDir.exists() && backup.isDirectory()) backup.renameTo(discDir);
-        return discReady(discDir);
+        if (!discDir.exists() && backup.isDirectory() && !backup.renameTo(discDir)) return false;
+        boolean ready = discReady(discDir);
+        if (!ready && backup.isDirectory()) {
+            deleteTree(discDir);
+            if (!backup.renameTo(discDir)) return false;
+            ready = discReady(discDir);
+        }
+        if (ready && backup.exists()) deleteTree(backup);
+        return ready;
     }
 
     private boolean discReady(File discDir) {
@@ -361,7 +398,12 @@ public final class BootstrapActivity extends Activity {
             if (input == null) throw new IllegalStateException("Could not open the selected document.");
             byte[] buffer = new byte[65536];
             int count;
-            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+                if (gameRoot.getUsableSpace() < 128L * 1024L * 1024L) {
+                    throw new java.io.IOException("Disc import stopped to preserve 128 MiB for runtime operation.");
+                }
+            }
             output.getFD().sync();
         }
         if (target.exists() && !target.delete()) {
@@ -377,6 +419,18 @@ public final class BootstrapActivity extends Activity {
     private String sha256(File file) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         try (InputStream input = new java.io.FileInputStream(file)) {
+            byte[] buffer = new byte[32768];
+            int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+        }
+        StringBuilder result = new StringBuilder();
+        for (byte value : digest.digest()) result.append(String.format(Locale.ROOT, "%02x", value & 0xff));
+        return result.toString();
+    }
+
+    private String sha256Asset(String asset) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (InputStream input = getAssets().open(asset)) {
             byte[] buffer = new byte[32768];
             int count;
             while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
