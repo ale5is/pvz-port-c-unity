@@ -497,7 +497,7 @@ diff --git a/ps1Runtime/src/psyq/psyq_pad.cpp b/ps1Runtime/src/psyq/psyq_pad.cpp
 +  fmt::print(stderr, "[pad-init] PadStopCom active=0\n");
 +#endif
    ctx->r[V0] = 0;
-@@ -95,3 +104,7 @@ void hle_libetc_PadInitDirect(recomp_context *ctx) {
+@@ -95,5 +104,9 @@ void hle_libetc_PadInitDirect(recomp_context *ctx) {
    g_state.buf1Addr = ctx->r[A0];
    g_state.buf2Addr = ctx->r[A1];
    g_state.active   = true;
