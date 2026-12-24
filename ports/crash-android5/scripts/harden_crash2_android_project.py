@@ -798,6 +798,161 @@ def main() -> None:
 """,
     )
 
+    replace_once(
+        launcher,
+        """    private File buildLog() {
+        File external = getExternalFilesDir(null);
+        return new File(external == null ? getFilesDir() : external, "build/build.log");
+    }
+""",
+        """    private File buildRoot() {
+        File external = getExternalFilesDir(null);
+        return new File(external == null ? getFilesDir() : external, "build");
+    }
+
+    private void recordOperationFailure(String stage, Throwable error) {
+        File root = buildRoot();
+        if (!root.isDirectory() && !root.mkdirs()) return;
+        String stack = Log.getStackTraceString(error);
+        String report = "\\n\\n=== " + stage + " failed at " + new java.util.Date().toString()
+                + " ===\\n" + stack + "\\n";
+        try (FileOutputStream output = new FileOutputStream(buildLog(), true)) {
+            output.write(report.getBytes(StandardCharsets.UTF_8));
+            output.getFD().sync();
+        } catch (Exception ignored) { }
+        try (FileOutputStream output = new FileOutputStream(new File(root, "BUILD-FAILED.txt"))) {
+            output.write((stage + "\\n" + stack).getBytes(StandardCharsets.UTF_8));
+            output.getFD().sync();
+        } catch (Exception ignored) { }
+        runOnUiThread(this::handlePendingFailureLog);
+    }
+
+    private void handlePendingFailureLog() {
+        if (failureLogHandled) return;
+        File marker = new File(buildRoot(), "BUILD-FAILED.txt");
+        if (!marker.isFile()) return;
+        failureLogHandled = true;
+        File log = buildLog();
+        pendingLogFile = log.isFile() ? log : marker;
+        pendingLogName = "Crash2-error-" + marker.lastModified() + ".log";
+        pendingLogAutoExport = true;
+        if (needsLegacyStoragePermission()) {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_LOG_STORAGE);
+            return;
+        }
+        exportPendingLog();
+    }
+
+    private boolean needsLegacyStoragePermission() {
+        return Build.VERSION.SDK_INT >= 23 && Build.VERSION.SDK_INT <= 28
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    != PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void copyBuildLog() {
+        File log = buildLog();
+        if (!log.isFile()) {
+            Toast.makeText(this, "There is no build log to copy yet.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard == null) {
+            Toast.makeText(this, "Clipboard is unavailable.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        clipboard.setPrimaryClip(ClipData.newPlainText("Crash 2 build log", readLog(log)));
+        Toast.makeText(this, "Last 128 KiB of the log copied.", Toast.LENGTH_SHORT).show();
+    }
+
+    private void saveBuildLogToDownloads() {
+        File log = buildLog();
+        if (!log.isFile()) {
+            Toast.makeText(this, "There is no build log to save yet.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        pendingLogFile = log;
+        pendingLogName = "Crash2-build-log-" + System.currentTimeMillis() + ".txt";
+        pendingLogAutoExport = false;
+        if (needsLegacyStoragePermission()) {
+            requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQUEST_LOG_STORAGE);
+            return;
+        }
+        exportPendingLog();
+    }
+
+    private void exportPendingLog() {
+        if (pendingLogFile == null || pendingLogName == null) return;
+        final File source = pendingLogFile;
+        final String name = pendingLogName;
+        worker.execute(() -> {
+            String location = exportLogToDownloads(source, name);
+            if (location != null) {
+                new File(buildRoot(), "BUILD-FAILED.txt").delete();
+                runOnUiThread(() -> Toast.makeText(this, "Log saved to " + location,
+                        Toast.LENGTH_LONG).show());
+            } else {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Could not save the log. Use Copy log or Save log… instead.",
+                        Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private String exportLogToDownloads(File source, String name) {
+        if (source == null || !source.isFile()) return null;
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                Uri destination = getContentResolver().insert(
+                        MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (destination == null) return null;
+                try (InputStream input = new FileInputStream(source);
+                     OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
+                    if (output == null) throw new java.io.IOException("Downloads output cannot be opened.");
+                    copy(input, output);
+                } catch (Exception error) {
+                    getContentResolver().delete(destination, null, null);
+                    throw error;
+                }
+                return "Downloads/" + name;
+            }
+            if (Build.VERSION.SDK_INT >= 23
+                    && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        != PackageManager.PERMISSION_GRANTED) return null;
+            File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+            if (!downloads.isDirectory() && !downloads.mkdirs()) return null;
+            File destination = new File(downloads, name);
+            try (InputStream input = new FileInputStream(source);
+                 FileOutputStream output = new FileOutputStream(destination)) {
+                copy(input, output);
+                output.getFD().sync();
+            }
+            return destination.getAbsolutePath();
+        } catch (Exception error) {
+            return null;
+        }
+    }
+
+    private File buildLog() {
+        File external = getExternalFilesDir(null);
+        return new File(external == null ? getFilesDir() : external, "build/build.log");
+    }
+""",
+    )
+
+    manifest = root / "android" / "app" / "src" / "main" / "AndroidManifest.xml"
+    replace_once(
+        manifest,
+        """<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+""",
+        """<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+""",
+    )
+
     print("Crash 2 storage, disc-import and BIOS staging hardening applied.")
 
 
