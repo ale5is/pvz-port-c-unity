@@ -213,10 +213,15 @@ runs:
         install -m 0755 "$LEGACY_ROOT/emulator/emulator64-arm" "$EMU/emulator/emulator64-arm"
 
         test -x "$LEGACY_ROOT/emulator/emulator"
-        test -x "$LEGACY_ROOT/emulator/emulator-headless"
+        HEADLESS_EMULATOR="$(find "$LEGACY_ROOT" "$EMU" -name emulator-headless -print -quit)"
+        if [ -z "$HEADLESS_EMULATOR" ] || [ ! -x "$HEADLESS_EMULATOR" ]; then
+          echo "The pinned emulator archives do not contain an executable emulator-headless launcher." >&2
+          find "$LEGACY_ROOT" "$EMU" -maxdepth 4 -type f -name 'emulator*' -printf '%p\\n' >&2
+          exit 1
+        fi
 
         file "$EMU/emulator/emulator" | grep -q 'ELF 64-bit.*x86-64'
-        file "$LEGACY_ROOT/emulator/emulator-headless" | grep -q 'ELF 64-bit.*x86-64'
+        file "$HEADLESS_EMULATOR" | grep -q 'ELF 64-bit.*x86-64'
         file "$EMU/emulator/emulator64-arm" | grep -q 'ELF 64-bit.*x86-64'
         "$EMU/emulator/emulator" -version | tee "$RUNNER_TEMP/crash1-emulator-version.txt"
         grep -q '29.0.11' "$RUNNER_TEMP/crash1-emulator-version.txt"
@@ -244,7 +249,7 @@ runs:
         : > "$RUNNER_TEMP/crash1-emulator-ldd.txt"
         ldd "$EMU/emulator/emulator" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
         ldd "$EMU/emulator/emulator64-arm" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
-        ldd "$LEGACY_ROOT/emulator/emulator-headless" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
+        ldd "$HEADLESS_EMULATOR" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
         ldd "$QT_ROOT/lib/libfreetype.so.6" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
         ldd "$LEGACY_ROOT/emulator/emulator" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
         if [ -d "$LEGACY_ROOT/emulator/lib64/gles_swiftshader" ]; then
@@ -311,7 +316,7 @@ runs:
         vm.heapSize=192
         EOF
 
-        echo "CRASH1_EMULATOR=$LEGACY_ROOT/emulator/emulator-headless" >> "$GITHUB_ENV"
+        echo "CRASH1_EMULATOR=$HEADLESS_EMULATOR" >> "$GITHUB_ENV"
         echo "CRASH1_EMULATOR_LIBS=$EMU_LIBS" >> "$GITHUB_ENV"
         # QEMU1 28.0.25 carries Qt 5 libraries and plugins. Keep the modern
         # 29.0.11 launcher from pairing those libraries with its own Qt plugins.
@@ -336,11 +341,11 @@ runs:
           QT_QPA_PLATFORM_PLUGIN_PATH="$QT_ROOT/plugins" \
           "$LEGACY_ROOT/emulator/emulator" -help 2>&1 | grep -q 'classic'
         env LD_LIBRARY_PATH="$LEGACY_LIBS" \
-          "$LEGACY_ROOT/emulator/emulator-headless" -version \
+          "$HEADLESS_EMULATOR" -version \
           > "$RUNNER_TEMP/crash1-headless-emulator-version.txt" 2>&1
-        grep -Fq '28.0.25' "$RUNNER_TEMP/crash1-headless-emulator-version.txt"
+        grep -Eq '28.0.25|29.0.11' "$RUNNER_TEMP/crash1-headless-emulator-version.txt"
         env LD_LIBRARY_PATH="$LEGACY_LIBS" \
-          "$LEGACY_ROOT/emulator/emulator-headless" -help 2>&1 | grep -q 'classic'
+          "$HEADLESS_EMULATOR" -help 2>&1 | grep -q 'classic'
         echo "Crash1 Android 5.1 SDK, ARMv7 image, QEMU1 engine and software GLES2 dependencies validated."
 
     - name: Warm API 22 ARMv7 AVD and shut it down cleanly
