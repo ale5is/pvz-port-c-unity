@@ -202,8 +202,8 @@ jobs:
           ROOT=build/crash3-android-project
           PROPERTIES="$ROOT/gradle/wrapper/gradle-wrapper.properties"
           WRAPPER="$ROOT/gradle/wrapper/gradle-wrapper.jar"
-          grep -Fqx 'distributionUrl=https\\://services.gradle.org/distributions/gradle-8.12-bin.zip' "$PROPERTIES"
-          printf '%s  %s\\n' '2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046' "$WRAPPER" | sha256sum -c -
+          grep -Fqx 'distributionUrl=https\://services.gradle.org/distributions/gradle-8.12-bin.zip' "$PROPERTIES"
+          printf '%s  %s\n' '2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046' "$WRAPPER" | sha256sum -c -
           sed -i '/^distributionSha256Sum=/d' "$PROPERTIES"
           sed -i '/^distributionUrl=/a distributionSha256Sum=7a00d51fb93147819aab76024feece20b6b84e420694101f276be952e08bef03' "$PROPERTIES"
           (cd "$ROOT" && ./gradlew --no-daemon --version)
