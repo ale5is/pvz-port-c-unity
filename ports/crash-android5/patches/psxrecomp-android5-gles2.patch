@@ -151,7 +151,7 @@ new file mode 100644
 index 0000000..6bbe595
 --- /dev/null
 +++ b/ps1Runtime/src/gpu/renderer_android.cpp
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,175 @@
 +#include "runtime/gpu/renderer_opengl.h"
 +
 +#include <algorithm>
@@ -327,7 +327,7 @@ index 0000000..6bbe595
 +}
 +
 +} // namespace ps1::gpu
-+}
+
 diff --git a/ps1Test/recompiler/test_dispatch_emitter.cpp b/ps1Test/recompiler/test_dispatch_emitter.cpp
 index f2745d2..375ffe4 100644
 --- a/ps1Test/recompiler/test_dispatch_emitter.cpp
