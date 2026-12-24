@@ -998,7 +998,7 @@ jobs:
         working-directory: ${{ runner.temp }}/horizon-078
         env:
           CARGO_BUILD_JOBS: 2
-        run: python3 tools/android_prepare.py --java-home "$JAVA_HOME"
+        run: python3 tools/android_prepare.py
 
       - name: Build optimized public ARMv7 API-22 GLES2 APK
         if: steps.live_renderer_gate.outcome == 'success' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
@@ -1100,7 +1100,8 @@ jobs:
           echo "source_revision=$HORIZON_REV" >> "$GITHUB_OUTPUT"
           {
             echo "## Android 5 API-22 source integration"
-            echo "- Result: **PASS — $VALIDATION_MODE**"
+            echo "- Source/library result: **PASS — $VALIDATION_MODE**"
+            echo "- Live GLES2 readiness gate: **${{ steps.live_renderer_gate.outcome }}**"
             echo "- Upstream source revision: \`$HORIZON_REV\`"
             echo "- Workspace: temporary checkout at \`$RUNNER_TEMP/horizon-078\`"
             echo "- Scope: full configured patcher sequence; upstream-source validators receive that checkout, while patcher self-tests use isolated fixtures."
