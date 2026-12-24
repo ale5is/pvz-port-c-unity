@@ -8,7 +8,7 @@ GitHub-hosted runners are ephemeral. Each job starts its own runner and emulator
 
 ## Shared environment
 
-The composite action at `.github/actions/crash1-android22-env/action.yml` is the single source of truth for setup and cache validation. The Crash 1 tool-build, Clang-build, API 22 smoke-test, bootstrap APK, and touch-controls APK workflows call that action. The Android setup action is conditional on missing/corrupt cached command-line tools; normal cache hits skip it, skip SDK Manager repository refreshes, and install nothing. SDK licenses are included in the cache. `sdkmanager` is invoked only when a required SDK component is actually missing.
+The composite action at `.github/actions/crash1-android22-env/action.yml` is the single source of truth for setup and cache validation. The Crash 1 tool-build, Clang-build, API 22 smoke-test, bootstrap APK, and touch-controls APK workflows call that action. The Android setup action is conditional on missing/corrupt cached command-line tools; normal cache hits skip it. SDK licenses and the cleanly initialized AVD user-data image are included in the cache. Exact cache hits skip SDK Manager repository refreshes and package installation; SDK Manager runs only to accept missing licenses or repair missing SDK components.
 
 Pinned components:
 
@@ -24,14 +24,14 @@ Pinned components:
 - Android Emulator 29.0.11 archive `emulator-linux-5598178.zip`, using the QEMU2 engine with the unchanged API 22 ARMv7 guest image
 - AVD `crash1-api22-armv7`
 
-The QEMU2 emulator is installed under `$ANDROID_HOME/emulator-29.0.11` and launched with `-no-accel` and the SwiftShader software renderer, using the emulator's default ARM guest CPU model. Its version, executable architecture, QEMU subprocesses, and dynamic dependencies are checked after cache restore. The Ubuntu `libpulse0` runtime is installed only if it is absent. The AVD config is recreated deterministically from the action on every job.
+The QEMU2 emulator is installed under `$ANDROID_HOME/emulator-29.0.11` and launched with `-no-accel` and the SwiftShader software renderer, using the emulator's default ARM guest CPU model. Its version, executable architecture, QEMU subprocesses, and dynamic dependencies are checked after cache restore. The Ubuntu `libpulse0` runtime is installed only if it is absent. The AVD config is recreated deterministically from the action. On a cache miss or repair, the environment action boots the API 22 guest once, completes first-boot provisioning, shuts it down cleanly, and saves the initialized `userdata-qemu.img` in the versioned cache. Subsequent jobs restore that clean AVD state and start their own temporary emulator process; no emulator process survives between GitHub-hosted jobs.
 
 ## Cache
 
 The SDK is stored under the runner user's writable `$HOME/.android/sdk` rather than the preinstalled root-owned `/usr/local/lib/android/sdk`; this is required for cache restoration to restore file modes and timestamps. The shared cache key is:
 
 ```
-crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-licenses-avd-r7
+crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-licenses-warm-avd-r8
 ```
 
 The key includes OS/architecture, SDK/NDK/CMake/Build Tools versions, API/ABI, QEMU2 emulator version, AVD configuration revision, and the cached SDK license state. A single environment-preparation job warms the cache before parallel build jobs start. The action restores the cache, validates each required executable/package/image, and asks `sdkmanager` to install only missing components. If an exact-key cache is incomplete, it removes only the damaged component, invalidates that exact cache entry through the GitHub Actions cache API, repairs the environment, and saves a replacement. Prefix restore permits a compatible older cache to be used as a starting point when the key is deliberately versioned forward.
