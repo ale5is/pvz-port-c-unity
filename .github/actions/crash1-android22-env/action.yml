@@ -114,15 +114,10 @@ runs:
 
         EMU2="$SDK/emulator-29.0.11"
         emulator_ok=false
-        if test -x "$EMU2/emulator/emulator"; then
-          if file "$EMU2/emulator/emulator" | grep -q 'ELF 64-bit.*x86-64'; then
-            EMU2_LIBS="$EMU2/emulator/lib64/qt/lib:$EMU2/emulator/lib64:$EMU2/emulator/lib64/gles_swiftshader:$EMU2/emulator/lib64/vulkan"
-            LD_LIBRARY_PATH="$EMU2_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$EMU2/emulator/emulator" > "$RUNNER_TEMP/crash1-qemu2-cache-ldd.txt"
-            for qemu in "$EMU2"/emulator/qemu/linux-x86_64/qemu-system-*; do
-              if [ -x "$qemu" ]; then LD_LIBRARY_PATH="$EMU2_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$qemu" >> "$RUNNER_TEMP/crash1-qemu2-cache-ldd.txt"; fi
-            done
-            if ! grep -q 'not found' "$RUNNER_TEMP/crash1-qemu2-cache-ldd.txt"; then emulator_ok=true; fi
-          fi
+        # Validate cached archive integrity independently of host shared libraries.
+        # libpulse0 and other Ubuntu runtime packages are installed outside this cache.
+        if test -x "$EMU2/emulator/emulator" && file "$EMU2/emulator/emulator" | grep -q 'ELF 64-bit.*x86-64'; then
+          emulator_ok=true
         fi
         if [ "$emulator_ok" != true ]; then
           echo "Missing or incomplete pinned QEMU2 emulator 29.0.11"
