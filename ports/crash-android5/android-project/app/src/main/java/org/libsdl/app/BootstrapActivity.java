@@ -57,13 +57,15 @@ public final class BootstrapActivity extends Activity {
         File config = new File(gameRoot, "game.toml");
         File temporary = new File(gameRoot, "game.toml.importing");
         File backup = new File(gameRoot, "game.toml.previous");
+        if (backup.exists() && !config.exists() && !backup.renameTo(config)) return false;
+        if (backup.exists() && !backup.delete()) return false;
         try (InputStream input = getAssets().open("game.toml");
              FileOutputStream output = new FileOutputStream(temporary)) {
             byte[] buffer = new byte[32768];
             int count;
             while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
             output.getFD().sync();
-            if (temporary.length() == 0) return false;
+            if (temporary.length() == 0) { temporary.delete(); return false; }
             if (backup.exists() && !backup.delete()) return false;
             boolean hadConfig = config.isFile();
             if (hadConfig && !config.renameTo(backup)) return false;
@@ -217,6 +219,10 @@ public final class BootstrapActivity extends Activity {
         if (temporary.length() != 524288L || !BIOS_SHA256.equals(sha256(temporary))) {
             temporary.delete();
             return "The selected file is not the expected 512 KiB SCPH-1001 BIOS dump (SHA-256 mismatch).";
+        }
+        if (backup.exists() && !target.exists() && !backup.renameTo(target)) {
+            temporary.delete();
+            return "Could not recover the previously verified BIOS.";
         }
         if (backup.exists() && !backup.delete()) {
             temporary.delete();
