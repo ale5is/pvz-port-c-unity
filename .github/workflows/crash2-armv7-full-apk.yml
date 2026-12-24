@@ -155,6 +155,10 @@ jobs:
           READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           "$AAPT" dump badging "$APK" | tee build/apk-badging.txt
           grep -q "sdkVersion:'22'" build/apk-badging.txt
+          if unzip -Z1 "$APK" | grep -Eq '^assets/runtime-toolchain/framework/recompiler/lib/ELFIO/doc/|^assets/runtime-toolchain/framework/runtime/tests/'; then
+            echo 'error: unused ELFIO documentation or runtime test sources were packaged' >&2
+            exit 1
+          fi
           unzip -l "$APK" | grep -q 'lib/armeabi-v7a/libmain.so'
           if unzip -l "$APK" | grep -q 'lib/arm64-v8a/'; then
             echo 'Unexpected arm64-v8a library in ARMv7-only APK' >&2
