@@ -325,7 +325,6 @@ jobs:
       - name: Create API 22 ARMv7 AVD and boot with QEMU1
         run: |
           set -euo pipefail
-          set -euo pipefail
           IMAGE_DIR="$ANDROID_HOME/system-images/android-22/google_apis/armeabi-v7a"
           test -s "$IMAGE_DIR/kernel-qemu"
           cp "$IMAGE_DIR/kernel-qemu" "$RUNNER_TEMP/kernel-qemu-armv7"
