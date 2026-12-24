@@ -330,13 +330,13 @@ def main() -> None:
     replace_once(
         build_service,
         """            if (discHash == null || discHash.length() != 64) {
-            throw new IOException("The imported disc hash is missing. Import the disc again.");
-        }
+                throw new IOException("The imported disc hash is missing. Import the disc again.");
+            }
 """,
-        """        if (discHash == null || discHash.length() != 64) {
-            throw new IOException("The imported disc hash is missing. Import the disc again.");
-        }
-        disc = recoverImportedDisc(disc, discHash);
+        """            if (discHash == null || discHash.length() != 64) {
+                throw new IOException("The imported disc hash is missing. Import the disc again.");
+            }
+            disc = recoverImportedDisc(disc, discHash);
 """,
     )
     replace_once(
