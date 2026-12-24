@@ -63,7 +63,7 @@ def apply(root: Path) -> None:
 """
     b2 = insert_before_exact(
         b2,
-        "    assets = ROOT / '.local/android/gradle-assets'\\n",
+        "    assets = ROOT / '.local/android/gradle-assets'\n",
         runtime_copy,
         "ABI-matched libc++_shared packaging",
     )
