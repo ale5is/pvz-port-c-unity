@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Install production GLES2 terrain helpers and test-only CPU reference adapters."""
 import argparse
+import hashlib
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
@@ -1868,7 +1869,14 @@ mod tests {
 '''
 if adapter.exists():
     existing = adapter.read_text(encoding="utf-8")
-    if existing != adapter_source and "pub fn visible_solid_triangle_ranges_packed(" in existing:
+    # The checked-in Horizon 0.7.8 vendor snapshot still contains the exact
+    # pre-cfg(test) CPU reference adapter. Upgrade only that known byte-for-byte
+    # source (after universal-newline decoding); never replace an unknown local
+    # implementation merely because the generated module has the same name.
+    legacy_adapter_sha256 = "8daf562d8e82b7a96e56139ff66c49106c2b3b626d4d949fcdfca6d1da514ec6"
+    if existing != adapter_source and hashlib.sha256(existing.encode("utf-8")).hexdigest() == legacy_adapter_sha256:
+        existing = adapter_source
+    elif existing != adapter_source and "pub fn visible_solid_triangle_ranges_packed(" in existing:
         old_reserve = "packed.try_reserve(capacity)"
         if existing.count(old_reserve) == 1:
             existing = existing.replace(old_reserve, "packed.try_reserve_exact(capacity)", 1)
