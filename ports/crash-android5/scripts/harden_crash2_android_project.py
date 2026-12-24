@@ -143,7 +143,6 @@ def main() -> None:
         """    static File ensureStaged(Context context, Progress progress) throws IOException {
         AssetManager assets = context.getAssets();
         String version = readText(assets, "runtime-toolchain/built.txt").trim();
-        if (version.isEmpty()) throw new IOException("bundled toolchain version marker is empty");
         File files = context.getFilesDir();
         File live = new File(files, "toolchain");
         File marker = new File(live, "built.txt");
@@ -175,6 +174,7 @@ def main() -> None:
         """    static File ensureStaged(Context context, Progress progress) throws IOException {
         AssetManager assets = context.getAssets();
         String version = readText(assets, "runtime-toolchain/built.txt").trim();
+        if (version.isEmpty()) throw new IOException("bundled toolchain version marker is empty");
         File files = context.getFilesDir();
         File live = new File(files, "toolchain");
         File previous = new File(files, "toolchain.previous");
