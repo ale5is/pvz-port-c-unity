@@ -37,7 +37,6 @@ jobs:
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" \
             "ndk;28.2.13676358" "cmake;3.22.1"
           echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
-          test -x "$ANDROID_HOME/cmake/4.4.3/bin/cmake"
           "$ANDROID_HOME/cmake/3.22.1/bin/cmake" --version | grep -Fq 'cmake version 3.22.1'
 
       - name: Checkout pinned Crash 2 Android project
