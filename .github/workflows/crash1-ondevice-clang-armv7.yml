@@ -384,7 +384,7 @@ jobs:
           }
           EOF
           "$NDK_HOST/bin/clang" --target=armv7a-linux-androideabi22 \
-            --sysroot="$NDK_HOST/sysroot" -fPIE -pie -O0 \
+            --sysroot="$NDK_HOST/sysroot" -mfpu=vfpv3-d16 -mfloat-abi=softfp -fPIE -pie -O0 \
             "$RUNNER_TEMP/crash1-api22-baseline.c" \
             -Wl,--hash-style=both -o "$RUNNER_TEMP/crash1-api22-baseline"
           "$NDK_HOST/bin/llvm-readelf" -A "$RUNNER_TEMP/crash1-api22-baseline"
