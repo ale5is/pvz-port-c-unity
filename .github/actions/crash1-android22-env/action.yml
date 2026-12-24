@@ -1,0 +1,190 @@
+name: Crash 1 Android 5.1 reusable Linux environment
+description: Restore and validate the pinned Android SDK, ARMv7 API 22 image, Java 17 and Linux QEMU1 emulator.
+runs:
+  using: composite
+  steps:
+    - name: Set up Java 17
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+
+    - name: Set up Android SDK command-line tools
+      uses: android-actions/setup-android@v4
+
+    - name: Restore Android 5.1 ARMv7 SDK and QEMU1 cache
+      id: android-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          /usr/local/lib/android/sdk/platform-tools
+          /usr/local/lib/android/sdk/platforms/android-34
+          /usr/local/lib/android/sdk/build-tools/34.0.0
+          /usr/local/lib/android/sdk/ndk/28.2.13676358
+          /usr/local/lib/android/sdk/cmake/3.22.1
+          /usr/local/lib/android/sdk/system-images/android-22/google_apis/armeabi-v7a
+          /usr/local/lib/android/sdk/emulator-28.0.25
+          ~/.android/avd/crash1-api22-armv7.avd
+          ~/.android/avd/crash1-api22-armv7.ini
+        key: crash1-android22-linux-x64-sdk-cmdline-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r1
+        restore-keys: |
+          crash1-android22-linux-x64-sdk-cmdline-
+
+    - name: Validate cache and install only missing Android components
+      id: android-components
+      shell: bash
+      env:
+        CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
+        CACHE_KEY: crash1-android22-linux-x64-sdk-cmdline-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r1
+      run: |
+        set -euo pipefail
+        SDK="$ANDROID_HOME"
+        missing=()
+        has_package() {
+          case "$1" in
+            platform-tools) test -x "$SDK/platform-tools/adb" ;;
+            platforms\\;android-34) test -s "$SDK/platforms/android-34/android.jar" ;;
+            build-tools\\;34.0.0) test -x "$SDK/build-tools/34.0.0/aapt" && test -x "$SDK/build-tools/34.0.0/d8" ;;
+            ndk\\;28.2.13676358) grep -q 'Pkg.Revision = 28.2.13676358' "$SDK/ndk/28.2.13676358/source.properties" 2>/dev/null ;;
+            cmake\\;3.22.1) test -x "$SDK/cmake/3.22.1/bin/cmake" ;;
+            system-images\\;android-22\\;google_apis\\;armeabi-v7a)
+              test -s "$SDK/system-images/android-22/google_apis/armeabi-v7a/system.img" &&
+              test -s "$SDK/system-images/android-22/google_apis/armeabi-v7a/ramdisk.img" &&
+              test -s "$SDK/system-images/android-22/google_apis/armeabi-v7a/kernel-qemu" &&
+              test -s "$SDK/system-images/android-22/google_apis/armeabi-v7a/build.prop" ;;
+          esac
+        }
+        packages=(
+          'platform-tools'
+          'platforms;android-34'
+          'build-tools;34.0.0'
+          'ndk;28.2.13676358'
+          'cmake;3.22.1'
+          'system-images;android-22;google_apis;armeabi-v7a'
+        )
+        for package in "${packages[@]}"; do
+          if ! has_package "$package"; then
+            echo "Missing or incomplete SDK component: $package"
+            missing+=("$package")
+          fi
+        done
+
+        LEGACY="$SDK/emulator-28.0.25"
+        legacy_ok=false
+        if test -x "$LEGACY/emulator/emulator" && test -x "$LEGACY/emulator/emulator64-arm"; then
+          file "$LEGACY/emulator/emulator64-arm" | grep -q 'ELF 64-bit.*x86-64' && legacy_ok=true
+        fi
+        if [ "$legacy_ok" != true ]; then
+          echo "Missing or incomplete pinned QEMU1 emulator 28.0.25"
+          missing+=("__crash1_qemu1_28.0.25__")
+        fi
+
+        if [ "${#missing[@]}" -gt 0 ] && [ "$CACHE_HIT" = "true" ]; then
+          echo "Exact cache key was incomplete; discard the damaged cached components and repair it."
+          rm -rf "$SDK/platform-tools" "$SDK/platforms/android-34" "$SDK/build-tools/34.0.0" \
+            "$SDK/ndk/28.2.13676358" "$SDK/cmake/3.22.1" \
+            "$SDK/system-images/android-22/google_apis/armeabi-v7a" "$LEGACY"
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$CACHE_KEY&ref=$GITHUB_REF" || {
+            echo "Could not invalidate the incomplete exact-key cache." >&2
+            exit 1
+          }
+          echo "cache-repaired=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "cache-repaired=false" >> "$GITHUB_OUTPUT"
+        fi
+
+        sdk_packages=()
+        for package in "${packages[@]}"; do
+          if ! has_package "$package"; then sdk_packages+=("$package"); fi
+        done
+        if [ "${#sdk_packages[@]}" -gt 0 ]; then
+          printf 'Installing missing SDK packages: %s\\n' "${sdk_packages[*]}"
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "${sdk_packages[@]}"
+        else
+          echo "All pinned Android SDK components are present."
+        fi
+
+        if ! test -x "$LEGACY/emulator/emulator" || ! test -x "$LEGACY/emulator/emulator64-arm"; then
+          ARCHIVE="$RUNNER_TEMP/emulator-linux-5395263.zip"
+          rm -rf "$LEGACY"
+          mkdir -p "$LEGACY"
+          curl --fail --location --retry 3 --retry-delay 2 --output "$ARCHIVE" \
+            https://dl.google.com/android/repository/emulator-linux-5395263.zip
+          unzip -q "$ARCHIVE" -d "$LEGACY"
+        fi
+        test -x "$LEGACY/emulator/emulator"
+        test -x "$LEGACY/emulator/emulator64-arm"
+        file "$LEGACY/emulator/emulator64-arm" | grep -q 'ELF 64-bit.*x86-64'
+        LD_LIBRARY_PATH="$LEGACY/emulator/lib64:$LEGACY/emulator/lib64/qt/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+          ldd "$LEGACY/emulator/emulator64-arm" | tee "$RUNNER_TEMP/crash1-qemu1-ldd.txt"
+        if grep -q 'not found' "$RUNNER_TEMP/crash1-qemu1-ldd.txt"; then
+          echo "Pinned QEMU1 emulator has unresolved Linux dependencies." >&2
+          exit 1
+        fi
+
+        IMAGE="$SDK/system-images/android-22/google_apis/armeabi-v7a"
+        AVD_ROOT="$HOME/.android/avd"
+        AVD_DIR="$AVD_ROOT/crash1-api22-armv7.avd"
+        mkdir -p "$AVD_DIR"
+        cat > "$AVD_ROOT/crash1-api22-armv7.ini" <<EOF
+        avd.ini.encoding=UTF-8
+        path=$AVD_DIR
+        path.rel=avd/crash1-api22-armv7.avd
+        EOF
+        cat > "$AVD_DIR/config.ini" <<EOF
+        AvdId=crash1-api22-armv7
+        avd.ini.displayname=Crash 1 Android 5.1 ARMv7
+        abi.type=armeabi-v7a
+        disk.dataPartition.size=2G
+        hw.accelerometer=no
+        hw.audioInput=no
+        hw.audioOutput=no
+        hw.battery=yes
+        hw.camera.back=none
+        hw.camera.front=none
+        hw.cpu.arch=arm
+        hw.cpu.ncore=1
+        hw.dPad=no
+        hw.gps=no
+        hw.gpu.enabled=no
+        hw.gpu.mode=off
+        hw.keyboard=yes
+        hw.lcd.density=160
+        hw.lcd.height=800
+        hw.lcd.width=480
+        hw.ramSize=1024
+        image.sysdir.1=system-images/android-22/google_apis/armeabi-v7a/
+        runtime.network.latency=none
+        runtime.network.speed=full
+        showDeviceFrame=no
+        tag.display=Google APIs
+        tag.id=google_apis
+        vm.heapSize=192
+        EOF
+        test -s "$IMAGE/system.img"
+        test -s "$IMAGE/ramdisk.img"
+        test -s "$IMAGE/kernel-qemu"
+        test -x "$SDK/platform-tools/adb"
+        test -x "$SDK/cmake/3.22.1/bin/cmake"
+        test -x "$SDK/build-tools/34.0.0/aapt"
+        grep -q 'Pkg.Revision = 28.2.13676358' "$SDK/ndk/28.2.13676358/source.properties"
+        java -version 2>&1 | grep -q '17\\.'
+        echo "ANDROID_HOME=$SDK"
+        echo "Crash1 Android 5.1 environment integrity check passed."
+        
+    - name: Save repaired or newly installed Android 5.1 environment cache
+      if: steps.android-cache.outputs.cache-hit != 'true' || steps.android-components.outputs.cache-repaired == 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          /usr/local/lib/android/sdk/platform-tools
+          /usr/local/lib/android/sdk/platforms/android-34
+          /usr/local/lib/android/sdk/build-tools/34.0.0
+          /usr/local/lib/android/sdk/ndk/28.2.13676358
+          /usr/local/lib/android/sdk/cmake/3.22.1
+          /usr/local/lib/android/sdk/system-images/android-22/google_apis/armeabi-v7a
+          /usr/local/lib/android/sdk/emulator-28.0.25
+          ~/.android/avd/crash1-api22-armv7.avd
+          ~/.android/avd/crash1-api22-armv7.ini
+        key: crash1-android22-linux-x64-sdk-cmdline-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r1
