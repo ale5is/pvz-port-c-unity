@@ -11,11 +11,15 @@ on:
       - '.github/workflows/crash1-ondevice-clang-armv7.yml'
       - '.github/workflows/crash1-api22-qemu1-probe.yml'
       - '.github/actions/crash1-android22-env/**'
-      - 'ports/crash-android5/patches/**'
-      - 'ports/crash-android5/scripts/**'
       - 'ports/crash-android5/crash1-sdl2-android/**'
-      - 'ports/crash-android5/CMakeLists.txt'
-      - 'ports/crash-android5/tests/**'
+      - 'ports/crash-android5/patches/ps1recomp-armv7-generated-code.patch'
+      - 'ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch'
+      - 'ports/crash-android5/patches/ps1recomp-libapi-dmacallback.patch'
+      - 'ports/crash-android5/patches/ps1runtime-game-module.patch'
+      - 'ports/crash-android5/patches/psxrecomp-android5-gles2.patch'
+      - 'ports/crash-android5/scripts/patch_lld_android_elf_only.py'
+      - 'ports/crash-android5/tests/android5-module-fixture.c'
+      - 'ports/crash-android5/tests/android5-module-loader-smoke.c'
   workflow_dispatch:
   workflow_call:
 
