@@ -35,7 +35,7 @@ runs:
           ~/.android/sdk/emulator-29.0.11
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-licenses-avd-r7
+        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-licenses-warm-avd-r8
         restore-keys: |
           crash1-android22-linux-x64-home-sdk-cmdline-tools-
 
@@ -66,12 +66,14 @@ runs:
       shell: bash
       env:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
-        CACHE_KEY: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-licenses-avd-r7
+        CACHE_KEY: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-licenses-warm-avd-r8
         GH_TOKEN: ${{ github.token }}
         CMDLINE_CACHE_REPAIRED: ${{ steps.cmdline-cache.outputs.cmdline-cache-repaired }}
       run: |
         set -euo pipefail
         SDK="$ANDROID_HOME"
+        AVD_ROOT="$HOME/.android/avd"
+        AVD_DIR="$AVD_ROOT/crash1-api22-armv7.avd"
         missing=()
         has_package() {
           case "$1" in
@@ -101,6 +103,9 @@ runs:
             missing+=("$package")
           fi
         done
+
+        avd_warm_ok=false
+        if test -s "$AVD_DIR/userdata-qemu.img"; then avd_warm_ok=true; else missing+=("__crash1_avd_userdata__"); fi
 
         if ! ldconfig -p | grep -q 'libpulse.so.0'; then
           sudo apt-get update -qq
@@ -138,6 +143,7 @@ runs:
               esac
             fi
           done
+          if [ "$avd_warm_ok" != true ]; then rm -rf "$AVD_DIR"; fi
           if [ "$emulator_ok" != true ]; then rm -rf "$EMU2"; fi
           if [ "$CACHE_HIT" = "true" ]; then
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$CACHE_KEY&ref=$GITHUB_REF_NAME" || {
@@ -193,8 +199,6 @@ runs:
         fi
 
         IMAGE="$SDK/system-images/android-22/google_apis/armeabi-v7a"
-        AVD_ROOT="$HOME/.android/avd"
-        AVD_DIR="$AVD_ROOT/crash1-api22-armv7.avd"
         mkdir -p "$AVD_DIR"
         cat > "$AVD_ROOT/crash1-api22-armv7.ini" <<EOF
         avd.ini.encoding=UTF-8
@@ -247,6 +251,48 @@ runs:
         echo "CRASH1_QEMU2_LIBS=$EMU2_LIBS" >> "$GITHUB_ENV"
         echo "Crash1 Android 5.1 environment integrity check passed."
         
+    - name: Warm and cleanly shut down API 22 ARMv7 AVD before caching
+      if: steps.android-cache.outputs.cache-hit != 'true' || steps.android-components.outputs.cache-repaired == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        EMU_LOG="$RUNNER_TEMP/crash1-api22-avd-warm.log"
+        EMU_PID=""
+        cleanup() {
+          if [ -n "$EMU_PID" ] && kill -0 "$EMU_PID" 2>/dev/null; then
+            adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$EMU_PID" 2>/dev/null || true
+          fi
+        }
+        trap cleanup EXIT
+        LD_LIBRARY_PATH="$CRASH1_QEMU2_LIBS" "$CRASH1_QEMU2_EMULATOR" -avd crash1-api22-armv7 -port 5554 \
+          -wipe-data -no-window -no-accel -no-audio -no-boot-anim \
+          -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect \
+          > "$EMU_LOG" 2>&1 &
+        EMU_PID=$!
+        adb start-server
+        BOOTED=0
+        for attempt in $(seq 1 300); do
+          if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+            BOOTED=1
+            break
+          fi
+          if ! kill -0 "$EMU_PID" 2>/dev/null; then break; fi
+          sleep 5
+        done
+        if [ "$BOOTED" != 1 ]; then
+          cat "$EMU_LOG"
+          exit 1
+        fi
+        test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 22
+        test "$(adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r')" = armeabi-v7a
+        adb -s emulator-5554 shell settings put global device_provisioned 1
+        adb -s emulator-5554 shell settings put secure user_setup_complete 1
+        adb -s emulator-5554 emu kill
+        wait "$EMU_PID" || true
+        EMU_PID=""
+        trap - EXIT
+        test -s "$AVD_DIR/userdata-qemu.img"
+        echo "CRASH1_API22_AVD_WARMED_AND_SHUT_DOWN_CLEANLY"
     - name: Save repaired or newly installed Android 5.1 environment cache
       if: steps.android-cache.outputs.cache-hit != 'true' || steps.android-components.outputs.cache-repaired == 'true'
       uses: actions/cache/save@v4
@@ -263,4 +309,4 @@ runs:
           ~/.android/sdk/emulator-29.0.11
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-licenses-avd-r7
+        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-licenses-warm-avd-r8
