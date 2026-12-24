@@ -21,7 +21,10 @@ jobs:
 
       - uses: android-actions/setup-android@v4
       - name: Install pinned Android NDK and CMake
-        run: sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"
+        run: |
+          sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"
+          echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/cmake/3.22.1/bin/cmake" --version | grep -Fq 'cmake version 3.22.1'
 
       - name: Checkout pinned Crash 2 Android project
         uses: actions/checkout@v7
