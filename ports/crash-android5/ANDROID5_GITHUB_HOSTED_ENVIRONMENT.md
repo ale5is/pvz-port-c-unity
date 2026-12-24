@@ -24,14 +24,14 @@ Pinned components:
 - Android Emulator 29.0.11 archive `emulator-linux-5598178.zip`, using the QEMU2 engine with the unchanged API 22 ARMv7 guest image
 - AVD `crash1-api22-armv7`
 
-The QEMU2 emulator is installed under `$ANDROID_HOME/emulator-29.0.11` and launched with `-no-accel` and the SwiftShader software renderer, using the emulator's default ARM guest CPU model. Its version, executable architecture, QEMU subprocesses, and dynamic dependencies are checked after cache restore. The Ubuntu `libpulse0` runtime is installed only if it is absent. The AVD config is recreated deterministically from the action. QEMU2 is launched with the Cortex-A7 CPU model and the NEON CPU feature explicitly enabled, because the emulator's default Cortex-A7 profile did not expose NEON. On a cache miss or repair, the environment action boots the API 22 guest once, completes first-boot provisioning, shuts it down cleanly, and saves the initialized `userdata-qemu.img` in the versioned cache. Subsequent jobs restore that clean AVD state and start their own temporary emulator process; no emulator process survives between GitHub-hosted jobs.
+The QEMU2 emulator is installed under `$ANDROID_HOME/emulator-29.0.11` and launched with `-no-accel` and the SwiftShader software renderer, using the Cortex-A9 ARM guest CPU model. Its version, executable architecture, QEMU subprocesses, and dynamic dependencies are checked after cache restore. The Ubuntu `libpulse0` runtime is installed only if it is absent. The AVD config is recreated deterministically from the action. QEMU2 is launched with the Cortex-A9 CPU model, which provides the ARMv7 NEON capability required by the compiler. The warm-up step verifies that the booted guest advertises NEON before it saves the AVD cache. On a cache miss or repair, the environment action boots the API 22 guest once, completes first-boot provisioning, shuts it down cleanly, and saves the initialized `userdata-qemu.img` in the versioned cache. Subsequent jobs restore that clean AVD state and start their own temporary emulator process; no emulator process survives between GitHub-hosted jobs.
 
 ## Cache
 
 The SDK is stored under the runner user's writable `$HOME/.android/sdk` rather than the preinstalled root-owned `/usr/local/lib/android/sdk`; this is required for cache restoration to restore file modes and timestamps. The shared cache key is:
 
 ```
-crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-license-locations-warm-avd-r10
+crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-cpu-cortex-a9-neon-sdk-licenses-warm-avd-r13
 ```
 
 The key includes OS/architecture, SDK/NDK/CMake/Build Tools versions, API/ABI, QEMU2 emulator version, AVD configuration revision, and the cached SDK license state. A single environment-preparation job warms the cache before parallel build jobs start. The action restores the cache, validates each required executable/package/image, and asks `sdkmanager` to install only missing components. If an exact-key cache is incomplete, it removes only the damaged component, invalidates that exact cache entry through the GitHub Actions cache API, repairs the environment, and saves a replacement. Prefix restore permits a compatible older cache to be used as a starting point when the key is deliberately versioned forward.
@@ -40,7 +40,7 @@ The cache includes the API 22 system image and QEMU2 emulator files. Java 17 is 
 
 ## Emulator and snapshots
 
-The AVD is configured as ARM / `armeabi-v7a`, explicitly targets API 22, uses a 1 GiB data partition and guest RAM, 480x800, one virtual CPU, and host GPU acceleration disabled. QEMU2 uses SwiftShader software rendering for the guest GLES2 path; this is not hardware GPU acceleration. The guest CPU model is left at the emulator default because an explicit `-cpu cortex-a7` override prevented this API 22 image from booting in the main smoke job.
+The AVD is configured as ARM / `armeabi-v7a`, explicitly targets API 22, uses a 1 GiB data partition and guest RAM, 480x800, one virtual CPU, and host GPU acceleration disabled. QEMU2 uses SwiftShader software rendering for the guest GLES2 path; this is not hardware GPU acceleration. The guest CPU model is explicitly set to `cortex-a9`; the smoke job verifies both the API/ABI identity and the guest's NEON feature before running the instruction-level probe.
 
 Snapshots are intentionally not enabled yet. They will be cached only after the pinned QEMU2 engine completes a cold boot, the guest reports SDK 22 and ABI `armeabi-v7a`, ADB is stable, and a save/restore cycle is proven on this exact emulator/system-image pair. Until then every smoke job performs a cold boot; no unverified snapshot is trusted.
 
@@ -54,7 +54,7 @@ A passing environment smoke must show:
 - `getprop ro.build.version.sdk` returns `22`.
 - `getprop ro.product.cpu.abi` returns `armeabi-v7a`.
 - `sys.boot_completed` becomes `1`.
-- A direct NEON instruction probe must execute successfully on the Cortex-A7 guest; this is separate from the generic ARMv7 baseline test.
+- A direct NEON instruction probe must execute successfully on the Cortex-A9 guest; this is separate from the generic ARMv7 baseline test.
 - A libc-free ARMv7 EABI syscall probe, compiled with VFPv3-D16 and without optional NEON, runs on the guest.
 - The packaged ARMv7 compiler runs on the guest and links/runs a C++ test.
 - The versioned native-module fixture loads with `dlopen` and reports its ABI checks.
