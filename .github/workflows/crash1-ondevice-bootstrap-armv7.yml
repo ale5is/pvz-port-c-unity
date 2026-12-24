@@ -1,0 +1,448 @@
+name: Crash 1 install-first Android 5.1 bootstrap APK
+# Keep this parent path in the push filter when changing compiler, tools, smoke diagnostics, or SDK retry logic.
+
+on:
+  push:
+    branches:
+      - port/crash-trilogy-android5-armv7
+    paths:
+      - '.github/workflows/crash1-ondevice-bootstrap-armv7.yml'
+      - '.github/workflows/crash1-ondevice-tools-armv7.yml'
+      - '.github/workflows/crash1-ondevice-clang-armv7.yml'
+      - '.github/workflows/crash1-api22-qemu1-probe.yml'
+      - '.github/actions/crash1-android22-env/**'
+      - 'ports/crash-android5/patches/**'
+      - 'ports/crash-android5/scripts/**'
+      - 'ports/crash-android5/crash1-sdl2-android/**'
+      - 'ports/crash-android5/CMakeLists.txt'
+      - 'ports/crash-android5/tests/**'
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: crash1-android22-shared-environment-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  prepare-android-environment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Warm and validate shared Android 5.1 environment cache
+        uses: ./.github/actions/crash1-android22-env
+
+  build-tools:
+    needs: prepare-android-environment
+    uses: ./.github/workflows/crash1-ondevice-tools-armv7.yml
+
+  build-compiler:
+    needs: prepare-android-environment
+    uses: ./.github/workflows/crash1-ondevice-clang-armv7.yml
+
+  package-bootstrap:
+    needs: [build-tools, build-compiler]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download ARMv7 on-device generator and compiler artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: crash1-ondevice-tools-api22-armv7
+          path: build/artifacts/tools
+
+      - name: Download ARMv7 self-hosted Clang and sysroot
+        uses: actions/download-artifact@v8
+        with:
+          name: crash1-selfhosted-clang-api22-armv7
+          path: build/artifacts/compiler
+
+      - name: Checkout pinned PS1Recomp runtime
+        uses: actions/checkout@v7
+        with:
+          repository: PS1Recomp/ps1-recomp
+          ref: 49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1
+          path: build/ps1-recomp
+          submodules: recursive
+
+      - name: Apply Android 5.1 GLES2 and dynamic module ABI patches
+        run: |
+          set -euo pipefail
+          for patch in ps1recomp-armv7-write-guard.patch psxrecomp-android5-gles2.patch ps1runtime-game-module.patch ps1recomp-libapi-dmacallback.patch; do
+            git -C build/ps1-recomp apply --unidiff-zero --check "$GITHUB_WORKSPACE/ports/crash-android5/patches/$patch"
+            git -C build/ps1-recomp apply --unidiff-zero "$GITHUB_WORKSPACE/ports/crash-android5/patches/$patch"
+          done
+
+      - name: Restore reusable Android 5.1 environment
+        uses: ./.github/actions/crash1-android22-env
+
+      - name: Configure dynamic-module ARMv7 GLES2 runtime
+        run: |
+          cmake -S build/ps1-recomp -B build/ps1-recomp-android -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-22 \
+            -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release \
+            -DPS1RECOMP_BUILD_TESTS=OFF -DPS1RECOMP_BUILD_INTERFACE=OFF \
+            -DPS1RECOMP_USE_STUB=ON -DPS1RECOMP_REQUIRE_GAME_C=OFF -DSDL_OPENGLES=ON -DSDL_VULKAN=OFF
+
+      - name: Build runtime and SDL2 shared libraries
+        run: |
+          set -euo pipefail
+          cmake --build build/ps1-recomp-android --parallel 2 --target ps1Runtime
+          mkdir -p build/native
+          find build/ps1-recomp-android -name libmain.so -exec cp {} build/native/libmain.so \; -quit
+          find build/ps1-recomp-android -name libSDL2.so -exec cp {} build/native/libSDL2.so \; -quit
+          test -s build/native/libmain.so
+          test -s build/native/libSDL2.so
+          READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          for lib in build/native/libmain.so build/native/libSDL2.so; do
+            "$READELF" -h "$lib" | grep -q 'Class:.*ELF32'
+            "$READELF" -h "$lib" | grep -q 'Machine:.*ARM'
+          done
+          "$READELF" -d build/native/libmain.so | grep -q 'libSDL2.so'
+          "$READELF" -d build/native/libSDL2.so | grep -q 'libGLESv2.so'
+          if "$READELF" -d build/native/*.so | grep -Eq 'libGL.so|libGLESv3.so|libvulkan.so|libaaudio.so'; then
+            echo 'Unexpected non-API22 graphics/audio dependency.' >&2; exit 1
+          fi
+
+      - name: Stage only public tools and compiler into the bootstrap APK
+        run: |
+          set -euo pipefail
+          APP=ports/crash-android5/crash1-sdl2-android/app
+          mkdir -p "$APP/src/main/assets/tools/data" "$APP/src/main/assets/compiler"
+          cp build/artifacts/tools/ps1Analyzer "$APP/src/main/assets/tools/"
+          cp build/artifacts/tools/ps1Recomp "$APP/src/main/assets/tools/"
+          cp build/artifacts/tools/data/psyq_signatures.toml "$APP/src/main/assets/tools/data/"
+          cp build/artifacts/tools/data/psyq_metadata.toml "$APP/src/main/assets/tools/data/"
+          cp build/artifacts/compiler/crash1-clang-armv7-api22.zip "$APP/src/main/assets/compiler/clang-armv7-api22.zip"
+          cp build/artifacts/compiler/crash1-clang-armv7-api22.zip.sha256 "$APP/src/main/assets/compiler/clang-armv7-api22.zip.sha256"
+          mkdir -p build/compiler
+          unzip -q build/artifacts/compiler/crash1-clang-armv7-api22.zip -d build/compiler
+          mkdir -p "$APP/src/main/assets/compiler/include/runtime" \
+            "$APP/src/main/assets/compiler/include/fmt" \
+            "$APP/src/main/assets/compiler/include/SDL2"
+          cp -a build/ps1-recomp/ps1Runtime/include/. "$APP/src/main/assets/compiler/include/"
+          cp build/ps1-recomp/ps1Runtime/src/recomp_game_module.cpp "$APP/src/main/assets/compiler/recomp_game_module.cpp"
+          cp -a build/ps1-recomp/third_party/fmt/include/fmt/. "$APP/src/main/assets/compiler/include/fmt/"
+          cp -a build/ps1-recomp-android/_deps/sdl2-src/include/. "$APP/src/main/assets/compiler/include/SDL2/"
+          SDL_CONFIG=$(find build/ps1-recomp-android/_deps/sdl2-build -type f -path '*/SDL2/SDL_config.h' -print -quit)
+          test -n "$SDL_CONFIG" && test -s "$SDL_CONFIG"
+          cp "$SDL_CONFIG" "$APP/src/main/assets/compiler/include/SDL2/SDL_config.h"
+          mkdir -p build/crash1-android
+          cp -a build/ps1-recomp-android/_deps/sdl2-src/android-project/. build/crash1-android/
+          mkdir -p build/crash1-android/app/src/main
+          cp -a "$APP/src/main/." build/crash1-android/app/src/main/
+          cp "$APP/build.gradle" build/crash1-android/app/build.gradle
+          mkdir -p build/crash1-android/app/src/main/jniLibs/armeabi-v7a
+          cp build/native/*.so build/crash1-android/app/src/main/jniLibs/armeabi-v7a/
+          cp build/compiler/sysroot/usr/lib/arm-linux-androideabi/libc++_shared.so \
+            build/crash1-android/app/src/main/jniLibs/armeabi-v7a/
+          cat > build/crash1-android/app/src/main/assets/tools/BUILD-INFO.txt <<'EOF'
+          PS1Recomp: 49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1
+          ABI: armeabi-v7a
+          Minimum API: 22
+          EOF
+
+      - name: Verify subprocess output capture remains Android API 22 compatible
+        run: |
+          set -euo pipefail
+          BOOTSTRAP=ports/crash-android5/crash1-sdl2-android/app/src/main/java/org/libsdl/app/BootstrapActivity.java
+          if grep -Eq 'redirect(Output|Input|Error)[[:space:]]*\(' "$BOOTSTRAP"; then
+            echo 'ProcessBuilder redirectInput/redirectOutput/redirectError requires API 26; use API22-safe process pipes.' >&2
+            exit 1
+          fi
+          grep -q 'captureProcessOutput' "$BOOTSTRAP"
+          grep -q 'process.getInputStream()' "$BOOTSTRAP"
+
+      - name: Verify copyable Downloads error reports are present
+        run: |
+          set -euo pipefail
+          BOOTSTRAP=ports/crash-android5/crash1-sdl2-android/app/src/main/java/org/libsdl/app/BootstrapActivity.java
+          MANIFEST=ports/crash-android5/crash1-sdl2-android/app/src/main/AndroidManifest.xml
+          grep -q 'MediaStore.Downloads.EXTERNAL_CONTENT_URI' "$BOOTSTRAP"
+          grep -q 'ClipboardManager' "$BOOTSTRAP"
+          grep -q 'installCrashHandler' "$BOOTSTRAP"
+          grep -q 'BUILD-IN-PROGRESS.txt' "$BOOTSTRAP"
+          grep -q 'Previous build was interrupted' "$BOOTSTRAP"
+          grep -q 'RUNTIME-IN-PROGRESS.txt' "$BOOTSTRAP"
+          grep -q 'Previous game session was interrupted' "$BOOTSTRAP"
+          grep -q 'Crash1-runtime.log' "$BOOTSTRAP"
+          grep -q 'new File(gameRoot, "RUNTIME-IN-PROGRESS.txt")' "$BOOTSTRAP"
+          grep -q 'new File(gameRoot, "Crash1-runtime.log")' "$BOOTSTRAP"
+          grep -q 'setOperationState' "$BOOTSTRAP"
+          grep -q 'Crash1-error-' "$BOOTSTRAP"
+          grep -q 'android.permission.WRITE_EXTERNAL_STORAGE' "$MANIFEST"
+          grep -q 'android:maxSdkVersion="28"' "$MANIFEST"
+
+      - name: Verify Android 5.1 virtual controls use the existing SDL input bridge
+        run: |
+          set -euo pipefail
+          CONTROLS=ports/crash-android5/crash1-sdl2-android/app/src/main/java/org/libsdl/app/Crash1TouchControlsView.java
+          ACTIVITY=ports/crash-android5/crash1-sdl2-android/app/src/main/java/org/libsdl/app/Crash1Activity.java
+          test -s "$CONTROLS"
+          grep -q 'SDLActivity.onNativeKeyDown(keyCode)' "$CONTROLS"
+          grep -q 'SDLActivity.onNativeKeyUp(keyCode)' "$CONTROLS"
+          grep -q 'MotionEvent.ACTION_POINTER_DOWN' "$CONTROLS"
+          grep -q 'MotionEvent.ACTION_POINTER_UP' "$CONTROLS"
+          grep -q 'MotionEvent.ACTION_CANCEL' "$CONTROLS"
+          grep -q 'KEYCODE_DPAD_UP' "$CONTROLS"
+          grep -q 'KEYCODE_Z' "$CONTROLS"
+          grep -q 'KEYCODE_A' "$CONTROLS"
+          grep -q 'KEYCODE_ENTER' "$CONTROLS"
+          grep -q 'new Crash1TouchControlsView(this)' "$ACTIVITY"
+
+      - name: Verify and pin the SDL Gradle wrapper
+        run: |
+          set -euo pipefail
+          PROPERTIES=build/crash1-android/gradle/wrapper/gradle-wrapper.properties
+          WRAPPER=build/crash1-android/gradle/wrapper/gradle-wrapper.jar
+          test -s "$PROPERTIES"
+          test -s "$WRAPPER"
+          grep -Fq 'gradle-8.1.1-bin.zip' "$PROPERTIES"
+          printf '%s  %s\n' 'ed2c26eba7cfb93cc2b7785d05e534f07b5b48b5e7fc941921cd098628abca58' "$WRAPPER" | sha256sum -c -
+          sed -i '/^distributionSha256Sum=/d' "$PROPERTIES"
+          sed -i '/^distributionUrl=/a distributionSha256Sum=e111cb9948407e26351227dabce49822fb88c37ee72f1d1582a69c68af2e702f' "$PROPERTIES"
+          grep -Fq 'distributionSha256Sum=e111cb9948407e26351227dabce49822fb88c37ee72f1d1582a69c68af2e702f' "$PROPERTIES"
+
+      - name: Assemble install-first Android 5.1 bootstrap APK
+        run: |
+          cd build/crash1-android
+          chmod +x gradlew
+          ./gradlew --no-daemon --version
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+
+      - name: Verify APK is game-data-free and contains local build tools
+        run: |
+          set -euo pipefail
+          APK=build/crash1-android/app/build/outputs/apk/debug/app-debug.apk
+          AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt"
+          "$AAPT" dump badging "$APK" | grep -q "package: name='com.pavo.crash1'"
+          "$AAPT" dump badging "$APK" | grep -q "sdkVersion:'22'"
+          "$AAPT" dump badging "$APK" | grep -q "native-code: 'armeabi-v7a'"
+          unzip -l "$APK" > build/apk-entries.txt
+          for item in \
+            assets/tools/ps1Analyzer assets/tools/ps1Recomp \
+            assets/compiler/clang-armv7-api22.zip assets/compiler/clang-armv7-api22.zip.sha256 \
+            assets/compiler/recomp_game_module.cpp \
+            lib/armeabi-v7a/libmain.so lib/armeabi-v7a/libSDL2.so \
+            assets/compiler/include/runtime/ps1_runtime_macros.h \
+            assets/compiler/include/runtime/pavo_recomp_api.h \
+            assets/compiler/include/fmt/format.h assets/compiler/include/SDL2/SDL.h \
+            lib/armeabi-v7a/libc++_shared.so; do
+            grep -Fq "$item" build/apk-entries.txt
+          done
+          if grep -Ei '\.(bin|cue|boot\.exe)$|recompiled_out\.cpp$' build/apk-entries.txt; then
+            echo 'APK must not contain a user disc, boot executable, or generated game C++.' >&2; exit 1
+          fi
+          sha256sum "$APK" | tee build/Crash1-Android5-API22-ARMv7-bootstrap.sha256
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: crash1-android5-api22-armv7-bootstrap
+          path: |
+            build/crash1-android/app/build/outputs/apk/debug/app-debug.apk
+            build/Crash1-Android5-API22-ARMv7-bootstrap.sha256
+          if-no-files-found: error
+          retention-days: 30
+  test-bootstrap-apk-api22:
+    needs: package-bootstrap
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Restore reusable Android 5.1 environment
+        uses: ./.github/actions/crash1-android22-env
+
+      - name: Download APK produced by this exact workflow run
+        uses: actions/download-artifact@v8
+        with:
+          name: crash1-android5-api22-armv7-bootstrap
+          path: build/artifacts/bootstrap
+
+      - name: Verify APK ARMv7/API 22 payload before installation
+        run: |
+          set -euo pipefail
+          APK="$(find build/artifacts/bootstrap -type f -name app-debug.apk -print -quit)"
+          test -s "$APK"
+          AAPT="$ANDROID_HOME/build-tools/34.0.0/aapt"
+          "$AAPT" dump badging "$APK" | grep -q "package: name='com.pavo.crash1'"
+          "$AAPT" dump badging "$APK" | grep -q "sdkVersion:'22'"
+          "$AAPT" dump badging "$APK" | grep -q "native-code: 'armeabi-v7a'"
+          READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          mkdir -p build/apk-native-check
+          for lib in libmain.so libSDL2.so libc++_shared.so; do
+            unzip -p "$APK" "lib/armeabi-v7a/$lib" > "build/apk-native-check/$lib"
+            test -s "build/apk-native-check/$lib"
+            "$READELF" -h "build/apk-native-check/$lib" > "build/apk-native-check/$lib.header"
+            grep -q 'Class:.*ELF32' "build/apk-native-check/$lib.header"
+            grep -q 'Machine:.*ARM' "build/apk-native-check/$lib.header"
+          done
+          sha256sum "$APK" | tee build/apk-native-check/apk.sha256
+          echo "APK=$APK" >> "$GITHUB_ENV"
+
+      - name: Boot Android 5.1 ARMv7 with the compatible QEMU1 engine and verify guest identity
+        run: |
+          set -euo pipefail
+          adb start-server
+          env LD_LIBRARY_PATH="$CRASH1_EMULATOR_LIBS" "$CRASH1_EMULATOR" \
+            -engine classic -avd crash1-api22-armv7 \
+            -verbose -no-window -no-audio -no-boot-anim \
+            -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect \
+            -qemu -cpu cortex-a8 \
+            > "$RUNNER_TEMP/crash1-apk-api22-qemu1.log" 2>&1 &
+          EMU_PID=$!
+          echo "$EMU_PID" > "$RUNNER_TEMP/crash1-apk-api22-qemu1.pid"
+          READY=0
+          for attempt in $(seq 1 60); do
+            if adb devices | grep -q 'emulator-5554.*device'; then READY=1; break; fi
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then break; fi
+            sleep 5
+          done
+          if [ "$READY" != 1 ]; then
+            cat "$RUNNER_TEMP/crash1-apk-api22-qemu1.log"
+            adb devices -l
+            exit 1
+          fi
+          BOOTED=0
+          for attempt in $(seq 1 300); do
+            if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+              BOOTED=1
+              break
+            fi
+            if ! kill -0 "$EMU_PID" 2>/dev/null; then break; fi
+            sleep 5
+          done
+          if [ "$BOOTED" != 1 ]; then
+            cat "$RUNNER_TEMP/crash1-apk-api22-qemu1.log"
+            adb devices -l
+            exit 1
+          fi
+          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 22
+          test "$(adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r')" = armeabi-v7a
+          CPUINFO="$(adb -s emulator-5554 shell cat /proc/cpuinfo | tr -d '\r')"
+          echo "$CPUINFO" | grep -i -m 1 'Features.*neon'
+          adb devices -l
+          adb -s emulator-5554 shell getprop ro.build.version.sdk
+          adb -s emulator-5554 shell getprop ro.product.cpu.abi
+
+      - name: Verify a real EGL pbuffer and GLES 2.0 rendering path
+        run: |
+          set -euo pipefail
+          NDK_HOST="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64"
+          cat > "$RUNNER_TEMP/crash1-api22-egl-smoke.c" <<'EOF'
+          #include <EGL/egl.h>
+          #include <GLES2/gl2.h>
+          #include <stdio.h>
+          #include <string.h>
+          int main(void) {
+            EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+            EGLint major = 0, minor = 0;
+            if (display == EGL_NO_DISPLAY || !eglInitialize(display, &major, &minor)) {
+              fprintf(stderr, "EGL_INITIALIZE_FAILED error=0x%x\n", eglGetError());
+              return 10;
+            }
+            const EGLint config_attrs[] = {
+              EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+              EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+              EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE
+            };
+            EGLConfig config = 0;
+            EGLint count = 0;
+            if (!eglChooseConfig(display, config_attrs, &config, 1, &count) || count < 1) {
+              fprintf(stderr, "EGL_CONFIG_FAILED error=0x%x\n", eglGetError());
+              return 11;
+            }
+            const EGLint pbuffer_attrs[] = { EGL_WIDTH, 32, EGL_HEIGHT, 32, EGL_NONE };
+            EGLSurface surface = eglCreatePbufferSurface(display, config, pbuffer_attrs);
+            const EGLint context_attrs[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
+            EGLContext context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attrs);
+            if (surface == EGL_NO_SURFACE || context == EGL_NO_CONTEXT ||
+                !eglMakeCurrent(display, surface, surface, context)) {
+              fprintf(stderr, "EGL_CONTEXT_FAILED error=0x%x\n", eglGetError());
+              return 12;
+            }
+            const char *version = (const char *)glGetString(GL_VERSION);
+            if (!version || !strstr(version, "OpenGL ES 2.")) {
+              fprintf(stderr, "GLES2_VERSION_FAILED version=%s\n", version ? version : "(null)");
+              return 13;
+            }
+            glViewport(0, 0, 32, 32);
+            glClearColor(0.25f, 0.5f, 0.75f, 1.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glFinish();
+            GLubyte pixel[4] = {0, 0, 0, 0};
+            glReadPixels(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+            if (glGetError() != GL_NO_ERROR || pixel[0] < 50 || pixel[1] < 110 ||
+                pixel[2] < 170 || pixel[3] < 240) {
+              fprintf(stderr, "GLES2_RENDER_FAILED pixel=%u,%u,%u,%u error=0x%x\n",
+                      pixel[0], pixel[1], pixel[2], pixel[3], glGetError());
+              return 14;
+            }
+            printf("CRASH1_EGL_GLES2_OK egl=%d.%d version=%s pixel=%u,%u,%u,%u\n",
+                   major, minor, version, pixel[0], pixel[1], pixel[2], pixel[3]);
+            eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+            eglDestroyContext(display, context);
+            eglDestroySurface(display, surface);
+            eglTerminate(display);
+            return 0;
+          }
+          EOF
+          "$NDK_HOST/bin/clang" --target=armv7a-linux-androideabi22 \
+            --sysroot="$NDK_HOST/sysroot" -fPIE -pie -O0 \
+            "$RUNNER_TEMP/crash1-api22-egl-smoke.c" -lEGL -lGLESv2 \
+            -Wl,--hash-style=both -o "$RUNNER_TEMP/crash1-api22-egl-smoke"
+          "$NDK_HOST/bin/llvm-readelf" -h "$RUNNER_TEMP/crash1-api22-egl-smoke" | grep -q 'Machine:.*ARM'
+          adb -s emulator-5554 push "$RUNNER_TEMP/crash1-api22-egl-smoke" /data/local/tmp/crash1-api22-egl-smoke
+          adb -s emulator-5554 shell chmod 755 /data/local/tmp/crash1-api22-egl-smoke
+          EGL_OUTPUT="$(adb -s emulator-5554 shell /data/local/tmp/crash1-api22-egl-smoke 2>&1 | tr -d '\r')"
+          printf '%s\n' "$EGL_OUTPUT"
+          printf '%s\n' "$EGL_OUTPUT" | grep -q '^CRASH1_EGL_GLES2_OK '
+
+      - name: Install and launch the actual bootstrap APK on Android 5.1
+        run: |
+          set -euo pipefail
+          adb -s emulator-5554 logcat -c
+          adb -s emulator-5554 install -r "$APK"
+          PACKAGE_PATH="$(adb -s emulator-5554 shell pm path com.pavo.crash1 | tr -d '\r')"
+          echo "$PACKAGE_PATH"
+          echo "$PACKAGE_PATH" | grep -q '^package:'
+          START_OUTPUT="$(adb -s emulator-5554 shell am start -W -n com.pavo.crash1/org.libsdl.app.BootstrapActivity 2>&1 | tr -d '\r')"
+          printf '%s\n' "$START_OUTPUT"
+          echo "$START_OUTPUT" | grep -q 'Status: ok'
+          sleep 12
+          adb -s emulator-5554 shell dumpsys activity activities > build/apk-native-check/activities.txt
+          grep -q 'com.pavo.crash1/org.libsdl.app.BootstrapActivity' build/apk-native-check/activities.txt
+          adb -s emulator-5554 shell ps > build/apk-native-check/processes.txt
+          grep -q 'com.pavo.crash1' build/apk-native-check/processes.txt
+          adb -s emulator-5554 logcat -d -v brief > build/apk-native-check/logcat.txt
+          if grep -Ei 'FATAL EXCEPTION|Fatal signal|SIGSEGV' build/apk-native-check/logcat.txt; then
+            echo 'Bootstrap APK crashed during Android 5.1 launch.' >&2
+            exit 1
+          fi
+          echo 'CRASH1_ANDROID5_APK_INSTALL_OK'
+          echo 'CRASH1_ANDROID5_APK_LAUNCH_OK'
+
+      - name: Stop Android 5.1 QEMU1 emulator cleanly
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/crash1-apk-api22-qemu1.pid" ]; then
+            adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$(cat "$RUNNER_TEMP/crash1-apk-api22-qemu1.pid")" 2>/dev/null || true
+          fi
+
+      - name: Upload Android 5.1 boot and APK test diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: crash1-android5-api22-apk-test-diagnostics
+          path: |
+            ${{ runner.temp }}/crash1-apk-api22-qemu1.log
+            build/apk-native-check/
+          if-no-files-found: ignore
+          retention-days: 14
