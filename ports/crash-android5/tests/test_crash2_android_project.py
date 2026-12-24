@@ -34,8 +34,11 @@ def main() -> None:
     require(disc, "Files.exists(backup) && !Files.exists(destination)", "interrupted disc swap recovers its backup")
     require(disc, "AtomicMoveNotSupportedException | UnsupportedOperationException", "API22 filesystem move fallback")
 
-    require(staging, "previous.exists() && !live.exists()", "interrupted toolchain swap recovers its backup")
-    require(staging, "if (previous.exists()) deleteTree(previous);", "valid toolchain cleans rollback only after marker verification")
+    require(staging, "rollback.exists() && !live.exists()", "interrupted toolchain activation recovers its rollback")
+    require(staging, "markerMatches(staged, version)", "staged toolchain is verified before activation")
+    require(staging, "markerMatches(live, version)", "active toolchain is validated before cleanup")
+    require(staging, "deleteTree(rollback);", "verified toolchain cleans the previous rollback")
+    require(staging, "toolchain.failed", "interrupted failed activation is quarantined and cleaned after recovery")
     require(activity, "expectedHash.equals(sha256(destination))", "bundled OpenBIOS is checked by content, not size alone")
     require(activity, "openbios.bin.previous", "OpenBIOS replacement keeps a rollback copy")
     require(activity, "output.getFD().sync();", "OpenBIOS staging is flushed before activation")
