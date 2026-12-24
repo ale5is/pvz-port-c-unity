@@ -84,6 +84,17 @@ def main() -> None:
     )
     replace_once(
         disc,
+        """        } catch (AtomicMoveNotSupportedException unsupported) {
+            Files.move(source, target);
+        }
+""",
+        """        } catch (AtomicMoveNotSupportedException | UnsupportedOperationException unsupported) {
+            Files.move(source, target);
+        }
+""",
+    )
+    replace_once(
+        disc,
         """        Path backup = destination.resolveSibling(destination.getFileName() + ".previous");
         deleteTree(backup);
         if (Files.exists(destination)) move(destination, backup);
