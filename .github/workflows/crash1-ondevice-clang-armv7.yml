@@ -373,10 +373,9 @@ jobs:
       - name: Run the packaged ARMv7 compiler and C++ link test on Android 5.1
         run: |
           set -euo pipefail
-          # Do not extract the compiler archive on macOS: the NDK sysroot
-          # contains distinct headers differing only by case. Android 5.1
-          # has neither unzip nor tar, so run a small DEX helper that uses the
-          # same java.util.zip.ZipInputStream extraction API as BootstrapActivity.
+          # Exercise the same ZIP extraction path used by BootstrapActivity
+          # on the API 22 guest. Android 5.1 has neither unzip nor tar, so run
+          # a small DEX helper that uses java.util.zip.ZipInputStream.
           REMOTE=/data/local/tmp/crash1-clang-armv7-api22
           adb -s emulator-5554 shell "rm -rf '$REMOTE' && mkdir -p '$REMOTE/tmp'"
           cat > "$RUNNER_TEMP/ZipSmoke.java" <<'JAVA'
