@@ -176,6 +176,10 @@ class Crash3AndroidProjectTests(unittest.TestCase):
         self.assertIn("private String readTail(File file)", source)
         self.assertIn("appendLogTail(report, \"Native runtime log\"", source)
         self.assertIn("marker.delete();", source)
+        self.assertIn("private void installCrashHandler()", source)
+        self.assertIn("Thread.setDefaultUncaughtExceptionHandler", source)
+        self.assertIn("previous.uncaughtException(thread, error)", source)
+        self.assertIn("Crash 3 uncaught Java exception", source)
 
     def test_sdl_activity_uses_default_sdl3_then_main_loader(self):
         source = (
