@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Restore the shared Android 5.1 SDK and ARMv7 system image
         uses: ./.github/actions/crash1-android22-env
@@ -76,7 +76,7 @@ jobs:
 
       - name: Upload QEMU1 probe logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: crash1-api22-qemu1-probe-logs
           path: |
