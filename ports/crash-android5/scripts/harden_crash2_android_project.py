@@ -459,6 +459,53 @@ def main() -> None:
 """,
     )
 
+    replace_once(
+        build_service,
+        'appendLog(log, "compile command: " + String.join(" ", args));',
+        'appendLog(log, "compile command: " + formatCommand(args));',
+    )
+    replace_once(
+        build_service,
+        """    private String[] environment(File nativeDir, File toolchain, String... extra) {
+""",
+        """    private static String formatCommand(List<String> args) {
+        StringBuilder command = new StringBuilder();
+        for (String argument : args) {
+            if (command.length() > 0) command.append(' ');
+            command.append(argument);
+        }
+        return command.toString();
+    }
+
+    private String[] environment(File nativeDir, File toolchain, String... extra) {
+""",
+    )
+
+    launcher = java / "LauncherActivity.java"
+    replace_once(
+        launcher,
+        "import java.io.FileOutputStream;\\n",
+        "import java.io.FileOutputStream;\\nimport java.io.RandomAccessFile;\\n",
+    )
+    replace_once(
+        launcher,
+        """        try {
+            byte[] bytes = Files.readAllBytes(log.toPath());
+            int start = Math.max(0, bytes.length - 128 * 1024);
+            return new String(bytes, start, bytes.length - start, StandardCharsets.UTF_8);
+        } catch (Exception error) {
+""",
+        """        try (RandomAccessFile input = new RandomAccessFile(log, "r")) {
+            long length = input.length();
+            long start = Math.max(0L, length - 128L * 1024L);
+            byte[] bytes = new byte[(int) (length - start)];
+            input.seek(start);
+            input.readFully(bytes);
+            return new String(bytes, StandardCharsets.UTF_8);
+        } catch (Exception error) {
+""",
+    )
+
     print("Crash 2 storage, disc-import and BIOS staging hardening applied.")
 
 
