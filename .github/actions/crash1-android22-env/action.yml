@@ -16,6 +16,8 @@ runs:
         mkdir -p "$SDK_ROOT"
         echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
         echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+        echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+        echo "$SDK_ROOT/cmdline-tools/22.0/bin" >> "$GITHUB_PATH"
 
     - name: Restore Android 5.1 ARMv7 SDK and QEMU2 cache
       id: android-cache
@@ -23,6 +25,7 @@ runs:
       with:
         path: |
           ~/.android/sdk/cmdline-tools/22.0
+          ~/.android/licenses
           ~/.android/sdk/platform-tools
           ~/.android/sdk/platforms/android-34
           ~/.android/sdk/build-tools/34.0.0
@@ -32,7 +35,7 @@ runs:
           ~/.android/sdk/emulator-29.0.11
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-avd-r6
+        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-licenses-avd-r7
         restore-keys: |
           crash1-android22-linux-x64-home-sdk-cmdline-tools-
 
@@ -51,7 +54,8 @@ runs:
           echo "cmdline-cache-repaired=false" >> "$GITHUB_OUTPUT"
         fi
 
-    - name: Set up pinned Android SDK command-line tools
+    - name: Set up pinned Android SDK command-line tools when cache is incomplete
+      if: steps.cmdline-cache.outputs.cmdline-cache-repaired == 'true'
       uses: android-actions/setup-android@v4
       with:
         cmdline-tools-version: 15859902
@@ -61,7 +65,7 @@ runs:
       shell: bash
       env:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
-        CACHE_KEY: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-avd-r6
+        CACHE_KEY: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-licenses-avd-r7
         GH_TOKEN: ${{ github.token }}
         CMDLINE_CACHE_REPAIRED: ${{ steps.cmdline-cache.outputs.cmdline-cache-repaired }}
       run: |
@@ -151,14 +155,17 @@ runs:
         for package in "${packages[@]}"; do
           if ! has_package "$package"; then sdk_packages+=("$package"); fi
         done
+        SDKMANAGER="$SDK/cmdline-tools/22.0/bin/sdkmanager"
         if [ "${#sdk_packages[@]}" -gt 0 ]; then
+          if [ ! -s "$HOME/.android/licenses/android-sdk-license" ]; then
+            set +o pipefail
+            yes | "$SDKMANAGER" --licenses >/dev/null
+            set -o pipefail
+          fi
           printf 'Installing missing SDK packages: %s\n' "${sdk_packages[*]}"
-          set +o pipefail
-          yes | sdkmanager --licenses >/dev/null
-          set -o pipefail
-          sdkmanager "${sdk_packages[@]}"
+          "$SDKMANAGER" "${sdk_packages[@]}"
         else
-          echo "All pinned Android SDK components are present."
+          echo "All pinned Android SDK components are present; skipping sdkmanager network checks."
         fi
 
         if ! test -x "$EMU2/emulator/emulator"; then
@@ -244,6 +251,7 @@ runs:
       with:
         path: |
           ~/.android/sdk/cmdline-tools/22.0
+          ~/.android/licenses
           ~/.android/sdk/platform-tools
           ~/.android/sdk/platforms/android-34
           ~/.android/sdk/build-tools/34.0.0
@@ -253,4 +261,4 @@ runs:
           ~/.android/sdk/emulator-29.0.11
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-avd-r6
+        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-licenses-avd-r7
