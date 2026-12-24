@@ -150,11 +150,7 @@ public final class BootstrapActivity extends Activity {
             copyAsset("tools/data/psyq_signatures.toml", new File(data, "psyq_signatures.toml"));
             copyAsset("tools/data/psyq_metadata.toml", new File(data, "psyq_metadata.toml"));
             File version = new File(staging, "TOOL-VERSION.txt");
-            try (OutputStreamWriter writer = new OutputStreamWriter(
-                    new FileOutputStream(version), StandardCharsets.UTF_8)) {
-                writer.write(TOOL_VERSION);
-                writer.write("\n");
-            }
+            writeTextAtomically(version, TOOL_VERSION + "\n");
             File analyzer = new File(staging, "ps1Analyzer");
             File recomp = new File(staging, "ps1Recomp");
             if (!analyzer.setExecutable(true, true) || !recomp.setExecutable(true, true) ||
@@ -1221,7 +1217,6 @@ public final class BootstrapActivity extends Activity {
 
         deleteTree(backup);
         deleteTree(markerBackup);
-        deleteTree(markerBackup);
         String finalMarker = expectedInputs + sha256File(output) + "\n";
         writeTextAtomically(markerTemp, finalMarker);
         if (module.exists() && !module.renameTo(backup)) {
@@ -1260,15 +1255,19 @@ public final class BootstrapActivity extends Activity {
         File module = new File(gameRoot, "libcrash1game.so");
         File marker = new File(gameRoot, "libcrash1game.so.sha256");
         if (!source.isFile() || !wrapper.isFile() || !compilerSmokeMarker.isFile()
-                || !readText(compilerSmokeMarker).equals(CLANG_VERSION + "\n" + runtimeLinkFingerprint())
-                || !module.isFile() || module.length() == 0 || !marker.isFile()) return false;
+                || !readText(compilerSmokeMarker).equals(CLANG_VERSION + "\n" + runtimeLinkFingerprint())) return false;
         File config = new File(gameRoot, "game.toml");
         if (!config.isFile()) return false;
         String expectedInputs = CLANG_VERSION + "\n" + MODULE_BUILD_VERSION + "\n"
             + sha256File(source) + "\n" + sha256File(config)
             + "\n" + sha256File(wrapper) + "\n" + runtimeLinkFingerprint();
-        return readText(marker).equals(expectedInputs + sha256File(module) + "\n")
-            && verifyArmElf32(module);
+        File backup = new File(gameRoot, "libcrash1game.so.previous");
+        File markerTemp = new File(gameRoot, "libcrash1game.so.sha256.new");
+        File markerBackup = new File(gameRoot, "libcrash1game.so.sha256.previous");
+        if (!recoverModuleSwap(module, marker, backup, markerTemp, markerBackup, expectedInputs)) return false;
+        return module.isFile() && module.length() > 0 && verifyArmElf32(module)
+                && marker.isFile()
+                && readText(marker).equals(expectedInputs + sha256File(module) + "\n");
     }
 
     private String runtimeLinkFingerprint() throws Exception {
