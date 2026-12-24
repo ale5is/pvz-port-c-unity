@@ -19,6 +19,7 @@ def main() -> None:
     launcher = (base / "LauncherActivity.java").read_text(encoding="utf-8")
     build = (base / "BuildService.java").read_text(encoding="utf-8")
     gradle = (root / "android/app/build.gradle").read_text(encoding="utf-8")
+    manifest = (root / "android/app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
 
     require(disc, "fileMatcher.group(1) != null ? fileMatcher.group(1) : fileMatcher.group(2)", "quoted and unquoted CUE FILE names")
     require(disc, "Set<String> uniqueNames = new HashSet<>();", "duplicate disc filenames rejected")
@@ -59,6 +60,18 @@ def main() -> None:
     require(launcher, 'new RandomAccessFile(log, "r")', "log view reads only the final 128 KiB on low-memory devices")
     if "Files.readAllBytes(log.toPath())" in launcher:
         raise SystemExit("Crash 2 memory contract failed: log viewer must not load the full build log")
+    require(launcher, 'action("Copy log"', "build log can be copied to the clipboard")
+    require(launcher, 'action("Save to Downloads"', "build log can be saved directly to Downloads")
+    require(launcher, "handlePendingFailureLog()", "pending failure logs are exported on app resume")
+    require(launcher, "MediaStore.Downloads.EXTERNAL_CONTENT_URI", "modern Android uses the Downloads MediaStore")
+    require(launcher, "Environment.getExternalStoragePublicDirectory", "Android 5.1 exports logs to public Downloads")
+    require(launcher, "BUILD-FAILED.txt", "failed operations persist a marker for automatic log export")
+    require(manifest, 'android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"', "API22-28 Downloads export has the correct legacy permission")
+    require(build, "A build is already running.", "duplicate BuildService starts are rejected")
+    require(build, "stopSelfResult(startId)", "service shutdown does not cancel a newer build start")
+    require(build, "Build cancelled during toolchain staging.", "toolchain staging observes cancellation")
+    require(build, 'new File(failureRoot, "BUILD-FAILED.txt")', "build failures survive app closure")
+    require(build, "Log.getStackTraceString(error)", "build failure logs include a stack trace")
     require(activity, "getSystemService(VIBRATOR_SERVICE)", "vibrator service remains API 22 compatible")
     require(gradle, "version '3.22.1'", "Gradle uses the installed Android SDK CMake version")
 
