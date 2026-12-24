@@ -276,6 +276,56 @@ def main() -> None:
     build_service = java / "BuildService.java"
     replace_once(
         build_service,
+        """    private void runBuild(String discPath, String discHash) {
+""",
+        """    private File recoverImportedDisc(File entry, String expectedHash) throws IOException {
+        File directory = entry.getParentFile();
+        File parent = directory == null ? null : directory.getParentFile();
+        if (directory == null || parent == null) {
+            throw new IOException("The imported disc path is invalid. Re-import the disc.");
+        }
+        File backup = new File(parent, directory.getName() + ".previous");
+        String currentHash = null;
+        try {
+            if (entry.isFile()) currentHash = DiscImporter.hashImportedDisc(entry.toPath());
+        } catch (Exception ignored) { }
+        if (expectedHash.equals(currentHash)) {
+            if (backup.exists()) deleteTree(backup.toPath());
+            return entry;
+        }
+        File backupEntry = new File(backup, entry.getName());
+        String backupHash = null;
+        try {
+            if (backupEntry.isFile()) backupHash = DiscImporter.hashImportedDisc(backupEntry.toPath());
+        } catch (Exception ignored) { }
+        if (expectedHash.equals(backupHash)) {
+            File invalid = new File(parent, directory.getName() + ".invalid");
+            deleteTree(invalid.toPath());
+            if (directory.exists() && !directory.renameTo(invalid)) {
+                throw new IOException("Could not preserve the incomplete imported disc.");
+            }
+            if (!backup.renameTo(directory)) {
+                if (invalid.exists()) invalid.renameTo(directory);
+                throw new IOException("Could not restore the previous imported disc.");
+            }
+            deleteTree(invalid.toPath());
+            return new File(directory, entry.getName());
+        }
+        throw new IOException("Imported disc contents changed or are corrupt. Re-import the Crash 2 disc.");
+    }
+
+    private void runBuild(String discPath, String discHash) {
+""",
+    )
+    replace_once(
+        build_service,
+        """            File disc = requireFile(discPath, "Select a valid Crash 2 disc first.");
+""",
+        """            File disc = new File(discPath);
+""",
+    )
+    replace_once(
+        build_service,
         """        if (discHash == null || discHash.length() != 64) {
             throw new IOException("The imported disc hash is missing. Import the disc again.");
         }
@@ -283,10 +333,7 @@ def main() -> None:
         """        if (discHash == null || discHash.length() != 64) {
             throw new IOException("The imported disc hash is missing. Import the disc again.");
         }
-        String actualDiscHash = DiscImporter.hashImportedDisc(disc.toPath());
-        if (!discHash.equals(actualDiscHash)) {
-            throw new IOException("Imported disc contents changed or are corrupt. Re-import the Crash 2 disc.");
-        }
+        disc = recoverImportedDisc(disc, discHash);
 """,
     )
     replace_once(
