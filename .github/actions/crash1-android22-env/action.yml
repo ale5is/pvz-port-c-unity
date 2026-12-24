@@ -97,6 +97,11 @@ runs:
           fi
         done
 
+        if ! ldconfig -p | grep -q 'libpulse.so.0'; then
+          sudo apt-get update -qq
+          sudo apt-get install -y libpulse0
+        fi
+
         EMU2="$SDK/emulator-29.0.11"
         emulator_ok=false
         if test -x "$EMU2/emulator/emulator"; then
@@ -168,10 +173,6 @@ runs:
         file "$EMU2/emulator/emulator" | grep -q 'ELF 64-bit.*x86-64'
         "$EMU2/emulator/emulator" -version | tee "$RUNNER_TEMP/crash1-qemu2-version.txt"
         grep -q '29.0.11' "$RUNNER_TEMP/crash1-qemu2-version.txt"
-        if ! ldconfig -p | grep -q 'libpulse.so.0'; then
-          sudo apt-get update -qq
-          sudo apt-get install -y libpulse0
-        fi
         EMU2_LIBS="$EMU2/emulator/lib64/qt/lib:$EMU2/emulator/lib64:$EMU2/emulator/lib64/gles_swiftshader:$EMU2/emulator/lib64/vulkan"
         LD_LIBRARY_PATH="$EMU2_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$EMU2/emulator/emulator" | tee "$RUNNER_TEMP/crash1-qemu2-ldd.txt"
         for qemu in "$EMU2"/emulator/qemu/linux-x86_64/qemu-system-*; do
