@@ -15,6 +15,10 @@ on:
       - ".github/workflows/crash1-psxrecomp-armv7-audit.yml"
   workflow_dispatch:
 
+concurrency:
+  group: crash1-armv7-audit-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   android5-armv7-native:
     runs-on: ubuntu-24.04
