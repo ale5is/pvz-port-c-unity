@@ -151,7 +151,7 @@ new file mode 100644
 index 0000000..6bbe595
 --- /dev/null
 +++ b/ps1Runtime/src/gpu/renderer_android.cpp
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,175 @@
 +#include "runtime/gpu/renderer_opengl.h"
 +
 +#include <algorithm>
