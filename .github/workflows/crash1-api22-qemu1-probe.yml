@@ -29,55 +29,64 @@ jobs:
         with:
           boot-emulator: 'false'
 
-      - name: Boot Android 5.1 ARMv7 with the compatible QEMU1 classic engine
+      - name: Compare standalone QEMU1 SwiftShader backends
         run: |
           set -euo pipefail
           adb start-server
-          env LD_LIBRARY_PATH="$CRASH1_LEGACY_EMULATOR_LIBS" \
-            ANDROID_QT_LIB_PATH="$CRASH1_LEGACY_QT_ROOT" \
-            QT_QPA_PLATFORM_PLUGIN_PATH="$CRASH1_LEGACY_QT_ROOT/plugins" \
-            "$CRASH1_LEGACY_EMULATOR" \
-            -engine classic -avd crash1-api22-armv7 -port 5554 \
-            -verbose -no-window -no-audio -no-boot-anim -wipe-data \
-            -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect \
-            -qemu -cpu cortex-a8 \
-            > "$RUNNER_TEMP/crash1-api22-qemu1.log" 2>&1 &
-          EMU_PID=$!
-          echo "$EMU_PID" > "$RUNNER_TEMP/crash1-api22-qemu1.pid"
-          READY=0
-          for attempt in $(seq 1 60); do
-            if adb devices | grep -q 'emulator-5554.*device'; then READY=1; break; fi
-            if ! kill -0 "$EMU_PID" 2>/dev/null; then break; fi
-            sleep 5
-          done
-          if [ "$READY" != 1 ]; then
-            cat "$RUNNER_TEMP/crash1-api22-qemu1.log"
-            adb devices -l
-            exit 1
-          fi
-          BOOTED=0
-          for attempt in $(seq 1 300); do
-            if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
-              BOOTED=1
-              break
+          boot_attempt() {
+            local gpu_mode="$1"
+            local log="$RUNNER_TEMP/crash1-api22-qemu1-${gpu_mode}.log"
+            local pid=""
+            local ready=0
+            local booted=0
+            rm -f "$RUNNER_TEMP/crash1-api22-qemu1.pid"
+            adb kill-server >/dev/null 2>&1 || true
+            adb start-server
+            env LD_LIBRARY_PATH="$CRASH1_LEGACY_EMULATOR_LIBS" \
+              ANDROID_QT_LIB_PATH="$CRASH1_LEGACY_QT_ROOT" \
+              QT_QPA_PLATFORM_PLUGIN_PATH="$CRASH1_LEGACY_QT_ROOT/plugins" \
+              "$CRASH1_LEGACY_EMULATOR" \
+              -engine classic -avd crash1-api22-armv7 -port 5554 \
+              -verbose -no-window -no-audio -no-boot-anim -wipe-data \
+              -no-snapshot-load -no-snapshot-save -gpu "$gpu_mode" \
+              -qemu -cpu cortex-a8 > "$log" 2>&1 &
+            pid=$!
+            echo "$pid" > "$RUNNER_TEMP/crash1-api22-qemu1.pid"
+            for attempt in $(seq 1 60); do
+              if adb devices | grep -q 'emulator-5554.*device'; then ready=1; break; fi
+              if ! kill -0 "$pid" 2>/dev/null; then break; fi
+              sleep 5
+            done
+            if [ "$ready" = 1 ]; then
+              for attempt in $(seq 1 300); do
+                if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+                  booted=1
+                  break
+                fi
+                if ! kill -0 "$pid" 2>/dev/null; then break; fi
+                sleep 5
+              done
             fi
-            if ! kill -0 "$EMU_PID" 2>/dev/null; then break; fi
-            sleep 5
-          done
-          if [ "$BOOTED" != 1 ]; then
-            cat "$RUNNER_TEMP/crash1-api22-qemu1.log"
-            adb devices -l
-            exit 1
+            if [ "$booted" != 1 ]; then
+              echo "QEMU1 boot failed with GPU mode: $gpu_mode"
+              tail -n 500 "$log" || true
+              adb devices -l || true
+              adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$pid" 2>/dev/null || true
+              wait "$pid" 2>/dev/null || true
+              rm -f "$RUNNER_TEMP/crash1-api22-qemu1.pid"
+              return 1
+            fi
+            test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 22
+            test "$(adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r')" = armeabi-v7a
+            CPUINFO="$(adb -s emulator-5554 shell cat /proc/cpuinfo | tr -d '\r')"
+            echo "$CPUINFO" | grep -i -m 1 'Features.*neon'
+            echo "CRASH1_API22_ARMV7_QEMU1_BOOT_OK gpu=$gpu_mode"
+            return 0
+          }
+          if boot_attempt swiftshader_indirect; then
+            exit 0
           fi
-          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 22
-          test "$(adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r')" = armeabi-v7a
-          CPUINFO="$(adb -s emulator-5554 shell cat /proc/cpuinfo | tr -d '\r')"
-          echo "$CPUINFO" | grep -i -m 1 'Features.*neon'
-          adb devices -l
-          adb -s emulator-5554 shell getprop ro.build.version.sdk
-          adb -s emulator-5554 shell getprop ro.product.cpu.abi
-          echo "CRASH1_API22_ARMV7_QEMU1_BOOT_OK"
-
+          boot_attempt swiftshader
       - name: Stop QEMU1 emulator cleanly
         if: always()
         run: |
@@ -91,7 +100,8 @@ jobs:
         with:
           name: crash1-api22-qemu1-probe-logs
           path: |
-            ${{ runner.temp }}/crash1-api22-qemu1.log
+            ${{ runner.temp }}/crash1-api22-qemu1-*.log
+            ${{ runner.temp }}/crash1-legacy-emulator-version.txt
             ${{ runner.temp }}/crash1-qemu1-version.txt
             ${{ runner.temp }}/crash1-qemu1-ldd.txt
           if-no-files-found: ignore
