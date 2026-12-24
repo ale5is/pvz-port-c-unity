@@ -14,6 +14,10 @@ on:
       - "ports/crash-android5/tests/test_psx_fiber_armv7.c"
   workflow_dispatch:
 
+concurrency:
+  group: crash2-armv7-full-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-full-apk:
     runs-on: ubuntu-24.04
