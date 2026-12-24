@@ -178,6 +178,7 @@ def main() -> None:
         File previous = new File(files, "toolchain.previous");
         File rollback = new File(files, "toolchain.rollback");
         File invalid = new File(files, "toolchain.invalid");
+        File failed = new File(files, "toolchain.failed");
 
         if (rollback.exists() && !live.exists() && !rollback.renameTo(live)) {
             throw new IOException("cannot recover the interrupted toolchain swap");
@@ -211,6 +212,7 @@ def main() -> None:
             deleteTree(previous);
             deleteTree(rollback);
             deleteTree(invalid);
+            deleteTree(failed);
             return live;
         }
 
@@ -250,6 +252,7 @@ def main() -> None:
         deleteTree(rollback);
         deleteTree(previous);
         deleteTree(invalid);
+        deleteTree(failed);
         return live;
     }
 
