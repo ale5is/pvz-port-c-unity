@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Check out the maintained Android 5.1 ARMv7 branch
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: port/crash-trilogy-android5-armv7
           fetch-depth: 1
