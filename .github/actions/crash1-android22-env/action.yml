@@ -81,9 +81,19 @@ runs:
 
         if [ "${#missing[@]}" -gt 0 ] && [ "$CACHE_HIT" = "true" ]; then
           echo "Exact cache key was incomplete; discard the damaged cached components and repair it."
-          rm -rf "$SDK/platform-tools" "$SDK/platforms/android-34" "$SDK/build-tools/34.0.0" \
-            "$SDK/ndk/28.2.13676358" "$SDK/cmake/3.22.1" \
-            "$SDK/system-images/android-22/google_apis/armeabi-v7a" "$LEGACY"
+          for package in "${packages[@]}"; do
+            if ! has_package "$package"; then
+              case "$package" in
+                platform-tools) rm -rf "$SDK/platform-tools" ;;
+                platforms\\;android-34) rm -rf "$SDK/platforms/android-34" ;;
+                build-tools\\;34.0.0) rm -rf "$SDK/build-tools/34.0.0" ;;
+                ndk\\;28.2.13676358) rm -rf "$SDK/ndk/28.2.13676358" ;;
+                cmake\\;3.22.1) rm -rf "$SDK/cmake/3.22.1" ;;
+                system-images\\;android-22\\;google_apis\\;armeabi-v7a) rm -rf "$SDK/system-images/android-22/google_apis/armeabi-v7a" ;;
+              esac
+            fi
+          done
+          if [ "$legacy_ok" != true ]; then rm -rf "$LEGACY"; fi
           gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$CACHE_KEY&ref=$GITHUB_REF" || {
             echo "Could not invalidate the incomplete exact-key cache." >&2
             exit 1
@@ -99,7 +109,9 @@ runs:
         done
         if [ "${#sdk_packages[@]}" -gt 0 ]; then
           printf 'Installing missing SDK packages: %s\\n' "${sdk_packages[*]}"
+          set +o pipefail
           yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
           sdkmanager "${sdk_packages[@]}"
         else
           echo "All pinned Android SDK components are present."
@@ -171,6 +183,8 @@ runs:
         grep -q 'Pkg.Revision = 28.2.13676358' "$SDK/ndk/28.2.13676358/source.properties"
         java -version 2>&1 | grep -q '17\\.'
         echo "ANDROID_HOME=$SDK"
+        echo "CRASH1_LEGACY_EMULATOR=$LEGACY/emulator/emulator" >> "$GITHUB_ENV"
+        echo "LD_LIBRARY_PATH=$LEGACY/emulator/lib64/qt/lib:$LEGACY/emulator/lib64:$LEGACY/emulator/lib64/gles_swiftshader:$LEGACY/emulator/lib64/vulkan${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
         echo "Crash1 Android 5.1 environment integrity check passed."
         
     - name: Save repaired or newly installed Android 5.1 environment cache
