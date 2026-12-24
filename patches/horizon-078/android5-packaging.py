@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Adapt upstream Android packaging metadata and compiler API floor to Android 5/GLES2."""
+from pathlib import Path
+import os
+import sys
+import tempfile
+
+
+def replace_exact(source: str, old: str, new: str, label: str) -> str:
+    old_count, new_count = source.count(old), source.count(new)
+    if old_count == 0 and new_count == 1:
+        return source
+    if old_count != 1 or new_count != 0:
+        raise SystemExit(f"Expected one known old or new {label}; found old={old_count}, new={new_count}")
+    return source.replace(old, new)
+
+
+def write_atomic(path: Path, content: str) -> None:
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="",
+                                     dir=path.parent, prefix=path.name + ".",
+                                     suffix=".tmp", delete=False) as stream:
+        stream.write(content)
+        temporary = Path(stream.name)
+    os.replace(temporary, path)
+
+
+def apply(root: Path) -> None:
+    gradle = root / "packaging/android/build.gradle"
+    manifest = root / "packaging/android/AndroidManifest.xml"
+    builder = root / "tools/android_build.py"
+    for path in (gradle, manifest, builder):
+        if not path.is_file():
+            raise SystemExit(f"Missing upstream Android packaging file: {path}")
+
+    g = gradle.read_text(encoding="utf-8")
+    m = manifest.read_text(encoding="utf-8")
+    b = builder.read_text(encoding="utf-8")
+
+    g2 = replace_exact(g, "getOrElse('28').toInteger()", "getOrElse('22').toInteger()", "Gradle minSdk default")
+    m2 = replace_exact(m, 'android:glEsVersion="0x00030000"', 'android:glEsVersion="0x00020000"', "required GLES version")
+    m2 = replace_exact(m2, 'android:label="Horizon Android"', 'android:label="PavoHorizon"', "application label")
+    b2 = replace_exact(b, "min_sdk = 27 if legacy else 28", "min_sdk = 22 if legacy else 28", "legacy NDK compiler API floor")
+
+    if "0x00030000" in m2 or "min_sdk = 27 if legacy else 28" in b2:
+        raise SystemExit("Android 5 packaging patch did not close all API/GLES3 declarations")
+    for path, before, after in ((gradle, g, g2), (manifest, m, m2), (builder, b, b2)):
+        if before != after:
+            write_atomic(path, after)
+
+
+def main() -> None:
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: android5-packaging.py <horizon-source-root>")
+    apply(Path(sys.argv[1]).resolve())
+    print("Android 5 packaging: minSdk 22, ARMv7/x86 NDK API 22, required GLES 2.0, PavoHorizon label.")
+
+
+if __name__ == "__main__":
+    main()
