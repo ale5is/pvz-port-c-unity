@@ -143,6 +143,7 @@ def main() -> None:
         """    static File ensureStaged(Context context, Progress progress) throws IOException {
         AssetManager assets = context.getAssets();
         String version = readText(assets, "runtime-toolchain/built.txt").trim();
+        if (version.isEmpty()) throw new IOException("bundled toolchain version marker is empty");
         File files = context.getFilesDir();
         File live = new File(files, "toolchain");
         File marker = new File(live, "built.txt");
@@ -255,10 +256,15 @@ def main() -> None:
         return live;
     }
 
-    private static boolean markerMatches(File directory, String version) throws IOException {
+    private static boolean markerMatches(File directory, String version) {
         File marker = new File(directory, "built.txt");
-        return marker.isFile()
-                && version.equals(new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8).trim());
+        if (!marker.isFile()) return false;
+        try {
+            return version.equals(new String(
+                    Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8).trim());
+        } catch (IOException unreadable) {
+            return false;
+        }
     }
 """,
     )
