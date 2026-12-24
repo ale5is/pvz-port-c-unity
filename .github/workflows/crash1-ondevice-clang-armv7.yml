@@ -355,37 +355,29 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install legacy Linux x86_64 Android Emulator 30.0.26
+      - name: Install Linux headless Android Emulator 28.0.25 with native QEMU1 ARM
         run: |
           set -euo pipefail
-          LEGACY_DIR="$RUNNER_TEMP/android-emulator-30.0.26"
-          ARCHIVE="$RUNNER_TEMP/emulator-linux-6885378.zip"
+          LEGACY_DIR="$RUNNER_TEMP/android-emulator-28.0.25"
+          ARCHIVE="$RUNNER_TEMP/emulator-linux-5395263.zip"
           curl --fail --location --retry 3 --retry-delay 2 --output "$ARCHIVE" \
-            https://dl.google.com/android/repository/emulator-linux-6885378.zip
+            https://dl.google.com/android/repository/emulator-linux-5395263.zip
           mkdir -p "$LEGACY_DIR"
           unzip -q "$ARCHIVE" -d "$LEGACY_DIR"
-          test -x "$LEGACY_DIR/emulator/emulator"
-          # Emulator 30 ships QEMU2 but omits its old QEMU1 ARM executable.
-          # Google still publishes that classic engine in SDK Tools 25.2.5;
-          # Emulator 29.0.10+ supports pairing these binaries in one folder.
-          CLASSIC_ARCHIVE="$RUNNER_TEMP/tools-r25.2.5-linux.zip"
-          curl --fail --location --retry 3 --retry-delay 2 --output "$CLASSIC_ARCHIVE" \
-            https://dl.google.com/android/repository/tools_r25.2.5-linux.zip
-          unzip -p "$CLASSIC_ARCHIVE" tools/emulator64-arm > "$LEGACY_DIR/emulator/emulator64-arm"
-          chmod 0755 "$LEGACY_DIR/emulator/emulator64-arm"
+          # 28.0.25 predates Google's QEMU1 removal in 29.0.6, so its
+          # launcher and ARM engine are a matched release (no cross-version
+          # binary grafting from SDK Tools 25.2.5).
+          test -x "$LEGACY_DIR/emulator/emulator-headless"
+          test -x "$LEGACY_DIR/emulator/emulator64-arm"
           file "$LEGACY_DIR/emulator/emulator64-arm" | grep -q 'x86-64'
-          unzip -q "$CLASSIC_ARCHIVE" 'tools/lib64/*' -d "$LEGACY_DIR/classic-runtime"
-          test -s "$LEGACY_DIR/classic-runtime/tools/lib64/qt/lib/libQt5Widgets.so.5"
-          CLASSIC_ARM=""
-          for candidate in "$LEGACY_DIR/emulator/emulator64-arm" "$LEGACY_DIR/emulator/emulator-arm"; do
-            if [ -x "$candidate" ]; then CLASSIC_ARM="$candidate"; break; fi
-          done
-          test -n "$CLASSIC_ARM"
-          echo "Classic ARM engine: $CLASSIC_ARM"
-          file "$LEGACY_DIR/emulator/emulator" | grep -q 'x86-64'
+          file "$LEGACY_DIR/emulator/emulator-headless" | grep -q 'x86-64'
           uname -m | grep -q 'x86_64'
-          echo "LD_LIBRARY_PATH=$LEGACY_DIR/classic-runtime/tools/lib64/qt/lib:$LEGACY_DIR/classic-runtime/tools/lib64:$LEGACY_DIR/emulator/lib64:$LEGACY_DIR/emulator/lib64/qt/lib:$LEGACY_DIR/emulator/lib64/gles_swiftshader:$LEGACY_DIR/emulator/lib64/vulkan" >> "$GITHUB_ENV"
-          echo "CRASH1_LEGACY_EMULATOR=$LEGACY_DIR/emulator/emulator" >> "$GITHUB_ENV"
+          ldd "$LEGACY_DIR/emulator/emulator64-arm" | tee "$RUNNER_TEMP/emulator64-arm.ldd"
+          if grep -q 'not found' "$RUNNER_TEMP/emulator64-arm.ldd"; then
+            echo "Legacy QEMU1 ARM engine has unresolved host dependencies." >&2
+            exit 1
+          fi
+          echo "CRASH1_LEGACY_EMULATOR=$LEGACY_DIR/emulator/emulator-headless" >> "$GITHUB_ENV"
 
       - name: Create API 22 ARMv7 AVD and boot with QEMU1
         run: |
