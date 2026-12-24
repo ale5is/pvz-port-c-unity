@@ -14,7 +14,7 @@ Pinned components:
 
 - Ubuntu 24.04 x86_64
 - Java 17
-- Android SDK command-line tools from `android-actions/setup-android@v4`
+- Android SDK command-line tools 22.0 (build 15859902), cached before setup to avoid repeat downloads
 - Platform Tools / ADB
 - Android platform 34 (Gradle compile SDK)
 - Build Tools 34.0.0
@@ -24,23 +24,23 @@ Pinned components:
 - Android Emulator 28.0.25 archive `emulator-linux-5395263.zip`, which retains the classic QEMU1 ARM engine
 - AVD `crash1-api22-armv7`
 
-The QEMU1 emulator is installed under `$ANDROID_HOME/emulator-28.0.25`. Its executable architecture and dynamic dependencies are checked after cache restore. The AVD config is recreated deterministically from the action on every job.
+The QEMU1 emulator is launched with `-no-accel` and installed under `$ANDROID_HOME/emulator-28.0.25`. Its executable architecture and dynamic dependencies are checked after cache restore. The AVD config is recreated deterministically from the action on every job.
 
 ## Cache
 
 The shared cache key is:
 
 ```
-crash1-android22-linux-x64-sdk-cmdline-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r1
+crash1-android22-linux-x64-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r1
 ```
 
-The key includes OS/architecture, SDK/NDK/CMake/Build Tools versions, API/ABI, QEMU1 emulator version, and AVD configuration revision. The action restores the cache, validates each required executable/package/image, and asks `sdkmanager` to install only missing components. If an exact-key cache is incomplete, it removes only the damaged component, invalidates that exact cache entry through the GitHub Actions cache API, repairs the environment, and saves a replacement. Prefix restore permits a compatible older cache to be used as a starting point when the key is deliberately versioned forward.
+The key includes OS/architecture, SDK/NDK/CMake/Build Tools versions, API/ABI, QEMU1 emulator version, and AVD configuration revision. A single environment-preparation job warms the cache before parallel build jobs start. The action restores the cache, validates each required executable/package/image, and asks `sdkmanager` to install only missing components. If an exact-key cache is incomplete, it removes only the damaged component, invalidates that exact cache entry through the GitHub Actions cache API, repairs the environment, and saves a replacement. Prefix restore permits a compatible older cache to be used as a starting point when the key is deliberately versioned forward.
 
 The cache includes the API 22 system image and QEMU1 emulator files. Java 17 is selected on every runner using `actions/setup-java@v4`; on GitHub-hosted Ubuntu this uses the runner tool cache where available.
 
 ## Emulator and snapshots
 
-The AVD is configured as ARM / `armeabi-v7a`, API 22, 480x800, 1 GiB guest RAM, one virtual CPU, and GPU disabled for the compiler/module smoke test. The actual gameplay renderer remains GLES2; disabling AVD GPU acceleration is only a headless compiler-smoke configuration.
+The AVD is configured as ARM / `armeabi-v7a`, explicitly targets API 22, uses a 1 GiB data partition and guest RAM, 480x800, one virtual CPU, and GPU disabled for the compiler/module smoke test. The actual gameplay renderer remains GLES2; disabling AVD GPU acceleration is only a headless compiler-smoke configuration.
 
 Snapshots are intentionally not enabled yet. They will be cached only after the pinned QEMU1 engine completes a cold boot, the guest reports SDK 22 and ABI `armeabi-v7a`, ADB is stable, and a save/restore cycle is proven on this exact emulator/system-image pair. Until then every smoke job performs a cold boot; no unverified snapshot is trusted.
 
