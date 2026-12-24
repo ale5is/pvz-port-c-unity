@@ -41,7 +41,7 @@ bool convert_horizon_solid_batches(
     std::size_t opaque_vertices = 0;
     bool grouped = false;
     if (!inspect_terrain_partition(source, count, 4,
-            [kOpaqueLayerBit](const HorizonTerrainVertex& vertex) {
+            [](const HorizonTerrainVertex& vertex) {
                 return (vertex.layer & kOpaqueLayerBit) != 0;
             },
             [](const HorizonTerrainVertex&) { return true; },
