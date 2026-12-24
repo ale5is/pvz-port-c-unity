@@ -35,7 +35,7 @@ runs:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
       run: |
         set -euo pipefail
-        if [ ! -x "$ANDROID_HOME/cmdline-tools/22.0/bin/sdkmanager" ]; then
+        if [ ! -x "/usr/local/lib/android/sdk/cmdline-tools/22.0/bin/sdkmanager" ] || ! grep -q "Pkg.Revision = 22.0" "/usr/local/lib/android/sdk/cmdline-tools/22.0/source.properties"; then
           echo "Pinned Android command-line tools 22.0 are missing from cache."
           echo "cmdline-cache-repaired=true" >> "$GITHUB_OUTPUT"
         else
@@ -171,12 +171,13 @@ runs:
         avd.ini.encoding=UTF-8
         path=$AVD_DIR
         path.rel=avd/crash1-api22-armv7.avd
+        target=android-22
         EOF
         cat > "$AVD_DIR/config.ini" <<EOF
         AvdId=crash1-api22-armv7
         avd.ini.displayname=Crash 1 Android 5.1 ARMv7
         abi.type=armeabi-v7a
-        disk.dataPartition.size=2G
+        disk.dataPartition.size=1G
         hw.accelerometer=no
         hw.audioInput=no
         hw.audioOutput=no
@@ -205,6 +206,8 @@ runs:
         test -s "$IMAGE/system.img"
         test -s "$IMAGE/ramdisk.img"
         test -s "$IMAGE/kernel-qemu"
+        test -x "$SDK/cmdline-tools/22.0/bin/sdkmanager"
+        grep -q "Pkg.Revision = 22.0" "$SDK/cmdline-tools/22.0/source.properties"
         test -x "$SDK/platform-tools/adb"
         test -x "$SDK/cmake/3.22.1/bin/cmake"
         test -x "$SDK/build-tools/34.0.0/aapt"
