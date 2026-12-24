@@ -72,6 +72,14 @@ public final class BootstrapActivity extends Activity {
                 }
             } catch (Exception ignored) { }
         }
+        if (backup.isFile()) {
+            try {
+                if (expectedHash.equals(sha256(backup))) {
+                    deleteTree(config);
+                    return backup.renameTo(config) && config.isFile();
+                }
+            } catch (Exception ignored) { }
+        }
         try (InputStream input = getAssets().open("game.toml");
              FileOutputStream output = new FileOutputStream(temporary)) {
             byte[] buffer = new byte[32768];
