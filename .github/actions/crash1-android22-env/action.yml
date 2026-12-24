@@ -47,7 +47,8 @@ runs:
       run: |
         set -euo pipefail
         if [ ! -x "$HOME/.android/sdk/cmdline-tools/22.0/bin/sdkmanager" ] || ! grep -Eq "^Pkg.Revision[[:space:]]*=[[:space:]]*22[.]0" "$HOME/.android/sdk/cmdline-tools/22.0/source.properties"; then
-          echo "Pinned Android command-line tools 22.0 are missing from cache."
+          rm -rf "$HOME/.android/sdk/cmdline-tools/22.0"
+          echo "Pinned Android command-line tools 22.0 are missing from cache; clearing only this invalid component."
           echo "cmdline-cache-repaired=true" >> "$GITHUB_OUTPUT"
         else
           echo "Pinned Android command-line tools 22.0 are present."
@@ -156,13 +157,14 @@ runs:
           if ! has_package "$package"; then sdk_packages+=("$package"); fi
         done
         SDKMANAGER="$SDK/cmdline-tools/22.0/bin/sdkmanager"
+        if [ ! -s "$HOME/.android/licenses/android-sdk-license" ]; then
+          mkdir -p "$HOME/.android/licenses"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          set -o pipefail
+        fi
         if [ "${#sdk_packages[@]}" -gt 0 ]; then
-          if [ ! -s "$HOME/.android/licenses/android-sdk-license" ]; then
-            set +o pipefail
-            yes | "$SDKMANAGER" --licenses >/dev/null
-            set -o pipefail
-          fi
-          printf 'Installing missing SDK packages: %s\n' "${sdk_packages[*]}"
+          printf 'Installing missing SDK packages: %s\\n' "${sdk_packages[*]}"
           "$SDKMANAGER" "${sdk_packages[@]}"
         else
           echo "All pinned Android SDK components are present; skipping sdkmanager network checks."
