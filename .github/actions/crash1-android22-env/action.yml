@@ -207,11 +207,11 @@ runs:
         test -s "$IMAGE/ramdisk.img"
         test -s "$IMAGE/kernel-qemu"
         test -x "$SDK/cmdline-tools/22.0/bin/sdkmanager"
-        grep -q "Pkg.Revision = 22.0" "$SDK/cmdline-tools/22.0/source.properties"
+        grep -Eq "^Pkg.Revision[[:space:]]*=[[:space:]]*22[.]0" "$SDK/cmdline-tools/22.0/source.properties"
         test -x "$SDK/platform-tools/adb"
         test -x "$SDK/cmake/3.22.1/bin/cmake"
         test -x "$SDK/build-tools/34.0.0/aapt"
-        grep -q 'Pkg.Revision = 28.2.13676358' "$SDK/ndk/28.2.13676358/source.properties"
+        grep -Eq "^Pkg.Revision[[:space:]]*=[[:space:]]*28[.]2[.]13676358" "$SDK/ndk/28.2.13676358/source.properties"
         java -version 2>&1 | grep -q '17\.'
         echo "ANDROID_HOME=$SDK"
         echo "CRASH1_LEGACY_EMULATOR=$LEGACY/emulator/emulator" >> "$GITHUB_ENV"
