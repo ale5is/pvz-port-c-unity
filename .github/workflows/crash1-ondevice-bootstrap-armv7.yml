@@ -16,6 +16,10 @@ on:
       - 'ports/crash-android5/CMakeLists.txt'
   workflow_dispatch:
 
+concurrency:
+  group: crash1-android22-environment-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
   actions: write
