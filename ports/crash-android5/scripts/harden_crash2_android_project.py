@@ -585,12 +585,14 @@ def main() -> None:
             appendLog(failureLog, "build error: " + message);
             appendLog(failureLog, stack);
             if (!failureRoot.isDirectory()) failureRoot.mkdirs();
-            try (FileOutputStream output = new FileOutputStream(
-                    new File(failureRoot, "BUILD-FAILED.txt"))) {
-                output.write((message + "\\n" + stack).getBytes(
-                        java.nio.charset.StandardCharsets.UTF_8));
-                output.getFD().sync();
-            } catch (IOException ignored) { }
+            if (!cancelled) {
+                try (FileOutputStream output = new FileOutputStream(
+                        new File(failureRoot, "BUILD-FAILED.txt"))) {
+                    output.write((message + "\\n" + stack).getBytes(
+                            java.nio.charset.StandardCharsets.UTF_8));
+                    output.getFD().sync();
+                } catch (IOException ignored) { }
+            }
             update("Stopped", message, true, false);
         } finally {
             running = false;
