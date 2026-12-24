@@ -25,6 +25,7 @@ def main() -> None:
     require(disc, "hashedFiles.add(cue);", "CUE metadata participates in the disc identity")
     require(disc, "hash(hashedFiles)", "CUE and track data are hashed together")
     require(disc, "Files.exists(backup) && !Files.exists(destination)", "interrupted disc swap recovers its backup")
+    require(disc, "AtomicMoveNotSupportedException | UnsupportedOperationException", "API22 filesystem move fallback")
 
     require(staging, "previous.exists() && !live.exists()", "interrupted toolchain swap recovers its backup")
     require(activity, "expectedHash.equals(sha256(destination))", "bundled OpenBIOS is checked by content, not size alone")
