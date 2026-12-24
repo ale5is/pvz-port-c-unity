@@ -157,7 +157,7 @@ runs:
           if ! has_package "$package"; then sdk_packages+=("$package"); fi
         done
         SDKMANAGER="$SDK/cmdline-tools/22.0/bin/sdkmanager"
-        if [ ! -s "$HOME/.android/licenses/android-sdk-license" ]; then
+        if [ ! -s "$HOME/.android/licenses/android-sdk-license" ] || [ "${#sdk_packages[@]}" -gt 0 ]; then
           mkdir -p "$HOME/.android/licenses"
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
