@@ -5,7 +5,8 @@ on:
     branches:
       - port/crash-trilogy-android5-armv7
     paths:
-      - '.github/workflows/crash1-package-touch-controls.yml'\n      - '.github/actions/crash1-android22-env/**'
+      - '.github/workflows/crash1-package-touch-controls.yml'
+      - '.github/actions/crash1-android22-env/**'
       - 'ports/crash-android5/crash1-sdl2-android/**'
       - 'ports/crash-android5/patches/**'
 
