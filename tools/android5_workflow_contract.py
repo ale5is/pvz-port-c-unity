@@ -1,4 +1,4 @@
-"""Contract checks for the Android 5 source-validation and optional APK workflow."""
+"""Contract checks for Android 5 source validation and optional native-library builds."""
 
 
 def workflow_contract_blockers(diagnostic_workflow: str) -> list[str]:

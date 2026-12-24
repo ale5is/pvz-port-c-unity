@@ -6959,12 +6959,12 @@ section state. The patcher regression checks both ownership anchors and
 parse-checks `shader_packs.rs`; the next CI run must confirm the Cargo borrow
 checker result.
 
-The Frame v1 generator output is not committed into `upstream/horizon-078/`:
-that directory is the immutable vendored snapshot pinned by
-`android5-upstream-vendor.json`. The allocation-free layout regression parses
-the generated module directly from `renderer-frame-v1-abi.py` in a temporary
-file, while the workflow applies the patcher to its own clean temporary source
-checkout. This keeps vendor-tree identity intact.
+The Frame v1 generator output is committed as a port-owned generated file in
+`upstream/horizon-078/`; it is not part of the official upstream commit tree.
+Its source of truth is `renderer-frame-v1-abi.py` plus
+`android5-frame-v1-wire-schema.json`, and the generated file must be refreshed
+whenever either changes. The workflow independently applies the patcher to a
+clean official upstream checkout and validates that generated output. This keeps vendor-tree identity intact.
 
 ## Migration source-map root selection (2026-12-20)
 
