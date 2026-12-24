@@ -1,6 +1,6 @@
 # Crash Bandicoot 1–3 — Android 5.1 / ARMv7 port status
 
-Last verified: 2026-12-23
+Last verified: 2026-12-24
 Target: Philips QM152E class device, Android 5.1/API 22, `armeabi-v7a`, Mali-450, OpenGL ES 2.0, 1 GiB RAM.
 
 ## Repository safety
@@ -141,3 +141,12 @@ The importer now checks provider-reported file sizes against private free space 
 - Extended the existing 120-frame GLES2 renderer diagnostic to include SDL logical window and renderer drawable dimensions. This is specifically for correlating SDL's view of the surface with the Android 11 SurfaceFlinger stale-buffer mismatch; it adds no per-frame diagnostic scan or hot-path work.
 - Patch commits: 5ba4a63136dd13dce52adcd6d23fceee85443694 (load gate telemetry), 871249644327633d171b773f6532ce7c55af8814 (newline correction), c6ab86ead052f5039650a8ac26ee74515bc98dd7 (SDL dimensions), c18f821dc200ed6ebc59faf5d5272d102bc66650 (format argument correction).
 - These patch-only commits have not yet been validated by a new Android native build/runtime audit. The prior runtime audit and package workflows remain valid only for their earlier source commit e468a9fa5fc7a26ea7612cfad426b0e2bca12153. The compiler smoke workflow 51609106021 was still running at the last check. No new APK is claimed.
+
+
+## Crash 1 — CI verification update (2026-12-24; diagnostics commit `c18f821`)
+
+- Runtime audit [#51612234947](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51612234947) completed successfully on `c18f821dc200ed6ebc59faf5d5272d102bc66650` (job `159527100124`). The Android API22/ARMv7 native runtime and SDL2 build passed; the six overlay/patch checks, GLES2/ELF dependency checks, analyzer/recompiler checks, versioned module ABI, wrapper fixture and config rewrite tests all passed. This validates compilation and packaging of the new load-gate and SDL window/drawable diagnostics, not their live values on a device.
+- Touch-controls APK package [#51612234999](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51612234999) completed successfully on the same commit. Artifact `crash1-android5-api22-armv7-touch-controls`, ID `17778453697`, 108,768,639-byte ZIP, archive SHA-256 `b9c14680921011b6a9fdae670ec21cf1f4b89bda2b4d0da9706022e3383b6646`. It contains the install-first tools/compiler/runtime and touch UI, and the workflow verified API22/ARMv7/GLES2 compatibility plus absence of private game data. It is not a playable game build.
+- API22 ARMv7 compiler smoke [#51609106021](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51609106021) completed successfully on the earlier source commit `e468a9fa5fc7a26ea7612cfad426b0e2bca12153`: QEMU1 Android 5.1 booted, Clang compiled and linked the C++ smoke (`CLANG_COMPILE_EXIT=0`), the program ran (`SMOKE_RUN_EXIT=0`, `CRASH1_SMOKE_RESULT=3`), and the shared module loader reported `MODULE_DLOPEN_OK abi=1 dispatch=ok lookup=ok unload=ok`. The c18 touch-controls package reused this previously smoke-validated compiler artifact. A separate compiler rebuild on c18 [#51612235031](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51612235031) had build-tools and Clang jobs pass, but its new `smoke-armv7` job was still queued at the last check; do not mark that new compiler rebuild's smoke as passed.
+- These results supersede the earlier note that the diagnostic patch had not yet been compiled. The guest load-gate fields and SDL window/output dimensions now compile in the API22/ARMv7 runtime. The live runtime values still need to be collected from the actual device/emulator to determine why loading/presentation stalls.
+- No private BIN/CUE, boot EXE, generated game C++, or private game DSO was uploaded. The Sony intro/menu transition, N. Sanity Beach, controllable gameplay, touch interaction in a running level, audio, saves, Mali-450 rendering, memory, frame pacing and thermals remain unverified.
