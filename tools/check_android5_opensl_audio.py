@@ -169,6 +169,7 @@ def main() -> None:
             "packaging/android/AndroidManifest.xml",
             "packaging/android/java/dev/horizon/android/HorizonDocumentsProvider.java",
             "crates/horizon-client/src/android_main.rs",
+            "crates/horizon-client-render/src/hud.rs",
             "crates/horizon-client/src/android/catalog.rs",
             "crates/horizon-client/src/android/launcher.rs",
             "crates/horizon-friends/Cargo.toml",
