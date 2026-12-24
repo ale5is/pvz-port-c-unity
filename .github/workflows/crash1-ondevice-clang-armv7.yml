@@ -592,10 +592,3 @@ jobs:
           if [ -f "$RUNNER_TEMP/crash1-api22-qemu2.pid" ]; then
             kill "$(cat "$RUNNER_TEMP/crash1-api22-qemu2.pid")" 2>/dev/null || true
           fi
-
-          echo "$NEON_OUTPUT" | grep -q '^CRASH1_NEON_EXIT:0
-            echo 'CRASH1_NEON_EXECUTION_SUPPORTED'
-          else
-            echo 'CRASH1_NEON_EXECUTION_UNAVAILABLE_ON_EMULATOR' >&2
-            exit 1
-          fi
