@@ -32,6 +32,8 @@ class Crash3AndroidProjectTests(unittest.TestCase):
         self.assertIn('android:name=".Crash3Activity"', manifest)
         self.assertIn('android:screenOrientation="landscape"', manifest)
         self.assertNotIn("android.permission.INTERNET", manifest)
+        self.assertIn('android.permission.WRITE_EXTERNAL_STORAGE', manifest)
+        self.assertIn('android:maxSdkVersion="28"', manifest)
         gles = root.find("uses-feature")
         self.assertEqual(gles.attrib[android + "glEsVersion"], "0x00020000")
         self.assertEqual(gles.attrib[android + "required"], "true")
@@ -118,6 +120,28 @@ class Crash3AndroidProjectTests(unittest.TestCase):
         )[0]
         self.assertIn("gameRoot.getUsableSpace() < 128L * 1024L * 1024L", method)
         self.assertIn("Disc import stopped to preserve 128 MiB", method)
+
+    def test_setup_and_import_failures_create_copyable_downloadable_reports(self):
+        source = (
+            APP / "src" / "main" / "java" / "org" / "libsdl" / "app"
+            / "BootstrapActivity.java"
+        ).read_text(encoding="utf-8")
+        self.assertIn("private void showFailureReport(", source)
+        self.assertIn("private String buildErrorReport(", source)
+        self.assertIn("private String exportFailureReport(", source)
+        self.assertIn("private void copyFailureReport()", source)
+        self.assertIn("MediaStore.Downloads.EXTERNAL_CONTENT_URI", source)
+        self.assertIn("Environment.DIRECTORY_DOWNLOADS", source)
+        self.assertIn("Manifest.permission.WRITE_EXTERNAL_STORAGE", source)
+        self.assertIn("requestPermissions(", source)
+        self.assertIn("clipboard.setPrimaryClip", source)
+        self.assertIn("Crash3-error-", source)
+        self.assertIn("PAVO CRASH 3 ERROR REPORT", source)
+        self.assertIn("STACK TRACE", source)
+        self.assertIn("BIOS and disc contents are not included", source)
+        task = source.split("private final class ImportTask", 1)[1].split("private String importBios", 1)[0]
+        self.assertIn("buildErrorReport(message, detail, error)", task)
+        self.assertIn("showFailureReport", task)
 
     def test_sdl_activity_uses_default_sdl3_then_main_loader(self):
         source = (
