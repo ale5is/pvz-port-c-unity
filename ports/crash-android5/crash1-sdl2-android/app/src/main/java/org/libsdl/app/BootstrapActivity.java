@@ -145,7 +145,10 @@ public final class BootstrapActivity extends Activity {
                         new File(toolsDirectory, "ps1Analyzer").canExecute() &&
                         new File(toolsDirectory, "ps1Recomp").canExecute() &&
                         new File(toolsDirectory, "data/psyq_signatures.toml").length() > 0 &&
-                        new File(toolsDirectory, "data/psyq_metadata.toml").length() > 0) return true;
+                        new File(toolsDirectory, "data/psyq_metadata.toml").length() > 0) {
+                    deleteTree(backup);
+                    return true;
+                }
             } catch (Exception ignored) { }
         }
 
@@ -747,14 +750,22 @@ public final class BootstrapActivity extends Activity {
             configMatches = generatedConfig.isFile() && config.isFile()
                     && sha256File(generatedConfig).equals(sha256File(config));
         } catch (Exception ignored) { }
-        return cpp.isFile() && cpp.length() >= 1024 && config.isFile() && config.length() > 0 &&
+        boolean ready = cpp.isFile() && cpp.length() >= 1024 && config.isFile() && config.length() > 0 &&
                 generatedConfig.isFile() && configMatches && boot.isFile() && boot.length() > 0
                 && toolVersionMatches;
+        if (ready) {
+            deleteTree(generatedBackup);
+            deleteTree(configBackup);
+        }
+        return ready;
     }
 
     private boolean discReady() {
-        return recoverDirectorySwap(discDirectory, new File(gameRoot, "disc.previous"))
-                && discReady(discDirectory);
+        File backup = new File(gameRoot, "disc.previous");
+        if (!recoverDirectorySwap(discDirectory, backup)) return false;
+        boolean ready = discReady(discDirectory);
+        if (ready) deleteTree(backup);
+        return ready;
     }
 
     private boolean discReady(File directory) {
@@ -870,9 +881,16 @@ public final class BootstrapActivity extends Activity {
                 && sha256File(moduleWrapper).equalsIgnoreCase(packagedWrapperSha)
                 && readText(toolchainInfo).contains("llvmorg-20.1.8")
                 && readText(headerMarker).equals(CLANG_VERSION + "\n")) {
-            if (compilerSmokeMarker.isFile()
-                    && readText(compilerSmokeMarker).equals(expectedSmokeMarker)) return null;
-            return runCompilerSmokeTest();
+            String smokeError = null;
+            if (!compilerSmokeMarker.isFile()
+                    || !readText(compilerSmokeMarker).equals(expectedSmokeMarker)) {
+                smokeError = runCompilerSmokeTest();
+            }
+            if (smokeError == null) {
+                deleteTree(backup);
+                deleteTree(includeBackup);
+            }
+            return smokeError;
         }
 
         deleteTree(compilerSmokeMarker);
@@ -1503,15 +1521,11 @@ public final class BootstrapActivity extends Activity {
     }
 
     private boolean recoverDirectorySwap(File target, File backup) {
-        if (backup.exists() && !target.exists() && !backup.renameTo(target)) return false;
-        if (backup.exists() && target.exists()) deleteTree(backup);
-        return !backup.exists();
+        return !backup.exists() || target.exists() || backup.renameTo(target);
     }
 
     private boolean recoverFileSwap(File target, File backup) {
-        if (backup.exists() && !target.exists() && !backup.renameTo(target)) return false;
-        if (backup.exists() && target.exists()) deleteTree(backup);
-        return !backup.exists();
+        return !backup.exists() || target.exists() || backup.renameTo(target);
     }
 
     private void deleteTree(File file) {
