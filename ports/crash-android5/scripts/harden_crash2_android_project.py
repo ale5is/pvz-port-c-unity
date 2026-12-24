@@ -108,6 +108,24 @@ def main() -> None:
     )
     replace_once(
         disc,
+        """    static void installImportedDirectory(Path staged, Path destination) throws IOException {
+""",
+        """    static String hashImportedDisc(Path entry) throws IOException {
+        String name = entry.getFileName().toString().toLowerCase(Locale.ROOT);
+        if (name.endsWith(".cue")) return inspectCue(entry).sha256;
+        if (name.endsWith(".chd")) {
+            List<Path> paths = new ArrayList<>();
+            paths.add(entry);
+            return hash(paths);
+        }
+        throw new IllegalArgumentException("unsupported imported disc entry: " + name);
+    }
+
+    static void installImportedDirectory(Path staged, Path destination) throws IOException {
+""",
+    )
+    replace_once(
+        disc,
         """        Path backup = destination.resolveSibling(destination.getFileName() + ".previous");
         deleteTree(backup);
         if (Files.exists(destination)) move(destination, backup);
@@ -256,6 +274,21 @@ def main() -> None:
     replace_once(activity, old_method, new_method)
 
     build_service = java / "BuildService.java"
+    replace_once(
+        build_service,
+        """        if (discHash == null || discHash.length() != 64) {
+            throw new IOException("The imported disc hash is missing. Import the disc again.");
+        }
+""",
+        """        if (discHash == null || discHash.length() != 64) {
+            throw new IOException("The imported disc hash is missing. Import the disc again.");
+        }
+        String actualDiscHash = DiscImporter.hashImportedDisc(disc.toPath());
+        if (!discHash.equals(actualDiscHash)) {
+            throw new IOException("Imported disc contents changed or are corrupt. Re-import the Crash 2 disc.");
+        }
+""",
+    )
     replace_once(
         build_service,
         "    private static final long REQUIRED_FREE_BYTES = 3L * 1024 * 1024 * 1024;\n",
