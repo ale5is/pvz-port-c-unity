@@ -195,7 +195,12 @@ public final class BootstrapActivity extends Activity {
              FileOutputStream output = new FileOutputStream(target)) {
             byte[] buffer = new byte[65536];
             int count;
-            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            while ((count = input.read(buffer)) != -1) {
+                output.write(buffer, 0, count);
+                if (gameRoot.getUsableSpace() < 128L * 1024L * 1024L) {
+                    throw new java.io.IOException("Disc import stopped to preserve 128 MiB for analysis and compilation.");
+                }
+            }
             output.getFD().sync();
         }
     }
