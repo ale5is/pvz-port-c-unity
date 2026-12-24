@@ -894,11 +894,13 @@ def main() -> None:
         if (pendingLogFile == null || pendingLogName == null) return;
         final File source = pendingLogFile;
         final String name = pendingLogName;
+        final boolean automatic = pendingLogAutoExport;
         worker.execute(() -> {
             String location = exportLogToDownloads(source, name);
             if (location != null) {
                 new File(buildRoot(), "BUILD-FAILED.txt").delete();
-                runOnUiThread(() -> Toast.makeText(this, "Log saved to " + location,
+                String prefix = automatic ? "Failure log automatically saved to " : "Log saved to ";
+                runOnUiThread(() -> Toast.makeText(this, prefix + location,
                         Toast.LENGTH_LONG).show());
             } else {
                 runOnUiThread(() -> Toast.makeText(this,
