@@ -51,7 +51,7 @@ def apply(root: Path) -> None:
     b2 = replace_exact(b, "min_sdk = 27 if legacy else 28", "min_sdk = 22 if legacy else 28", "legacy NDK compiler API floor")
     b2 = replace_exact(
         b2,
-        "    features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])",
+        "    features = ['--no-default-features', '--features', 'audio'] if legacy else []",
         "    features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if legacy else []",
         "legacy ARMv7/x86 low-memory feature selection",
     )
