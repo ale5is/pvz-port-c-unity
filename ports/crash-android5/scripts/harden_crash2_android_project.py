@@ -95,6 +95,19 @@ def main() -> None:
     )
     replace_once(
         disc,
+        """                        output.write(buffer, 0, count);
+                        copied += count;
+""",
+        """                        output.write(buffer, 0, count);
+                        if (new android.os.StatFs(staged.toString()).getAvailableBytes()
+                                < 3L * 1024 * 1024 * 1024) {
+                            throw new IOException("Disc import stopped to preserve 3 GB for the on-device build.");
+                        }
+                        copied += count;
+""",
+    )
+    replace_once(
+        disc,
         """        Path backup = destination.resolveSibling(destination.getFileName() + ".previous");
         deleteTree(backup);
         if (Files.exists(destination)) move(destination, backup);
