@@ -1,6 +1,6 @@
 # Crash 1: on-device recompilation design and feasibility
 
-Updated 2026-12-23. This document tracks the install-first, select-disc,
+Updated 2026-12-24. This document tracks the install-first, select-disc,
 compile-on-phone product. The earlier private precompiled APK is not this
 product and must not be presented as such.
 
@@ -308,3 +308,14 @@ JNI wrapper for the first analyzer/recompiler milestone, but execution of
 extracted executables from the app's private data directory is itself a
 physical-device gate on API22. If blocked, switch to JNI/library entry points;
 do not silently fall back to a PC-built game module.
+
+
+## Latest CI package and compiler verification — 2026-12-24
+
+- Runtime audit [#51612234947](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51612234947) passed on diagnostic source commit `c18f821dc200ed6ebc59faf5d5272d102bc66650`, including Android API22/ARMv7 SDL2/GLES2 runtime compilation and module ABI checks.
+- Install-first touch-controls APK [#51612234999](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51612234999) passed packaging and APK checks on the same source commit. Artifact `crash1-android5-api22-armv7-touch-controls` is ID `17778453697`, 108,768,639-byte ZIP, archive SHA-256 `b9c14680921011b6a9fdae670ec21cf1f4b89bda2b4d0da9706022e3383b6646`. It is the latest package incorporating the focused diagnostics and touch overlay; it is still a bootstrap, not a playable Crash 1 build.
+- The API22 ARMv7 compiler smoke [#51609106021](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51609106021) completed on source commit `e468a9fa5fc7a26ea7612cfad426b0e2bca12153`: Clang compile/link and execution passed, output marker `CRASH1_SMOKE_RESULT=3`, and the synthetic shared-module loader reported `MODULE_DLOPEN_OK abi=1 dispatch=ok lookup=ok unload=ok`. The c18 APK workflow downloaded this previously smoke-validated compiler artifact.
+- Compiler rebuild [#51612235031](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51612235031) successfully built its tools and Clang artifacts; its new API22 ARMv7 smoke job was still queued at the last check. Keep that state distinct from the earlier passing smoke.
+- The latest diagnostics are now compiled by CI. Their live guest-state values and the SDL logical-window/output dimensions still need to be read from a running device to distinguish game loading from framebuffer/surface presentation failure.
+
+**Still not verified:** importing the user's disc in the latest APK, on-device analysis/recompilation and private module build/load on the Philips device, progression beyond the Sony intro, entry into N. Sanity Beach, controllable gameplay, touch controls in a level, audio, saves, Mali-450 compatibility, RAM, thermals or frame pacing. Public CI remains stub-backed and contains no private game data.
