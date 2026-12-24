@@ -606,6 +606,32 @@ jobs:
           grep -q 'Class:.*ELF32' "$RUNNER_TEMP/crash1-api22-smoke.header"
           grep -q 'Machine:.*ARM' "$RUNNER_TEMP/crash1-api22-smoke.header"
 
+
+      - name: Verify Android 5.1 ARMv7 shared-module dlopen and versioned ABI
+        run: |
+          set -euo pipefail
+          REMOTE=/data/local/tmp/crash1-clang-armv7-api22
+          TOOLCHAIN="$REMOTE/toolchain"
+          adb -s emulator-5554 push ports/crash-android5/tests/android5-module-fixture.c "$REMOTE/module-fixture.c"
+          adb -s emulator-5554 push ports/crash-android5/tests/android5-module-loader-smoke.c "$REMOTE/module-loader-smoke.c"
+          COMMON="--target=armv7a-linux-androideabi22 --sysroot=$TOOLCHAIN/sysroot -resource-dir=$TOOLCHAIN/lib/clang/20 -B$TOOLCHAIN/bin -fuse-ld=lld -O0"
+          MODULE_CMD="TMPDIR='$REMOTE/tmp' LD_LIBRARY_PATH='$TOOLCHAIN/sysroot/usr/lib/arm-linux-androideabi:/system/lib' '$TOOLCHAIN/bin/clang' $COMMON -fPIC -shared -Wl,--no-undefined -Wl,-soname,libcrash1game.so '$REMOTE/module-fixture.c' -o '$REMOTE/libcrash1game.so'"
+          adb -s emulator-5554 shell "$MODULE_CMD"
+          LOADER_CMD="TMPDIR='$REMOTE/tmp' LD_LIBRARY_PATH='$TOOLCHAIN/sysroot/usr/lib/arm-linux-androideabi:/system/lib' '$TOOLCHAIN/bin/clang' $COMMON '$REMOTE/module-loader-smoke.c' -ldl -o '$REMOTE/module-loader-smoke'"
+          adb -s emulator-5554 shell "$LOADER_CMD"
+          MODULE_OUTPUT="$(adb -s emulator-5554 shell "LD_LIBRARY_PATH='/system/lib' '$REMOTE/module-loader-smoke' '$REMOTE/libcrash1game.so'" 2>&1 | tr -d '\r')"
+          printf '%s\n' "$MODULE_OUTPUT"
+          echo "$MODULE_OUTPUT" | grep -q '^MODULE_DLOPEN_OK abi=1 dispatch=ok lookup=ok unload=ok        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/crash1-api22-emulator.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/crash1-api22-emulator.pid")" 2>/dev/null || true
+          fi
+
+          adb -s emulator-5554 pull "$REMOTE/libcrash1game.so" "$RUNNER_TEMP/crash1-api22-module-fixture.so"
+          READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf"
+          "$READELF" -h "$RUNNER_TEMP/crash1-api22-module-fixture.so" | grep -q 'Class:.*ELF32'
+          "$READELF" -h "$RUNNER_TEMP/crash1-api22-module-fixture.so" | grep -q 'Machine:.*ARM'
+
       - name: Stop legacy Android emulator
         if: always()
         run: |
