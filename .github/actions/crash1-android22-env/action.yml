@@ -36,6 +36,7 @@ runs:
       env:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
         CACHE_KEY: crash1-android22-linux-x64-sdk-cmdline-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r1
+        GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
         SDK="$ANDROID_HOME"
