@@ -369,9 +369,8 @@ jobs:
           test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 22
           test "$(adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r')" = armeabi-v7a
           CPUINFO="$(adb -s emulator-5554 shell cat /proc/cpuinfo | tr -d '\r')"
-          # Record the guest CPU features for diagnostics. The QEMU2 ARMv7
-          # guest may omit NEON even when the intended physical CPU supports it.
-          echo "$CPUINFO" | grep -i -m 1 'Features'
+          # Cortex-A9 must expose NEON; the next step executes a real NEON instruction.
+          echo "$CPUINFO" | grep -i -m 1 'Features.*neon'
 
       - name: Verify generic ARMv7 execution on the API 22 guest
         run: |
