@@ -46,7 +46,7 @@ on:
         default: false
         type: boolean
       build_diagnostic_apk:
-        description: Reserved for a separately authorized APK workflow; this workflow currently builds no APK
+        description: Legacy reserved flag; use build_armv7_apk for the guarded public API-22 APK path
         required: false
         default: false
         type: boolean
@@ -894,7 +894,7 @@ jobs:
           python3 tools/test_android5_packaging_patcher.py
           python3 patches/horizon-078/android5-packaging.py "$RUNNER_TEMP/horizon-078"
       - name: Install API-22 NDK and Rust ARMv7 target for the explicitly requested library build
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
         uses: android-actions/setup-android@v3
         with:
           # setup-android@v3 defaults to the removed SDK Manager `tools` package.
@@ -902,7 +902,7 @@ jobs:
           packages: platform-tools
 
       - name: Configure ARMv7 Android API-22 cross-compilation
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
         run: |
           set -euo pipefail
           sdkmanager --install "ndk;27.2.12479018"
@@ -928,14 +928,14 @@ jobs:
           echo "VALIDATION_MODE=armv7-api22-library" >> "$GITHUB_ENV"
 
       - name: Build the ARMv7 API-22 Android native library (no APK)
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
         working-directory: ${{ runner.temp }}/horizon-078
         env:
           CARGO_BUILD_JOBS: 2
         run: cargo "+$RUST_TOOLCHAIN" build --release --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio,android5-low-memory
 
       - name: Stage and checksum the ARMv7 native library
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
         working-directory: ${{ runner.temp }}/horizon-078
         run: |
           set -euo pipefail
@@ -966,7 +966,7 @@ jobs:
           } > "$artifact_dir/BUILD-INFO.txt"
 
       - name: Upload the ARMv7 API-22 native library artifact
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
         uses: actions/upload-artifact@v4
         with:
           name: horizon-078-android5-armv7-api22-${{ github.sha }}
@@ -975,33 +975,33 @@ jobs:
           retention-days: 14
 
       - name: Install Java 17 and Gradle 8.14 for APK packaging
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        if: steps.live_renderer_gate.outcome == 'success' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Install Gradle 8.14
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        if: steps.live_renderer_gate.outcome == 'success' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14'
 
       - name: Install Android 35 packaging SDK
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        if: steps.live_renderer_gate.outcome == 'success' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
         run: |
           set -euo pipefail
           sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
 
       - name: Prepare pinned official Minecraft resources for public APK
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        if: steps.live_renderer_gate.outcome == 'success' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
         working-directory: ${{ runner.temp }}/horizon-078
         env:
           CARGO_BUILD_JOBS: 2
         run: python3 tools/android_prepare.py --java-home "$JAVA_HOME"
 
       - name: Build optimized public ARMv7 API-22 GLES2 APK
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        if: steps.live_renderer_gate.outcome == 'success' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
         working-directory: ${{ runner.temp }}/horizon-078
         env:
           CARGO_BUILD_JOBS: 2
@@ -1013,19 +1013,13 @@ jobs:
             --dev-version-code "$((1000 + GITHUB_RUN_NUMBER))"
 
       - name: Install x86 Rust target and build API-22 emulator APK
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        if: steps.live_renderer_gate.outcome == 'success' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
         working-directory: ${{ runner.temp }}/horizon-078
         env:
           CARGO_BUILD_JOBS: 2
         run: |
           set -euo pipefail
           rustup target add --toolchain "$RUST_TOOLCHAIN" i686-linux-android
-          NDK="$ANDROID_HOME/ndk/27.2.12479018"
-          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          echo "CARGO_TARGET_I686_LINUX_ANDROID_LINKER=$TOOLCHAIN/i686-linux-android22-clang" >> "$GITHUB_ENV"
-          echo "CC_i686_linux_android=$TOOLCHAIN/i686-linux-android22-clang" >> "$GITHUB_ENV"
-          echo "CXX_i686_linux_android=$TOOLCHAIN/i686-linux-android22-clang++" >> "$GITHUB_ENV"
-          echo "AR_i686_linux_android=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
           python3 tools/android_build.py --abi x86 --public --profile release \
             --sdk "$ANDROID_HOME" --java-home "$JAVA_HOME" --gradle "$(command -v gradle)" \
             --ndk-version 27.2.12479018 --build-tools-version 35.0.0 \
@@ -1033,7 +1027,7 @@ jobs:
             --dev-version-code "$((1000 + GITHUB_RUN_NUMBER))"
 
       - name: Collect APKs and checksums
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        if: steps.live_renderer_gate.outcome == 'success' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
         working-directory: ${{ runner.temp }}/horizon-078
         run: |
           set -euo pipefail
@@ -1058,7 +1052,7 @@ jobs:
           } > "$GITHUB_WORKSPACE/dist/BUILD-INFO.txt"
 
       - name: Upload Android 5 API-22 GLES2 APKs
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        if: steps.live_renderer_gate.outcome == 'success' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
         uses: actions/upload-artifact@v4
         with:
           name: pavohorizon-android5-api22-gles2-${{ github.sha }}
@@ -1067,7 +1061,7 @@ jobs:
           retention-days: 14
 
       - name: Smoke-test x86 APK on Android 5.1/API-22 emulator
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        if: steps.live_renderer_gate.outcome == 'success' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 22
@@ -1110,6 +1104,7 @@ jobs:
             echo "- Upstream source revision: \`$HORIZON_REV\`"
             echo "- Workspace: temporary checkout at \`$RUNNER_TEMP/horizon-078\`"
             echo "- Scope: full configured patcher sequence; upstream-source validators receive that checkout, while patcher self-tests use isolated fixtures."
-            echo "- Build scope: optional ARMv7 or x86/API-22 native library only; no APK is built by this workflow."
-            echo "- Not performed: APK packaging or device/emulator testing."
+            echo "- APK packaging is opt-in: commit marker [android5-apk-validation] or workflow_dispatch build_armv7_apk."
+            echo "- APK build steps run only when the live GLES2 readiness gate passes."
+            echo "- Emulator coverage is an x86/API-22 launch smoke test; Mali-450 hardware and authenticated world entry remain untested."
           } >> "$GITHUB_STEP_SUMMARY"
