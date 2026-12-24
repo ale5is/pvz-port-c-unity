@@ -35,7 +35,7 @@ runs:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
       run: |
         set -euo pipefail
-        if [ ! -x "/usr/local/lib/android/sdk/cmdline-tools/22.0/bin/sdkmanager" ] || ! grep -q "Pkg.Revision = 22.0" "/usr/local/lib/android/sdk/cmdline-tools/22.0/source.properties"; then
+        if [ ! -x "/usr/local/lib/android/sdk/cmdline-tools/22.0/bin/sdkmanager" ] || ! grep -Eq "^Pkg.Revision[[:space:]]*=[[:space:]]*22[.]0" "/usr/local/lib/android/sdk/cmdline-tools/22.0/source.properties"; then
           echo "Pinned Android command-line tools 22.0 are missing from cache."
           echo "cmdline-cache-repaired=true" >> "$GITHUB_OUTPUT"
         else
@@ -65,7 +65,7 @@ runs:
             platform-tools) test -x "$SDK/platform-tools/adb" ;;
             platforms\;android-34) test -s "$SDK/platforms/android-34/android.jar" ;;
             build-tools\;34.0.0) test -x "$SDK/build-tools/34.0.0/aapt" && test -x "$SDK/build-tools/34.0.0/d8" ;;
-            ndk\;28.2.13676358) grep -q 'Pkg.Revision = 28.2.13676358' "$SDK/ndk/28.2.13676358/source.properties" 2>/dev/null ;;
+            ndk\;28.2.13676358) grep -Eq "^Pkg.Revision[[:space:]]*=[[:space:]]*28[.]2[.]13676358" "$SDK/ndk/28.2.13676358/source.properties" 2>/dev/null ;;
             cmake\;3.22.1) test -x "$SDK/cmake/3.22.1/bin/cmake" ;;
             system-images\;android-22\;google_apis\;armeabi-v7a)
               test -s "$SDK/system-images/android-22/google_apis/armeabi-v7a/system.img" &&
