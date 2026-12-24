@@ -80,8 +80,8 @@ runs:
           missing+=("__crash1_qemu1_28.0.25__")
         fi
 
-        if [ "${#missing[@]}" -gt 0 ] && [ "$CACHE_HIT" = "true" ]; then
-          echo "Exact cache key was incomplete; discard the damaged cached components and repair it."
+        if [ "${#missing[@]}" -gt 0 ]; then
+          echo "Repairing missing or incomplete Android components."
           for package in "${packages[@]}"; do
             if ! has_package "$package"; then
               case "$package" in
@@ -95,11 +95,15 @@ runs:
             fi
           done
           if [ "$legacy_ok" != true ]; then rm -rf "$LEGACY"; fi
-          gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$CACHE_KEY&ref=$GITHUB_REF_NAME" || {
-            echo "Could not invalidate the incomplete exact-key cache." >&2
-            exit 1
-          }
-          echo "cache-repaired=true" >> "$GITHUB_OUTPUT"
+          if [ "$CACHE_HIT" = "true" ]; then
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$CACHE_KEY&ref=$GITHUB_REF_NAME" || {
+              echo "Could not invalidate the incomplete exact-key cache." >&2
+              exit 1
+            }
+            echo "cache-repaired=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "cache-repaired=false" >> "$GITHUB_OUTPUT"
+          fi
         else
           echo "cache-repaired=false" >> "$GITHUB_OUTPUT"
         fi
