@@ -364,16 +364,16 @@ public final class BootstrapActivity extends Activity {
             return "The CUE references a track that was not selected. Select the BIN, CUE, and every referenced track together.";
         }
 
-        deleteTree(new File(gameRoot, "generated"));
-        new File(gameRoot, "game.toml").delete();
-        new File(gameRoot, "libcrash1game.so").delete();
-        new File(gameRoot, "libcrash1game.so.new").delete();
-        new File(gameRoot, "libcrash1game.so.sha256").delete();
         deleteTree(backup);
         if (discDirectory.exists() && !discDirectory.renameTo(backup)) {
             deleteTree(staging);
             return "Could not safely replace the previously imported disc.";
         }
+        deleteTree(new File(gameRoot, "generated"));
+        new File(gameRoot, "game.toml").delete();
+        new File(gameRoot, "libcrash1game.so").delete();
+        new File(gameRoot, "libcrash1game.so.new").delete();
+        new File(gameRoot, "libcrash1game.so.sha256").delete();
         if (!staging.renameTo(discDirectory)) {
             if (backup.exists()) backup.renameTo(discDirectory);
             deleteTree(staging);
@@ -737,7 +737,10 @@ public final class BootstrapActivity extends Activity {
                 && toolVersionMatches;
     }
 
-    private boolean discReady() { return discReady(discDirectory); }
+    private boolean discReady() {
+        return recoverDirectorySwap(discDirectory, new File(gameRoot, "disc.previous"))
+                && discReady(discDirectory);
+    }
 
     private boolean discReady(File directory) {
         File cue = new File(directory, CUE_NAME);
