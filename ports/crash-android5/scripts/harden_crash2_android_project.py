@@ -321,7 +321,10 @@ def main() -> None:
         build_service,
         """            File disc = requireFile(discPath, "Select a valid Crash 2 disc first.");
 """,
-        """            File disc = new File(discPath);
+        """            if (discPath == null || discPath.trim().isEmpty()) {
+                throw new IOException("Select a valid Crash 2 disc first.");
+            }
+            File disc = new File(discPath);
 """,
     )
     replace_once(
