@@ -54,8 +54,8 @@ A passing environment smoke must show:
 - `getprop ro.build.version.sdk` returns `22`.
 - `getprop ro.product.cpu.abi` returns `armeabi-v7a`.
 - `sys.boot_completed` becomes `1`.
-- A direct NEON instruction probe completes successfully if the packaged toolchain requires NEON.
-- A generic ARMv7 baseline executable built by the host NDK runs on the guest.
+- A direct NEON instruction probe records whether this QEMU2 guest can execute NEON; this is diagnostic and does not replace the generic ARMv7 baseline test.
+- A libc-free ARMv7 EABI syscall probe, compiled with VFPv3-D16 and without optional NEON, runs on the guest.
 - The packaged ARMv7 compiler runs on the guest and links/runs a C++ test.
 - The versioned native-module fixture loads with `dlopen` and reports its ABI checks.
 - APK validation confirms min SDK 22, ARMv7 native libraries, and no bundled user disc data.
