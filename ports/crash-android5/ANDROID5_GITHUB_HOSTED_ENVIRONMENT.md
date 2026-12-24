@@ -8,7 +8,7 @@ GitHub-hosted runners are ephemeral. Each job starts its own runner and emulator
 
 ## Shared environment
 
-The composite action at `.github/actions/crash1-android22-env/action.yml` is the single source of truth for setup and cache validation. The Crash 1 tool-build, Clang-build, API 22 smoke-test, bootstrap APK, and touch-controls APK workflows call that action. The Android setup action is conditional on missing/corrupt cached command-line tools; normal cache hits skip it. SDK license files from both `$ANDROID_HOME/licenses/` and `$HOME/.android/licenses/` are cached, along with the cleanly initialized AVD user-data image. Exact cache hits skip SDK Manager repository refreshes and package installation; SDK Manager runs only to accept missing licenses or repair missing SDK components.
+The composite action at `.github/actions/crash1-android22-env/action.yml` is the single source of truth for setup and cache validation. The Crash 1 tool-build, Clang-build, API 22 smoke-test, bootstrap APK, and touch-controls APK workflows call that action. The Android setup action is conditional on missing/corrupt cached command-line tools; normal cache hits skip it. SDK license files under `$ANDROID_HOME/licenses/` are cached, along with the cleanly initialized AVD user-data image. Exact cache hits skip SDK Manager repository refreshes and package installation; SDK Manager runs only to accept missing licenses or repair missing SDK components.
 
 Pinned components:
 
