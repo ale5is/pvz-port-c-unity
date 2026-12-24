@@ -24,7 +24,7 @@ Pinned components:
 - Android Emulator 29.0.11 archive `emulator-linux-5598178.zip`, using the QEMU2 engine with the unchanged API 22 ARMv7 guest image
 - AVD `crash1-api22-armv7`
 
-The QEMU2 emulator is installed under `$ANDROID_HOME/emulator-29.0.11` and launched with `-no-accel` and the SwiftShader software renderer, using the emulator's default ARM guest CPU model. Its version, executable architecture, QEMU subprocesses, and dynamic dependencies are checked after cache restore. The Ubuntu `libpulse0` runtime is installed only if it is absent. The AVD config is recreated deterministically from the action. On a cache miss or repair, the environment action boots the API 22 guest once, completes first-boot provisioning, shuts it down cleanly, and saves the initialized `userdata-qemu.img` in the versioned cache. Subsequent jobs restore that clean AVD state and start their own temporary emulator process; no emulator process survives between GitHub-hosted jobs.
+The QEMU2 emulator is installed under `$ANDROID_HOME/emulator-29.0.11` and launched with `-no-accel` and the SwiftShader software renderer, using the emulator's default ARM guest CPU model. Its version, executable architecture, QEMU subprocesses, and dynamic dependencies are checked after cache restore. The Ubuntu `libpulse0` runtime is installed only if it is absent. The AVD config is recreated deterministically from the action. QEMU2 is launched with the Cortex-A7 CPU model so the guest exposes the NEON capability required by the packaged on-device compiler. On a cache miss or repair, the environment action boots the API 22 guest once, completes first-boot provisioning, shuts it down cleanly, and saves the initialized `userdata-qemu.img` in the versioned cache. Subsequent jobs restore that clean AVD state and start their own temporary emulator process; no emulator process survives between GitHub-hosted jobs.
 
 ## Cache
 
@@ -54,7 +54,7 @@ A passing environment smoke must show:
 - `getprop ro.build.version.sdk` returns `22`.
 - `getprop ro.product.cpu.abi` returns `armeabi-v7a`.
 - `sys.boot_completed` becomes `1`.
-- A direct NEON instruction probe records whether this QEMU2 guest can execute NEON; this is diagnostic and does not replace the generic ARMv7 baseline test.
+- A direct NEON instruction probe must execute successfully on the Cortex-A7 guest; this is separate from the generic ARMv7 baseline test.
 - A libc-free ARMv7 EABI syscall probe, compiled with VFPv3-D16 and without optional NEON, runs on the guest.
 - The packaged ARMv7 compiler runs on the guest and links/runs a C++ test.
 - The versioned native-module fixture loads with `dlopen` and reports its ABI checks.
