@@ -22,7 +22,7 @@ jobs:
           path: |
             out/crash1-clang-armv7-api22.zip
             out/crash1-clang-armv7-api22.zip.sha256
-          key: crash1-clang-armv7-api22-llvm20.1.8-elf-only-v3
+          key: crash1-clang-armv7-api22-ndk28.2.13676358-llvm20.1.8-elf-only-v4
 
       - name: Checkout pinned LLVM/Clang/LLD source
         if: steps.clang-cache.outputs.cache-hit != 'true'
@@ -234,28 +234,17 @@ jobs:
           EOF
           (cd "$OUT" && zip -qr "$GITHUB_WORKSPACE/out/crash1-clang-armv7-api22.zip" bin lib sysroot BUILD-INFO.txt)
 
-      - name: Extract cached Android ARMv7 compiler for verification
+      - name: Extract and verify cached Android ARMv7 compiler
         if: steps.clang-cache.outputs.cache-hit == 'true'
         run: |
           set -euo pipefail
-          NDK="$ANDROID_HOME/ndk/28.2.13676358"
-          NDK_HOST="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
           ZIP="$GITHUB_WORKSPACE/out/crash1-clang-armv7-api22.zip"
-          mkdir -p out/crash1-clang-armv7-api22
           OUT="$GITHUB_WORKSPACE/out/crash1-clang-armv7-api22"
+          test -s "$ZIP"
+          test -s "$ZIP.sha256"
+          sha256sum -c "$ZIP.sha256"
+          mkdir -p "$OUT"
           unzip -q "$ZIP" -d "$OUT"
-          # Repair the v3 cached ZIP in-place without rebuilding LLVM/Clang.
-          BUILTINS="$(find "$NDK_HOST/lib/clang" -type f -name 'libclang_rt.builtins-arm-android.a' -print -quit)"
-          UNWIND="$(find "$NDK_HOST" -type f -path '*/lib/linux/arm/libunwind.a' -print -quit)"
-          test -s "$BUILTINS"
-          test -s "$UNWIND"
-          mkdir -p "$OUT/lib/clang/20/lib/armv7a-unknown-linux-android22"
-          cp "$BUILTINS" "$OUT/lib/clang/20/lib/linux/arm/libclang_rt.builtins-arm-android.a"
-          cp "$BUILTINS" "$OUT/lib/clang/20/lib/armv7a-unknown-linux-android22/libclang_rt.builtins.a"
-          cp "$UNWIND" "$OUT/lib/clang/20/lib/linux/arm/libunwind.a"
-          rm -f "$ZIP" "$ZIP.sha256"
-          (cd "$OUT" && zip -qr "$ZIP" bin lib sysroot BUILD-INFO.txt)
-          sha256sum "$ZIP" > "$ZIP.sha256"
 
       - name: Verify Android ARMv7 compiler binaries and dependencies
         run: |
@@ -303,7 +292,7 @@ jobs:
           path: |
             out/crash1-clang-armv7-api22.zip
             out/crash1-clang-armv7-api22.zip.sha256
-          key: crash1-clang-armv7-api22-llvm20.1.8-elf-only-v3
+          key: crash1-clang-armv7-api22-ndk28.2.13676358-llvm20.1.8-elf-only-v4
       - name: Upload self-hosted Android ARMv7 C++ compiler toolchain
         uses: actions/upload-artifact@v7
         with:
