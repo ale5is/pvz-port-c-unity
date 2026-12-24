@@ -4,7 +4,7 @@ package org.libsdl.app;
 public final class Crash3Activity extends SDLActivity {
     @Override
     protected String[] getArguments() {
-        // game.toml, BIOS and disc are staged in SDL_GetPrefPath()/getFilesDir().
+        // game.toml, BIOS and disc are staged in SDL_GetPrefPath("Pavo", "Crash3").
         return new String[0];
     }
 }
