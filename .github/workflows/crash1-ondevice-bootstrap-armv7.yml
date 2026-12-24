@@ -9,6 +9,7 @@ on:
       - '.github/workflows/crash1-ondevice-bootstrap-armv7.yml'
       - '.github/workflows/crash1-ondevice-tools-armv7.yml'
       - '.github/workflows/crash1-ondevice-clang-armv7.yml'
+      - '.github/workflows/crash1-api22-qemu2-probe.yml'
       - '.github/actions/crash1-android22-env/**'
       - 'ports/crash-android5/patches/**'
       - 'ports/crash-android5/scripts/**'
@@ -272,18 +273,18 @@ jobs:
           sha256sum "$APK" | tee build/apk-native-check/apk.sha256
           echo "APK=$APK" >> "$GITHUB_ENV"
 
-      - name: Boot Android 5.1 ARMv7 QEMU2 and verify guest identity
+      - name: Boot Android 5.1 ARMv7 with the compatible QEMU1 engine and verify guest identity
         run: |
           set -euo pipefail
           adb start-server
-          env LD_LIBRARY_PATH="$CRASH1_QEMU2_LIBS" "$CRASH1_QEMU2_EMULATOR" \
-            -avd crash1-api22-armv7 \
-            -verbose -no-window -no-accel -no-audio -no-boot-anim \
+          env LD_LIBRARY_PATH="$CRASH1_EMULATOR_LIBS" "$CRASH1_EMULATOR" \
+            -engine classic -avd crash1-api22-armv7 \
+            -verbose -no-window -no-audio -no-boot-anim \
             -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect \
             -qemu -cpu cortex-a9 \
-            > "$RUNNER_TEMP/crash1-apk-api22-qemu2.log" 2>&1 &
+            > "$RUNNER_TEMP/crash1-apk-api22-qemu1.log" 2>&1 &
           EMU_PID=$!
-          echo "$EMU_PID" > "$RUNNER_TEMP/crash1-apk-api22-qemu2.pid"
+          echo "$EMU_PID" > "$RUNNER_TEMP/crash1-apk-api22-qemu1.pid"
           READY=0
           for attempt in $(seq 1 60); do
             if adb devices | grep -q 'emulator-5554.*device'; then READY=1; break; fi
@@ -291,7 +292,7 @@ jobs:
             sleep 5
           done
           if [ "$READY" != 1 ]; then
-            cat "$RUNNER_TEMP/crash1-apk-api22-qemu2.log"
+            cat "$RUNNER_TEMP/crash1-apk-api22-qemu1.log"
             adb devices -l
             exit 1
           fi
@@ -305,7 +306,7 @@ jobs:
             sleep 5
           done
           if [ "$BOOTED" != 1 ]; then
-            cat "$RUNNER_TEMP/crash1-apk-api22-qemu2.log"
+            cat "$RUNNER_TEMP/crash1-apk-api22-qemu1.log"
             adb devices -l
             exit 1
           fi
@@ -341,10 +342,10 @@ jobs:
           echo 'CRASH1_ANDROID5_APK_INSTALL_OK'
           echo 'CRASH1_ANDROID5_APK_LAUNCH_OK'
 
-      - name: Stop Android 5.1 QEMU2 emulator
+      - name: Stop Android 5.1 QEMU1 emulator cleanly
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/crash1-apk-api22-qemu2.pid" ]; then
-            kill "$(cat "$RUNNER_TEMP/crash1-apk-api22-qemu2.pid")" 2>/dev/null || true
+          if [ -f "$RUNNER_TEMP/crash1-apk-api22-qemu1.pid" ]; then
+            adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$(cat "$RUNNER_TEMP/crash1-apk-api22-qemu1.pid")" 2>/dev/null || true
           fi
 
