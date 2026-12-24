@@ -57,6 +57,13 @@ class Crash3AndroidProjectTests(unittest.TestCase):
         self.assertIn("DISC_CUE_NAME", source)
         self.assertIn("CUE_FILE", source)
         self.assertIn("discReady()", source)
+        self.assertIn('new File(gameRoot, "game.toml")', source)
+        self.assertIn('new File(gameRoot, "disc.importing")', source)
+        self.assertIn("discReady(staging)", source)
+        self.assertIn("renameTo(backup)", source)
+        bios_import = source.split("private String importBios", 1)[1].split("private String importDisc", 1)[0]
+        self.assertIn("new File(gameRoot, BIOS_RELATIVE_PATH)", bios_import)
+        self.assertNotIn("new File(getFilesDir(), BIOS_RELATIVE_PATH)", bios_import)
         self.assertIn("getAssets().open(\"game.toml\")", source)
         self.assertIn("match.group(1) != null ? match.group(1) : match.group(2)", source)
 
