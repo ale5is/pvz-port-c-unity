@@ -280,7 +280,7 @@ jobs:
             -avd crash1-api22-armv7 \
             -verbose -no-window -no-accel -no-audio -no-boot-anim \
             -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect \
-            -qemu -cpu cortex-a7 \
+            -qemu -cpu cortex-a7,neon=on \
             > "$RUNNER_TEMP/crash1-apk-api22-qemu2.log" 2>&1 &
           EMU_PID=$!
           echo "$EMU_PID" > "$RUNNER_TEMP/crash1-apk-api22-qemu2.pid"
