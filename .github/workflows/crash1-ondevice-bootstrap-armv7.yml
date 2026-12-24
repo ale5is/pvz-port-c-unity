@@ -8,7 +8,7 @@ on:
     paths:
       - '.github/workflows/crash1-ondevice-bootstrap-armv7.yml'
       - '.github/workflows/crash1-ondevice-tools-armv7.yml'
-      - '.github/workflows/crash1-ondevice-clang-armv7.yml'
+      - '.github/workflows/crash1-ondevice-clang-armv7.yml'\n      - '.github/actions/crash1-android22-env/**'
       - 'ports/crash-android5/patches/**'
       - 'ports/crash-android5/scripts/**'
       - 'ports/crash-android5/crash1-sdl2-android/**'
@@ -17,7 +17,7 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  actions: write
 
 jobs:
   build-tools:
@@ -61,15 +61,8 @@ jobs:
             git -C build/ps1-recomp apply --unidiff-zero "$GITHUB_WORKSPACE/ports/crash-android5/patches/$patch"
           done
 
-      - uses: android-actions/setup-android@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Install Android API 22 NDK and Gradle build tools
-        run: sdkmanager 'platforms;android-34' 'ndk;28.2.13676358' 'cmake;3.22.1' 'build-tools;34.0.0'
+      - name: Restore reusable Android 5.1 environment
+        uses: ./.github/actions/crash1-android22-env
 
       - name: Configure dynamic-module ARMv7 GLES2 runtime
         run: |
