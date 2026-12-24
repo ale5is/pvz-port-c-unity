@@ -169,6 +169,23 @@ jobs:
           grep -q 'android.permission.WRITE_EXTERNAL_STORAGE' "$MANIFEST"
           grep -q 'android:maxSdkVersion="28"' "$MANIFEST"
 
+      - name: Verify Android 5.1 virtual controls use the existing SDL input bridge
+        run: |
+          set -euo pipefail
+          CONTROLS=ports/crash-android5/crash1-sdl2-android/app/src/main/java/org/libsdl/app/Crash1TouchControlsView.java
+          ACTIVITY=ports/crash-android5/crash1-sdl2-android/app/src/main/java/org/libsdl/app/Crash1Activity.java
+          test -s "$CONTROLS"
+          grep -q 'SDLActivity.onNativeKeyDown(keyCode)' "$CONTROLS"
+          grep -q 'SDLActivity.onNativeKeyUp(keyCode)' "$CONTROLS"
+          grep -q 'MotionEvent.ACTION_POINTER_DOWN' "$CONTROLS"
+          grep -q 'MotionEvent.ACTION_POINTER_UP' "$CONTROLS"
+          grep -q 'MotionEvent.ACTION_CANCEL' "$CONTROLS"
+          grep -q 'KEYCODE_DPAD_UP' "$CONTROLS"
+          grep -q 'KEYCODE_Z' "$CONTROLS"
+          grep -q 'KEYCODE_A' "$CONTROLS"
+          grep -q 'KEYCODE_ENTER' "$CONTROLS"
+          grep -q 'new Crash1TouchControlsView(this)' "$ACTIVITY"
+
       - name: Assemble install-first Android 5.1 bootstrap APK
         run: |
           cd build/crash1-android
