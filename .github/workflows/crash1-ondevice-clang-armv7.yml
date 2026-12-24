@@ -329,18 +329,18 @@ jobs:
       - name: Restore reusable Android 5.1 environment
         uses: ./.github/actions/crash1-android22-env
 
-      - name: Boot API 22 ARMv7 AVD with verified QEMU2
+      - name: Boot API 22 ARMv7 AVD with verified QEMU1 classic engine
         run: |
           set -euo pipefail
           adb start-server
-          env LD_LIBRARY_PATH="$CRASH1_QEMU2_LIBS" "$CRASH1_QEMU2_EMULATOR" \
-            -avd crash1-api22-armv7 \
-            -verbose -no-window -no-accel -no-audio -no-boot-anim \
+          env LD_LIBRARY_PATH="$CRASH1_EMULATOR_LIBS" "$CRASH1_EMULATOR" \
+            -engine classic -avd crash1-api22-armv7 \
+            -verbose -no-window -no-audio -no-boot-anim \
             -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect \
             -qemu -cpu cortex-a9 \
-            > "$RUNNER_TEMP/crash1-api22-qemu2.log" 2>&1 &
+            > "$RUNNER_TEMP/crash1-api22-qemu1.log" 2>&1 &
           EMU_PID=$!
-          echo "$EMU_PID" > "$RUNNER_TEMP/crash1-api22-qemu2.pid"
+          echo "$EMU_PID" > "$RUNNER_TEMP/crash1-api22-qemu1.pid"
           READY=0
           for attempt in $(seq 1 60); do
             if adb devices | grep -q 'emulator-5554.*device'; then READY=1; break; fi
@@ -348,7 +348,7 @@ jobs:
             sleep 5
           done
           if [ "$READY" != 1 ]; then
-            cat "$RUNNER_TEMP/crash1-api22-qemu2.log"
+            cat "$RUNNER_TEMP/crash1-api22-qemu1.log"
             adb devices -l
             exit 1
           fi
@@ -362,7 +362,7 @@ jobs:
             sleep 5
           done
           if [ "$BOOTED" != 1 ]; then
-            cat "$RUNNER_TEMP/crash1-api22-qemu2.log"
+            cat "$RUNNER_TEMP/crash1-api22-qemu1.log"
             adb -s emulator-5554 shell getprop ro.build.version.sdk || true
             exit 1
           fi
@@ -586,9 +586,9 @@ jobs:
           grep -q 'Class:.*ELF32' "$RUNNER_TEMP/crash1-api22-module-fixture.header"
           grep -q 'Machine:.*ARM' "$RUNNER_TEMP/crash1-api22-module-fixture.header"
 
-      - name: Stop Android 5.1 QEMU2 emulator
+      - name: Stop Android 5.1 QEMU1 emulator cleanly
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/crash1-api22-qemu2.pid" ]; then
-            kill "$(cat "$RUNNER_TEMP/crash1-api22-qemu2.pid")" 2>/dev/null || true
+          if [ -f "$RUNNER_TEMP/crash1-api22-qemu1.pid" ]; then
+            adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$(cat "$RUNNER_TEMP/crash1-api22-qemu1.pid")" 2>/dev/null || true
           fi
