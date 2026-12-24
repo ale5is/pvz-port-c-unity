@@ -72,6 +72,7 @@ runs:
         AVD_ROOT="$HOME/.android/avd"
         AVD_DIR="$AVD_ROOT/crash1-api22-armv7.avd"
         EMU="$SDK/emulator-29.0.11"
+        LEGACY_ROOT="$SDK/emulator-classic-28.0.25"
         IMAGE="$SDK/system-images/android-22/google_apis/armeabi-v7a"
 
         if pgrep -af '[e]mulator.*crash1-api22-armv7'; then
