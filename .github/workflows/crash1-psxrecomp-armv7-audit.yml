@@ -407,14 +407,16 @@ jobs:
       - name: Verify and pin the Crash 1 Gradle distribution
         run: |
           set -euo pipefail
-          PROPERTIES=build/tomba-android/gradle/wrapper/gradle-wrapper.properties
-          WRAPPER=build/tomba-android/gradle/wrapper/gradle-wrapper.jar
+          ROOT=build/tomba-android/template/android
+          PROPERTIES="$ROOT/gradle/wrapper/gradle-wrapper.properties"
+          WRAPPER="$ROOT/gradle/wrapper/gradle-wrapper.jar"
           test -s "$PROPERTIES"
           test -s "$WRAPPER"
-          grep -Fqx 'distributionUrl=https\://services.gradle.org/distributions/gradle-8.1.1-bin.zip' "$PROPERTIES"
+          grep -Fqx 'distributionUrl=https\\://services.gradle.org/distributions/gradle-8.12-bin.zip' "$PROPERTIES"
+          printf '%s  %s\n' '2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046' "$WRAPPER" | sha256sum --check --status
           sed -i '/^distributionSha256Sum=/d' "$PROPERTIES"
-          sed -i '/^distributionUrl=/a distributionSha256Sum=e111cb9948407e26351227dabce49822fb88c37ee72f1d1582a69c68af2e702f' "$PROPERTIES"
+          sed -i '/^distributionUrl=/a distributionSha256Sum=7a00d51fb93147819aab76024feece20b6b84e420694101f276be952e08bef03' "$PROPERTIES"
 
       - name: Compile patched Crash 1 Android Java sources without requiring an emulator
-        working-directory: build/tomba-android
+        working-directory: build/tomba-android/template/android
         run: ./gradlew --no-daemon --stacktrace :app:compileDebugJavaWithJavac
