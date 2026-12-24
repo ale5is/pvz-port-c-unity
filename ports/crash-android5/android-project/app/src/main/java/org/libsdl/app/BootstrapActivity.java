@@ -646,7 +646,7 @@ public final class BootstrapActivity extends Activity {
         String savedAt = exportFailureReport(pendingLogName, report);
 
         TextView details = new TextView(this);
-        details.setText(message + "\n\n" + (savedAt == null
+        details.setText("Stage: " + stage + "\n\n" + message + "\n\n" + (savedAt == null
                 ? "The report is available to copy. Saving to Downloads may require storage permission."
                 : "Log saved: " + savedAt));
         details.setTextIsSelectable(true);
