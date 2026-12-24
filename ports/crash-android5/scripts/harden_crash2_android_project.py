@@ -502,7 +502,7 @@ def main() -> None:
     replace_once(
         build_service,
         "    private volatile boolean cancelled;\n",
-        "    private volatile boolean cancelled;\n    private volatile boolean running;\n",
+        "    private volatile boolean cancelled;\n    private volatile boolean running;\n    private volatile int latestStartId;\n",
     )
     replace_once(
         build_service,
@@ -595,9 +595,9 @@ def main() -> None:
             }
             update("Stopped", message, true, false);
         } finally {
-            running = false;
             stopForeground(true);
-            stopSelfResult(startId);
+            stopSelfResult(latestStartId);
+            running = false;
 """,
     )
     replace_once(
@@ -613,6 +613,17 @@ def main() -> None:
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+""",
+    )
+
+    replace_once(
+        build_service,
+        """    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) return START_NOT_STICKY;
+""",
+        """    public int onStartCommand(Intent intent, int flags, int startId) {
+        latestStartId = startId;
+        if (intent == null) return START_NOT_STICKY;
 """,
     )
 
