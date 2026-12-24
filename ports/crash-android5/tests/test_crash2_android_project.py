@@ -19,7 +19,7 @@ def main() -> None:
     build = (base / "BuildService.java").read_text(encoding="utf-8")
     gradle = (root / "android/app/build.gradle").read_text(encoding="utf-8")
 
-    require(disc, '\"(\\\\S+))\\\\s+\\\\S+\");', "quoted and unquoted CUE FILE names")
+    require(disc, "fileMatcher.group(1) != null ? fileMatcher.group(1) : fileMatcher.group(2)", "quoted and unquoted CUE FILE names")
     require(disc, "Set<String> uniqueNames = new HashSet<>();", "duplicate disc filenames rejected")
     require(disc, "disc plus at least 3 GB", "disc import checks free space before copying")
     require(disc, "Disc import stopped to preserve 3 GB", "unknown-size imports enforce free space while streaming")
