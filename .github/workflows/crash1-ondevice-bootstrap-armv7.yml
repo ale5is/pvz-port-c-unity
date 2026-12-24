@@ -25,10 +25,20 @@ permissions:
   actions: write
 
 jobs:
+  prepare-android-environment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Warm and validate shared Android 5.1 environment cache
+        uses: ./.github/actions/crash1-android22-env
+
   build-tools:
+    needs: prepare-android-environment
     uses: ./.github/workflows/crash1-ondevice-tools-armv7.yml
 
   build-compiler:
+    needs: prepare-android-environment
     uses: ./.github/workflows/crash1-ondevice-clang-armv7.yml
 
   package-bootstrap:
