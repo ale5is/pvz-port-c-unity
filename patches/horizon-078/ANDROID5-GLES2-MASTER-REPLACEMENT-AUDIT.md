@@ -120,7 +120,7 @@ Remaining work:
 ## Deep source-level map — exact pinned files and call sites
 
 This section was checked against the complete pinned upstream files at
-`starling-client/starling@68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
+`horizon-rust/horizon@68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
 Line numbers below refer to that exact upstream revision, not to generated
 post-patch files. The repository stores patchers and validation scripts; the
 workflow fetches the upstream source into `$RUNNER_TEMP/horizon-078` and
@@ -576,7 +576,7 @@ run.
 This is the implementation specification, not another discovery checklist.
 Every row names the existing source boundary, the exact replacement surface,
 the required data flow, and its prerequisite. The upstream revision is fixed
-to `starling-client/starling@68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
+to `horizon-rust/horizon@68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
 Do not substitute a newer upstream revision without regenerating all anchors.
 
 ### 10.1 Ownership and dispatch — exact replacements
@@ -1084,7 +1084,7 @@ diagnostic APK as playable until every §11.3 blocker is resolved and the
 
 ## 12. Field-level replacement ledger against the pinned upstream Frame
 
-Source of truth: `starling-client/starling` revision
+Source of truth: `horizon-rust/horizon` revision
 `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`, file
 `crates/horizon-client-render/src/gfx.rs`, the complete `pub struct Frame<'a>`
 definition. This ledger names the original field, its required GLES2 consumer,
@@ -4305,7 +4305,7 @@ Audited branch head:
 `70220a1b8614350340b91d9b1ce8933bb8cc2214`.
 
 Pinned upstream remains:
-`starling-client/starling@68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
+`horizon-rust/horizon@68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
 
 Verified workflows at this head:
 
@@ -5251,7 +5251,7 @@ revision rather than the new live head.
 - Verified branch head: `eca9bcd94d46cb1c08c8bafb103cae4803fa1b9e`.
 - `upstream/horizon-078` is an ordinary tracked working snapshot with port overlays, not a gitlink.
 - `.gitmodules` contains only `sources/jade-horizon`; it has no Horizon entry.
-- The diagnostic workflow clones `starling-client/starling` and checks out
+- The diagnostic workflow clones `horizon-rust/horizon` and checks out
   `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29` directly. The earlier vendor
   import records `horizon-rust/horizon` as its source URL; the historical
   audit records both URLs resolving to the same commit object. Keep the pinned
@@ -5329,7 +5329,7 @@ revision is pinned to
 `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`; do not update it implicitly
 while preparing the GLES2 migration. The exact source URL used by the
 vendoring workflow is `https://github.com/horizon-rust/horizon.git`.
-Earlier references to `starling-client/starling` resolve the same pinned
+Earlier references to `horizon-rust/horizon` resolve the same pinned
 commit object, but the vendoring workflow's repository URL is the provenance
 to record for this copy.
 
@@ -6185,7 +6185,7 @@ The canonical pin is recorded in
 `android5-upstream-vendor.json`:
 
 - repository checked out by the diagnostic workflow:
-  `starling-client/starling`;
+  `horizon-rust/horizon`;
 - pinned Horizon 0.7.8 commit:
   `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`;
 - pinned upstream commit root tree:

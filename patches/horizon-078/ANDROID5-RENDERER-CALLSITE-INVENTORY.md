@@ -2,7 +2,7 @@
 
 Status: **historical pinned-upstream baseline inventory**. It is not the current integration status. The active native Game backend slot, Launcher → Loading → Game EGL Runtime transfer, live-readiness gate and ARMv7/API-22 build are recorded in `ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md` and `ANDROID5_MIGRATION_STATUS.md`; the clean-source ownership/readiness/build checks passed in GitHub #1991. The baseline callsites and constraints below remain useful for locating upstream code, but statements that the native backend/handoff are deferred are superseded.
 
-- Upstream: `starling-client/starling`
+- Upstream: `horizon-rust/horizon`
 - Revision: `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`
 - Local target branch: `port/android-5-low-end`
 - Target: Android 5.1 / API 22 / armeabi-v7a / GLES 2.0.

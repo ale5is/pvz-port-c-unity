@@ -4,7 +4,7 @@ Status (2026-12-23): the native EGL owner and Rust Runtime are integrated into t
 
 Sections below preserve the original pre-integration source audit. Statements that Launcher/Game handoff is unimplemented are historical and are superseded by the current status and the dated integration checkpoint at the end of this document.
 
-- Upstream: `starling-client/starling`
+- Upstream: `horizon-rust/horizon`
 - Revision: `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`
 - Target: Android 5.1 / API 22 / ARMv7 / GLES 2.0
 - Existing owner: Android `Launcher` before game start, then `Game`; both currently own the concrete wgpu `Renderer`.

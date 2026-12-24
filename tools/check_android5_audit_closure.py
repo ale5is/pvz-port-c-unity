@@ -944,7 +944,7 @@ def main() -> None:
     if source_job_header not in workflow:
         fail("missing Android 5 API-22 source-integration job")
     source_job = workflow.split(source_job_header, 1)[1]
-    if "name: Android 5 API-22 source integration and optional ARMv7 library build" not in source_job:
+    if "name: Android 5 API-22 source integration and optional ARMv7/x86 library builds" not in source_job:
         fail("the API-22 job must identify the native-library build as optional, not an APK or gameplay release")
     for target_setup in (
         'rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target armv7-linux-androideabi',
@@ -963,8 +963,9 @@ def main() -> None:
             fail(f"x86 emulator build must install and verify the target for Horizon's pinned Rust toolchain: {target_setup}")
     live_gate_at = source_job.find("tools/check_android5_live_renderer_integration.py")
     build_at = source_job.find("Build the ARMv7 API-22 Android native library (no APK)")
-    if live_gate_at < 0 or build_at < 0 or build_at < live_gate_at:
-        fail("the optional ARMv7 library build must run only after the live-renderer source gate")
+    x86_build_at = source_job.find("Build the x86 API-22 Android native library for emulator testing (no APK)")
+    if live_gate_at < 0 or build_at < 0 or build_at < live_gate_at or x86_build_at < live_gate_at:
+        fail("the optional ARMv7/x86 library builds must run only after the live-renderer source gate")
     live_gate_start = source_job.find("- name: Check live GLES2 integration readiness (non-blocking for compile)")
     live_gate_end = source_job.find("\n      - name:", live_gate_start + 1) if live_gate_start >= 0 else -1
     live_gate_step = source_job[live_gate_start:live_gate_end] if live_gate_start >= 0 and live_gate_end > live_gate_start else ""
@@ -972,8 +973,10 @@ def main() -> None:
         fail("the live-renderer gate must remain fail-closed but non-blocking for compile validation")
     if "steps.live_renderer_gate.outcome == 'failure'" not in source_job or "Report incomplete live GLES2 integration without blocking compile" not in source_job:
         fail("the compile workflow must report, not hide, an incomplete live GLES2 integration gate")
-    if "VALIDATION_MODE: static-only" not in source_job or "VALIDATION_MODE=armv7-api22-library" not in source_job:
-        fail("pushes must remain static-only while an explicitly requested library build reports its own mode")
+    if ("VALIDATION_MODE: static-only" not in source_job
+            or "VALIDATION_MODE=armv7-api22-library" not in source_job
+            or "VALIDATION_MODE=x86-api22-emulator-library" not in source_job):
+        fail("pushes must remain static-only while explicitly requested ARMv7/x86 library builds report their own modes")
     apk_build_markers = (
         "assembleDebug", "assembleRelease", "assembleDebugAndroidTest",
         "name: Build diagnostic APK",
@@ -1139,7 +1142,7 @@ def main() -> None:
             fail(f"{schema_path.name} is pinned to a different upstream commit")
     if vendor.get("repository") not in (ROOT / "UPSTREAM.md").read_text(encoding="utf-8"):
         fail("UPSTREAM.md does not record the canonical source repository")
-    if "https://github.com/starling-client/starling" not in workflow:
+    if "https://github.com/horizon-rust/horizon" not in workflow:
         fail("diagnostic workflow does not clone the canonical pinned source repository")
     gitmodules = (ROOT / ".gitmodules").read_text(encoding="utf-8")
     if "upstream/horizon-078" in gitmodules:

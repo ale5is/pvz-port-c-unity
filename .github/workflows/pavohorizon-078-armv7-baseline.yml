@@ -49,7 +49,7 @@ jobs:
       - name: Fetch exact Horizon Android 0.7.8 source
         run: |
           set -euo pipefail
-          git clone --filter=blob:none https://github.com/starling-client/starling.git "$RUNNER_TEMP/horizon-078"
+          git clone --filter=blob:none https://github.com/horizon-rust/horizon.git "$RUNNER_TEMP/horizon-078"
           git -C "$RUNNER_TEMP/horizon-078" checkout --detach "$HORIZON_REV"
           test "$(git -C "$RUNNER_TEMP/horizon-078" rev-parse HEAD)" = "$HORIZON_REV"
 

@@ -28,8 +28,8 @@
     "size": 38031580
   },
   "sources": {
-    "research_repository": "https://github.com/starling-client/starling",
-    "research_branch": "starling",
+    "research_repository": "https://github.com/horizon-rust/horizon",
+    "research_branch": "pinned-commit",
     "research_lock_path": "research-lock.json"
   }
 }

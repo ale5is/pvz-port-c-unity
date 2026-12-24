@@ -68,7 +68,7 @@ jobs:
       - name: Checkout pinned upstream source for exact Frame schema verification
         run: |
           rm -rf /tmp/pavo-horizon-upstream
-          git clone --filter=blob:none --no-checkout https://github.com/starling-client/starling.git /tmp/pavo-horizon-upstream
+          git clone --filter=blob:none --no-checkout https://github.com/horizon-rust/horizon.git /tmp/pavo-horizon-upstream
           git -C /tmp/pavo-horizon-upstream checkout --detach 68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29
       - uses: actions/setup-python@v5
         with:
@@ -276,7 +276,7 @@ jobs:
 
   armv7-api22:
     if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}
-    name: Android 5 API-22 source integration and optional ARMv7 library build
+    name: Android 5 API-22 source integration and optional ARMv7/x86 library builds
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
@@ -305,7 +305,7 @@ jobs:
       - name: Fetch exact Horizon Android 0.7.8 source
         run: |
           set -euo pipefail
-          git clone --filter=blob:none https://github.com/starling-client/starling.git "$RUNNER_TEMP/horizon-078"
+          git clone --filter=blob:none https://github.com/horizon-rust/horizon.git "$RUNNER_TEMP/horizon-078"
           git -C "$RUNNER_TEMP/horizon-078" checkout --detach "$HORIZON_REV"
           test "$(git -C "$RUNNER_TEMP/horizon-078" rev-parse HEAD)" = "$HORIZON_REV"
 
@@ -834,6 +834,7 @@ jobs:
           echo "CC_i686_linux_android=$TOOLCHAIN/i686-linux-android22-clang" >> "$GITHUB_ENV"
           echo "CXX_i686_linux_android=$TOOLCHAIN/i686-linux-android22-clang++" >> "$GITHUB_ENV"
           echo "AR_i686_linux_android=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
+          echo "VALIDATION_MODE=x86-api22-emulator-library" >> "$GITHUB_ENV"
 
       - name: Build the x86 API-22 Android native library for emulator testing (no APK)
         if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[x86-api22-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_x86_library)
@@ -880,9 +881,8 @@ jobs:
           retention-days: 14
 
       # The marker is intentionally required on push: ordinary source/docs updates
-      # stay static-only; a commit carrying [armv7-validation] opts into the NDK build.
-      # Keep the ARMv7 artifact opt-in explicit so clean-source checks cannot be
-      # mistaken for a native cross-compile or an APK build.
+      # stay static-only; explicit ARMv7 or x86 markers opt into a native library build.
+      # Neither artifact is an APK or proof of device gameplay.
       - name: Install API-22 NDK and Rust ARMv7 target for the explicitly requested library build
         if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)
         uses: android-actions/setup-android@v3
@@ -976,6 +976,6 @@ jobs:
             echo "- Upstream source revision: \`$HORIZON_REV\`"
             echo "- Workspace: temporary checkout at \`$RUNNER_TEMP/horizon-078\`"
             echo "- Scope: full configured patcher sequence; upstream-source validators receive that checkout, while patcher self-tests use isolated fixtures."
-            echo "- Build scope: optional ARMv7/API-22 native library only; no APK is built by this workflow."
+            echo "- Build scope: optional ARMv7 or x86/API-22 native library only; no APK is built by this workflow."
             echo "- Not performed: APK packaging or device/emulator testing."
           } >> "$GITHUB_STEP_SUMMARY"

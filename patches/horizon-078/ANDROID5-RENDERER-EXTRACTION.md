@@ -2,7 +2,7 @@
 
 Status (2026-12-23): **the Game-facing backend API and native GLES2 Game backend are integrated on Android; desktop WGPU remains intact.** The renderer crate still retains WGPU types/dependencies for shared and desktop consumers, and GLES2 does not implement every optional Frame/shader-pack feature. The API-22 source/live-renderer gates passed in #1987; the ARMv7 native library was built in #1984. No APK or device gameplay test is established.
 
-Upstream is pinned to `starling-client/starling` at `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
+Upstream is pinned to `horizon-rust/horizon` at `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
 
 ## What is already separated
 

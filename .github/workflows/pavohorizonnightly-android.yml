@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 180
     env:
       HORIZON_REV: 9ade5838fb9c2e89c85a914016adcc8ab5faa4b3
-      STARLING_REV: 5432370d573642041585c69b40fb045b27133488
+      HORIZON_ANDROID_REV: 5432370d573642041585c69b40fb045b27133488
       MIXINS_REV: 5a64af938ec86b00d53d16a408aabc0038fb3e57
       CARGO_BUILD_JOBS: 2
       CARGO_INCREMENTAL: 0
@@ -46,7 +46,7 @@ jobs:
           rustc --version
           cargo ndk --version
 
-      - name: Fetch Horizon Nightly and Starling Android integration
+      - name: Fetch official Horizon Nightly and Android integration
         id: merge
         shell: bash
         run: |
@@ -59,7 +59,7 @@ jobs:
           git -C "$work" checkout --detach "$HORIZON_REV"
           test "$(git -C "$work" rev-parse HEAD)" = "$HORIZON_REV"
 
-          git -C "$work" fetch --no-tags https://github.com/starling-client/starling.git "$STARLING_REV"
+          git -C "$work" fetch --no-tags https://github.com/horizon-rust/horizon.git "$HORIZON_ANDROID_REV"
           git -C "$work" config user.name "PavoHorizonNightly CI"
           git -C "$work" config user.email "actions@users.noreply.github.com"
 
@@ -74,7 +74,7 @@ jobs:
               echo "### Android integration merge blocked"
               echo
               echo "Horizon: $HORIZON_REV"
-              echo "Starling: $STARLING_REV"
+              echo "Horizon Android: $HORIZON_ANDROID_REV"
               echo
               echo "Conflicting paths: $(wc -l < "$report/conflicts.txt")"
               echo
@@ -164,8 +164,8 @@ jobs:
 
           sha256sum dist/PavoHorizonNightly.apk > dist/SHA256SUMS.txt
           cp "$RUNNER_TEMP/horizon/LICENCE" dist/LICENCE.txt 2>/dev/null || cp "$RUNNER_TEMP/horizon/LICENSE" dist/LICENSE.txt
-          printf 'Horizon revision: %s\nStarling integration: %s\nMixins: %s\nMerge commit: %s\nProfile: fast\nABI: arm64-v8a\nPackage: dev.pavo.horizonnightly\n' \
-            "$HORIZON_REV" "$STARLING_REV" "$MIXINS_REV" "$(git -C "$RUNNER_TEMP/horizon" rev-parse HEAD)" > dist/BUILD.txt
+          printf 'Horizon revision: %s\nHorizon Android integration: %s\nMixins: %s\nMerge commit: %s\nProfile: fast\nABI: arm64-v8a\nPackage: dev.pavo.horizonnightly\n' \
+            "$HORIZON_REV" "$HORIZON_ANDROID_REV" "$MIXINS_REV" "$(git -C "$RUNNER_TEMP/horizon" rev-parse HEAD)" > dist/BUILD.txt
           cat dist/SHA256SUMS.txt
           ls -lh dist/PavoHorizonNightly.apk
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boot the API-22 diagnostic directly through the native EGL/GLES2 owner."""
+"""Keep the EGL probe available while booting the GLES2-native launcher by default."""
 from pathlib import Path
 import sys
 
@@ -155,20 +155,25 @@ old_run = '''    let mut launcher = launcher::Launcher::new(home.clone());
     let result = android_event_loop()
         .map_err(|e| -> Box<dyn std::error::Error> { e.into() })
         .and_then(|events| events.run_app(&mut launcher).map_err(Into::into));'''
-new_run = '''    // API-22 diagnostic build: validate native EGL/GLES2 before attempting
-    // to construct Horizon's incompatible wgpu loading renderer.
-    let mut probe = gles2_probe::Probe::default();
+new_run = '''    // API-22 uses the native GLES2 launcher/game backend. Keep the minimal
+    // EGL probe behind an explicit private marker for diagnostics only.
     let result = android_event_loop()
         .map_err(|e| -> Box<dyn std::error::Error> { e.into() })
-        .and_then(|events| events.run_app(&mut probe).map_err(Into::into));'''
+        .and_then(|events| {
+            if home.join(".pavo-gles2-probe").is_file() {
+                let mut probe = gles2_probe::Probe::default();
+                events.run_app(&mut probe).map_err(Into::into)
+            } else {
+                let mut launcher = launcher::Launcher::new(home.clone());
+                events.run_app(&mut launcher).map_err(Into::into)
+            }
+        });'''
 if old_run in main_text:
     main_text = main_text.replace(old_run, new_run)
 elif new_run not in main_text:
     raise SystemExit("Could not uniquely replace Android Launcher startup with the native GLES2 probe")
-if "drop(launcher);" in main_text:
-    main_text = main_text.replace("drop(launcher);", "drop(probe);")
-elif "drop(probe);" not in main_text:
-    raise SystemExit("Could not locate Android event-loop owner cleanup")
+main_text = main_text.replace("    drop(launcher);\n", "")
+main_text = main_text.replace("    drop(probe);\n", "")
 main.write_text(main_text, encoding="utf-8")
 
-print("Installed native EGL/GLES2 probe bootstrap; the API-22 diagnostic now bypasses wgpu startup.")
+print("Installed the native EGL/GLES2 probe as an opt-in diagnostic; normal API-22 startup now uses the GLES2 launcher.")

@@ -12,7 +12,7 @@ surface lifecycle, terrain uploads and LOD operations. World rendering remains
 fail-closed for unsupported Frame families; this is a partial renderer, not a
 claim of playable gameplay or full WGPU parity.
 
-Pinned source: Starling `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
+Pinned source: official Horizon `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
 
 ## Why the existing terrain upload API is not enough
 

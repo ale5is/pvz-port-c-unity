@@ -1,14 +1,13 @@
 {
   "schema_version": 1,
   "component": "Horizon Android 0.7.8",
-  "tag": "v0.7.8",
-  "repository": "https://github.com/starling-client/starling",
-  "historical_vendor_repository": "https://github.com/horizon-rust/horizon",
+  "repository": "https://github.com/horizon-rust/horizon",
   "commit": "68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29",
   "upstream_git_tree": "b7d09a67bb39b52ae14643e753e0982767c293a0",
   "vendored_path": "upstream/horizon-078",
   "vendored_mode": "ordinary-tracked-working-snapshot-with-port-overlays-not-submodule",
   "vendored_git_tree": "879ec2108738bc4ca9135ba8329d7de3fe7c3018",
   "vendored_file_count": 4579,
-  "provenance_note": "The diagnostic workflow verifies a clean starling-client/starling checkout at the pinned commit and upstream root tree. The tracked upstream/horizon-078 directory is a reproducible port working snapshot, not a byte-identical upstream clone: it contains 50 port-only files and 67 modified upstream files. Its own subtree hash and tracked file count are recorded separately."
+  "provenance_note": "The diagnostic workflow verifies a clean horizon-rust/horizon checkout at the pinned commit and upstream root tree. The tracked upstream/horizon-078 directory is a reproducible port working snapshot, not a byte-identical upstream clone: it contains 50 port-only files and 67 modified upstream files. Its own subtree hash and tracked file count are recorded separately.",
+  "version_label": "0.7.8"
 }

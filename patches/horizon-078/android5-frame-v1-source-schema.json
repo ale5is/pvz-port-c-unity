@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "upstream_repository": "starling-client/starling",
+  "upstream_repository": "horizon-rust/horizon",
   "upstream_commit": "68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29",
   "source_path": "crates/horizon-client-render/src/gfx.rs",
   "source_declaration": "pub struct Frame<'a>",

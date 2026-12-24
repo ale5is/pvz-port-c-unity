@@ -4,7 +4,7 @@ Status (2026-12-23): the native GLES2 backend is selected by Android Launcher/Lo
 
 The implementation notes below began as a pre-integration prototype audit. Statements that the Runtime was not yet selected or called by Game describe that earlier checkpoint and are superseded by the current status above and the dated integration records at the end of this file.
 
-Pinned upstream source: `starling-client/starling` at `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
+Pinned upstream source: `horizon-rust/horizon` at `68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29`.
 
 Target profile: Android 5.1 / API 22, armeabi-v7a, MT5861 / Mali-450 MP, OpenGL ES 2.0, GLSL ES 1.00, approximately 1 GiB RAM, 1280x720.
 

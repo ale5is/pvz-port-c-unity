@@ -54,13 +54,15 @@ def workflow_contract_blockers(diagnostic_workflow: str) -> list[str]:
         or "armv7a-linux-androideabi22-clang" not in diagnostic_workflow
         or "i686-linux-android22-clang" not in diagnostic_workflow
         or "VALIDATION_MODE=armv7-api22-library" not in diagnostic_workflow
+        or "VALIDATION_MODE=x86-api22-emulator-library" not in diagnostic_workflow
     ):
-        blockers.append("The authorized ARMv7 build must install the NDK API-22 toolchain and report its build mode")
+        blockers.append("The authorized ARMv7/x86 builds must install the NDK API-22 toolchains and report their build modes")
 
     live_gate_at = diagnostic_workflow.find("tools/check_android5_live_renderer_integration.py")
     armv7_build_at = diagnostic_workflow.find("Build the ARMv7 API-22 Android native library (no APK)")
-    if live_gate_at < 0 or armv7_build_at < 0 or armv7_build_at < live_gate_at:
-        blockers.append("ARMv7 compilation must occur only after the complete static live-renderer gate")
+    x86_build_at = diagnostic_workflow.find("Build the x86 API-22 Android native library for emulator testing (no APK)")
+    if live_gate_at < 0 or armv7_build_at < 0 or armv7_build_at < live_gate_at or x86_build_at < live_gate_at:
+        blockers.append("ARMv7/x86 compilation must occur only after the complete static live-renderer gate")
     game_host_compile_at = diagnostic_workflow.find(game_host_compile_step)
     game_host_compile_command_at = diagnostic_workflow.find(game_host_compile_command)
     if (
@@ -68,8 +70,10 @@ def workflow_contract_blockers(diagnostic_workflow: str) -> list[str]:
         or game_host_compile_command_at < game_host_compile_at
         or game_host_compile_at > armv7_build_at
         or game_host_compile_command_at > armv7_build_at
+        or game_host_compile_at > x86_build_at
+        or game_host_compile_command_at > x86_build_at
     ):
-        blockers.append("The complete Game WGPU consumer boundary must compile after all Game adapter patchers and the live gate, before ARMv7 cross-compilation")
+        blockers.append("The complete Game WGPU consumer boundary must compile after all Game adapter patchers and the live gate, before ARMv7/x86 cross-compilation")
 
     if "gradle" in diagnostic_workflow.lower() and "Build API-22 ARMv7 diagnostic APK" in diagnostic_workflow:
         blockers.append("The source-validation workflow must not build or package an APK")

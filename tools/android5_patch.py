@@ -125,6 +125,38 @@ replace_once(
     "Declare narrator unavailable on Android API 22 without adding an incompatible TTS dependency",
 )
 
+catalog = root / "crates/horizon-client/src/android/catalog.rs"
+replace_once(
+    catalog,
+    """        if cfg!(target_pointer_width = "32") && value.get("renderer").is_none() {
+            config.renderer = RendererMode::VulkanCompatibility;
+        }
+""",
+    """        // Android 5's native backend is GLES2. Do not enter the WGPU/Vulkan
+        // launcher path on API 22, even when an older profile saved that mode.
+        if cfg!(feature = "android5-low-memory") {
+            config.renderer = RendererMode::OpenGl;
+        } else if cfg!(target_pointer_width = "32") && value.get("renderer").is_none() {
+            config.renderer = RendererMode::VulkanCompatibility;
+        }
+""",
+    "Force the API-22 launcher and game to use the native GLES2 backend",
+)
+replace_once(
+    catalog,
+    "        if value.get(\"renderer\").is_none() && value[\"gpu_batching\"].as_bool() == Some(true) {\n",
+    "        if !cfg!(feature = \"android5-low-memory\") && value.get(\"renderer\").is_none() && value[\"gpu_batching\"].as_bool() == Some(true) {\n",
+    "Keep legacy GPU batching from overriding the API-22 GLES2 backend",
+)
+
+launcher = root / "crates/horizon-client/src/android/launcher.rs"
+replace_once(
+    launcher,
+    "        if horizon_client::android_runtime::graphics_startup::recover(&home) {\n",
+    "        if !cfg!(feature = \"android5-low-memory\")\n            && horizon_client::android_runtime::graphics_startup::recover(&home)\n        {\n",
+    "Do not select Vulkan crash recovery in the API-22 GLES2 launcher",
+)
 
 
-print("Applied Android 5 API-22 patch (SAF API 26 removed; OpenSL ES audio feature enabled; narrator explicitly unavailable; GLES2 required; HUD atlas capped at 2048px; libc++ packaged; Android API-22 getifaddrs shim linked).")
+
+print("Applied Android 5 API-22 patch (SAF API 26 removed; OpenSL ES audio; narrator explicitly unavailable; GLES2 required and selected by default; HUD atlas capped at 2048px; libc++ packaged; Android API-22 getifaddrs shim linked).")
