@@ -1107,6 +1107,12 @@ public final class BootstrapActivity extends Activity {
         String expectedInputs = CLANG_VERSION + "\n" + MODULE_BUILD_VERSION + "\n"
             + sourceSha + "\n" + sha256File(config)
             + "\n" + sha256File(wrapper) + "\n" + runtimeLinkFingerprint();
+        File backup = new File(gameRoot, "libcrash1game.so.previous");
+        File markerTemp = new File(gameRoot, "libcrash1game.so.sha256.new");
+        File markerBackup = new File(gameRoot, "libcrash1game.so.sha256.previous");
+        if (!recoverModuleSwap(module, marker, backup, markerTemp, markerBackup, expectedInputs)) {
+            return "Could not recover the previous game module safely.";
+        }
         if (module.isFile() && module.length() > 0 && verifyArmElf32(module)
                 && marker.isFile()
                 && readText(marker).equals(expectedInputs + sha256File(module) + "\n")) return null;
@@ -1213,10 +1219,8 @@ public final class BootstrapActivity extends Activity {
             return "Clang++ did not produce a valid 32-bit ARM game module.\n" + readTail(log);
         }
 
-        File backup = new File(gameRoot, "libcrash1game.so.previous");
-        File markerTemp = new File(gameRoot, "libcrash1game.so.sha256.new");
-        File markerBackup = new File(gameRoot, "libcrash1game.so.sha256.previous");
         deleteTree(backup);
+        deleteTree(markerBackup);
         deleteTree(markerBackup);
         String finalMarker = expectedInputs + sha256File(output) + "\n";
         writeTextAtomically(markerTemp, finalMarker);
@@ -1342,6 +1346,40 @@ public final class BootstrapActivity extends Activity {
         } else {
             copyAsset(assetPath, destination);
         }
+    }
+
+    private boolean recoverModuleSwap(File module, File marker, File backup,
+            File markerTemp, File markerBackup, String expectedInputs) throws Exception {
+        if (backup.exists()) {
+            if (!markerBackup.exists()) {
+                deleteTree(module);
+                if (!backup.renameTo(module)) return false;
+                deleteTree(markerTemp);
+                return true;
+            }
+            if (module.isFile() && marker.isFile()
+                    && readText(marker).equals(expectedInputs + sha256File(module) + "\n")) {
+                deleteTree(backup);
+                deleteTree(markerBackup);
+                deleteTree(markerTemp);
+                return true;
+            }
+            deleteTree(module);
+            deleteTree(marker);
+            if (!backup.renameTo(module)) return false;
+            if (!markerBackup.renameTo(marker)) return false;
+            deleteTree(markerTemp);
+            return true;
+        }
+        if (markerBackup.exists()) {
+            if (!marker.exists()) {
+                if (!markerBackup.renameTo(marker)) return false;
+            } else {
+                deleteTree(markerBackup);
+            }
+        }
+        deleteTree(markerTemp);
+        return true;
     }
 
     private void writeTextAtomically(File destination, String value) throws Exception {
