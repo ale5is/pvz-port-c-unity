@@ -18,6 +18,18 @@ shader = generated_shader_path.read_text(encoding="utf-8")
 build_rs = (root / "crates/horizon-android/build.rs").read_text(encoding="utf-8")
 if build_rs.count('.file(native.join("gles2_terrain_renderer.cpp"))') != 1:
     raise SystemExit("Android native build must compile the generated production GLES2 terrain/entity shader source")
+entity_draw_start = shader.find("bool Gles2TerrainRenderer::draw_entity_batch(")
+entity_draw_end = shader.find("bool Gles2TerrainRenderer::clear_depth_for_hand()", entity_draw_start)
+if min(entity_draw_start, entity_draw_end) < 0:
+    raise SystemExit("Generated production GLES2 shader is missing the entity material draw path")
+entity_draw = shader[entity_draw_start:entity_draw_end]
+if not re.search(
+    r"if\s*\(additive\)\s*\{.*?glBlendFunc\(GL_SRC_ALPHA, GL_ONE\);.*?\}\s*else\s*\{.*?"
+    r"glBlendFuncSeparate\(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,\s*GL_ONE, GL_ONE_MINUS_SRC_ALPHA\);",
+    entity_draw,
+    re.S,
+):
+    raise SystemExit("Generated production GLES2 entity shader must preserve additive blending and WGPU alpha-component blending")
 vanilla = (root / "crates/horizon-client-render/src/overlay.rs").read_text(encoding="utf-8")
 native_build = (repo / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
 beacon = (root / "crates/horizon-client-render/src/block_entity_render.rs").read_text(encoding="utf-8")
