@@ -399,7 +399,7 @@ jobs:
           adb -s emulator-5554 push "$RUNNER_TEMP/crash1-api22-baseline" \
             /data/local/tmp/crash1-api22-baseline
           adb -s emulator-5554 shell chmod 755 /data/local/tmp/crash1-api22-baseline
-          BASELINE_OUTPUT="$(adb -s emulator-5554 shell /data/local/tmp/crash1-api22-baseline | tr -d '\r')"
+          BASELINE_OUTPUT="$(adb -s emulator-5554 shell /data/local/tmp/crash1-api22-baseline 2>&1 | tr -d '\r')"
           echo "$BASELINE_OUTPUT"
           echo "$BASELINE_OUTPUT" | grep -q '^CRASH1_ARMV7_BASELINE_OK$'
 
