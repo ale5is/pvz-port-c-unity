@@ -462,7 +462,7 @@ index 44ee631..142f648 100644
 +      if (watchGlobals && (newCount % watchGlobalsEvery) == 0) {
 +        // Log the asynchronous load gate every second, not only on input changes.
 +        fmt::print(stderr,
-+                   "[load] owner=0x{:08X} queue=0x{:08X}/0x{:08X} sound_tick=0x{:08X} cd_sync=0x{:02X} cd_ready=0x{:02X}\\n",
++                   "[load] owner=0x{:08X} queue=0x{:08X}/0x{:08X} sound_tick=0x{:08X} cd_sync=0x{:02X} cd_ready=0x{:02X}\n",
 +                   memory.read32(0x8005CFB4u), memory.read32(0x8005CFA8u),
 +                   memory.read32(0x8005CFACu), memory.read32(0x80055918u),
 +                   memory.read8(0x8005587Cu), memory.read8(0x8005587Du));
