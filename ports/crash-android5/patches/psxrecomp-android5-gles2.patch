@@ -247,14 +247,12 @@ index 0000000..6bbe595
 +  currentH = std::clamp(currentH, 1, 480);
 +
 +  const Color16 *vram = gpu_.getDisplayVRAM();
-+  uint64_t activeNonzero = 0;
 +  for (int y = 0; y < currentH; ++y) {
 +    const uint32_t sy = (vramY + static_cast<uint32_t>(y)) % GPU::VRAM_HEIGHT;
 +    for (int x = 0; x < currentW; ++x) {
 +      const uint32_t sx =
 +          (vramX + static_cast<uint32_t>(x)) % GPU::VRAM_WIDTH;
 +      const uint16_t raw = vram[sy * GPU::VRAM_WIDTH + sx].raw;
-+      if (raw != 0) ++activeNonzero;
 +      const size_t dst =
 +          (static_cast<size_t>(y) * static_cast<size_t>(currentW) +
 +           static_cast<size_t>(x)) * 4;
@@ -270,6 +268,14 @@ index 0000000..6bbe595
 +
 +  static uint32_t diagnosticFrame = 0;
 +  if ((++diagnosticFrame % 120u) == 0u) {
++    uint64_t activeNonzero = 0;
++    for (int y = 0; y < currentH; ++y) {
++      const uint32_t sy = (vramY + static_cast<uint32_t>(y)) % GPU::VRAM_HEIGHT;
++      for (int x = 0; x < currentW; ++x) {
++        const uint32_t sx = (vramX + static_cast<uint32_t>(x)) % GPU::VRAM_WIDTH;
++        if (vram[sy * GPU::VRAM_WIDTH + sx].raw != 0) ++activeNonzero;
++      }
++    }
 +    uint64_t vramNonzero = 0;
 +    for (std::size_t i = 0; i < GPU::VRAM_WIDTH * GPU::VRAM_HEIGHT; ++i)
 +      if (vram[i].raw != 0) ++vramNonzero;
