@@ -21,6 +21,7 @@ def main() -> None:
     packs = (SOURCE / "crates/horizon-client/src/game/packs.rs").read_text(encoding="utf-8")
     server_packs = (SOURCE / "crates/horizon-client/src/game/server_packs.rs").read_text(encoding="utf-8")
     shaders = (SOURCE / "crates/horizon-client/src/game/native_shaders.rs").read_text(encoding="utf-8")
+    hud = (SOURCE / "crates/horizon-client-render/src/hud.rs").read_text(encoding="utf-8")
     shader_packs = (SOURCE / "crates/horizon-client/src/game/shader_packs.rs").read_text(encoding="utf-8")
     android = (SOURCE / "crates/horizon-android/Cargo.toml").read_text(encoding="utf-8")
     client = (SOURCE / "crates/horizon-client/Cargo.toml").read_text(encoding="utf-8")
@@ -28,6 +29,13 @@ def main() -> None:
     patcher = (ROOT / "patches/horizon-078/android5-sprite-policy.py").read_text(encoding="utf-8")
     native_patcher = (ROOT / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
     tests = sprites[sprites.index("#[cfg(test)]\nmod tests"):]
+
+    require('"horizon/ui-text".into(),\n            2047,\n            1024,\n            vec![0; 2047 * 1024 * 4]' in hud,
+            "Android 5 runtime UI text slot must leave the mobile atlas packing gutter")
+    require("android5_mobile_ui_text_slot_fits_the_2048px_atlas_with_gutter" in hud,
+            "mobile UI text slot needs a regression test at the GLES2 2048px limit")
+    require("GUI texture '{name}' ({image_width}x{image_height}) exceeds mobile atlas width {width}" in hud,
+            "mobile atlas width errors must identify the offending texture and dimensions")
 
     require("pub struct SpriteLoadPolicy" in sprites, "Sprites must receive an explicit immutable per-load policy")
     require("texture_budget_bytes: ANDROID5_TEXTURE_BUDGET_BYTES" in sprites

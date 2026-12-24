@@ -21,11 +21,8 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(workflow_contract_blockers(self.workflow), [])
 
     def test_armv7_feature_set_is_checked_exactly(self):
-        broken = self.workflow.replace(
-            "--features audio,android5-low-memory",
-            "--features audio",
-            1,
-        )
+        armv7 = "--target armv7-linux-androideabi --lib --no-default-features --features audio,android5-low-memory"
+        broken = self.workflow.replace(armv7, armv7.replace("--features audio,android5-low-memory", "--features audio"), 1)
         self.assertTrue(any("low-memory Android feature" in item for item in workflow_contract_blockers(broken)))
 
     def test_armv7_library_uses_optimized_release_profile(self):
@@ -36,7 +33,8 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn('echo "lto=thin"', self.workflow)
 
     def test_debug_profile_artifact_is_rejected(self):
-        broken = self.workflow.replace("build --release --manifest-path", "build --manifest-path", 1)
+        armv7 = "cargo \"+$RUST_TOOLCHAIN\" build --release --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi"
+        broken = self.workflow.replace(armv7, armv7.replace("build --release --manifest-path", "build --manifest-path"), 1)
         self.assertTrue(any("optimized release-profile" in item for item in workflow_contract_blockers(broken)))
 
     def test_native_library_artifact_upload_is_not_mistaken_for_apk_upload(self):

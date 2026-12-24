@@ -66,6 +66,26 @@ replace_once(
     "Package the Android NDK ARMv7 shared C++ runtime",
 )
 
+hud = root / "crates/horizon-client-render/src/hud.rs"
+replace_once(
+    hud,
+    "            \"horizon/ui-text\".into(),\n            2048,\n            1024,\n            vec![0; 2048 * 1024 * 4],\n",
+    "            \"horizon/ui-text\".into(),\n            2047,\n            1024,\n            vec![0; 2047 * 1024 * 4],\n",
+    "Leave the mobile atlas's required one-pixel packing gutter for the runtime UI text slot",
+)
+replace_once(
+    hud,
+    "            let Some((top, x, index, y)) = best else {\n                return Err(\"A GUI texture exceeds the mobile atlas width\".into());\n            };",
+    "            let Some((top, x, index, y)) = best else {\n                let (name, image_width, image_height, _) = images\n                    .iter()\n                    .find(|(_, image_width, _, _)| image_width.saturating_add(1) > width)\n                    .expect(\"mobile atlas has no image that fits its width\");\n                return Err(format!(\"GUI texture '{name}' ({image_width}x{image_height}) exceeds mobile atlas width {width}\").into());\n            };",
+    "Report the exact image and dimensions when a mobile atlas sprite cannot fit",
+)
+replace_once(
+    hud,
+    "    #[test]\n    fn mobile_atlas_retains_font_and_dynamic_slots() {",
+    "    #[test]\n    fn android5_mobile_ui_text_slot_fits_the_2048px_atlas_with_gutter() {\n        let images = vec![(\"horizon/ui-text\".into(), 2047, 1024, Vec::new())];\n        let (width, placements, bottom) = HudAtlas::mobile_layout(&images, 2048).unwrap();\n        assert_eq!(width, 2048);\n        assert_eq!(placements, vec![(0, 0)]);\n        assert_eq!(bottom, 1025);\n\n        let oversized = vec![(\"horizon/ui-text\".into(), 2048, 1024, Vec::new())];\n        let error = HudAtlas::mobile_layout(&oversized, 2048).unwrap_err();\n        assert!(error.to_string().contains(\"2048x1024\"));\n    }\n\n    #[test]\n    fn mobile_atlas_retains_font_and_dynamic_slots() {",
+    "Prove the Android 5 runtime text slot fits the 2048px atlas and reports oversize textures",
+)
+
 android_main = root / "crates/horizon-client/src/android_main.rs"
 replace_once(
     android_main,
