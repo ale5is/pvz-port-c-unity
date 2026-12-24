@@ -222,7 +222,15 @@ def main() -> None:
         deleteTree(staged);
         if (!staged.mkdirs()) throw new IOException("cannot create toolchain staging directory");
         int[] copied = {0};
-        copyTree(assets, "runtime-toolchain", staged, progress, copied);
+        try {
+            copyTree(assets, "runtime-toolchain", staged, progress, copied);
+        } catch (IOException error) {
+            try { deleteTree(staged); } catch (IOException ignored) { }
+            throw error;
+        } catch (RuntimeException error) {
+            try { deleteTree(staged); } catch (IOException ignored) { }
+            throw error;
+        }
         if (!markerMatches(staged, version)) {
             deleteTree(staged);
             throw new IOException("staged toolchain failed its version marker check");
