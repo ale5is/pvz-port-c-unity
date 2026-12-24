@@ -12,6 +12,10 @@ on:
       - ".github/workflows/crash2-armv7-runtime.yml"
   workflow_dispatch:
 
+concurrency:
+  group: crash2-armv7-runtime-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-crash2-runtime-armv7:
     runs-on: ubuntu-24.04
