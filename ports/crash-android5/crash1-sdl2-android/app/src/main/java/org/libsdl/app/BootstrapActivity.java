@@ -81,34 +81,7 @@ public final class BootstrapActivity extends Activity {
             showFatal("Could not create private Crash 1 storage.");
             return;
         }
-        if (!stageTools()) {
-            showFatal("The ARMv7 analyzer/recompiler tools are missing or could not be prepared.");
-            return;
-        }
-        if (operationStateFile.isFile()) {
-            String interruptedStage = readOperationState();
-            showFailure("Previous build was interrupted", "Interrupted operation: " + interruptedStage,
-                "Android closed the app while it was working. The saved logs are shown below. "
-                    + "Copy the report or save it to Downloads before retrying. The imported disc and "
-                    + "completed generated files are preserved.",
-                () -> { clearOperationState(); continueBootstrap(); }, true);
-            return;
-        }
-        // SDL_GetPrefPath("Pavo", "Crash1") resolves to files/Pavo/Crash1,
-        // which is exactly gameRoot. Keep crash markers and native logs there.
-        File runtimeStateFile = new File(gameRoot, "RUNTIME-IN-PROGRESS.txt");
-        if (runtimeStateFile.isFile()) {
-            File runtimeLogFile = new File(gameRoot, "Crash1-runtime.log");
-            String runtimeState = runtimeLogFile.isFile()
-                ? readTail(runtimeLogFile) : readTail(runtimeStateFile);
-            showFailure("Previous game session was interrupted", "Native Crash 1 runtime",
-                "The previous native game session did not shut down normally. Its saved runtime log "
-                    + "is included below. Copy the report or save it to Downloads before restarting.\n\n"
-                    + runtimeState,
-                () -> { deleteTree(runtimeStateFile); startGame(); }, true);
-            return;
-        }
-        continueBootstrap();
+        prepareToolsAsync();
     }
 
     private void setOperationState(String stage) throws Exception {
@@ -206,6 +179,63 @@ public final class BootstrapActivity extends Activity {
             }
             output.getFD().sync();
         }
+    }
+
+    private void prepareToolsAsync() {
+        new AsyncTask<Void, Void, Boolean>() {
+            private ProgressDialog progress;
+
+            @Override
+            protected void onPreExecute() {
+                progress = new ProgressDialog(BootstrapActivity.this);
+                progress.setMessage("Preparing bundled Crash 1 tools…");
+                progress.setCancelable(false);
+                progress.show();
+            }
+
+            @Override
+            protected Boolean doInBackground(Void... ignored) {
+                return stageTools();
+            }
+
+            @Override
+            protected void onPostExecute(Boolean ready) {
+                if (progress != null) progress.dismiss();
+                if (isFinishing()) return;
+                if (!ready) {
+                    showFatal("The ARMv7 analyzer/recompiler tools are missing or could not be prepared.");
+                    return;
+                }
+                continueAfterToolStaging();
+            }
+        }.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
+    }
+
+    private void continueAfterToolStaging() {
+        if (operationStateFile.isFile()) {
+            String interruptedStage = readOperationState();
+            showFailure("Previous build was interrupted", "Interrupted operation: " + interruptedStage,
+                "Android closed the app while it was working. The saved logs are shown below. "
+                    + "Copy the report or save it to Downloads before retrying. The imported disc and "
+                    + "completed generated files are preserved.",
+                () -> { clearOperationState(); continueBootstrap(); }, true);
+            return;
+        }
+        // SDL_GetPrefPath("Pavo", "Crash1") resolves to files/Pavo/Crash1,
+        // which is exactly gameRoot. Keep crash markers and native logs there.
+        File runtimeStateFile = new File(gameRoot, "RUNTIME-IN-PROGRESS.txt");
+        if (runtimeStateFile.isFile()) {
+            File runtimeLogFile = new File(gameRoot, "Crash1-runtime.log");
+            String runtimeState = runtimeLogFile.isFile()
+                ? readTail(runtimeLogFile) : readTail(runtimeStateFile);
+            showFailure("Previous game session was interrupted", "Native Crash 1 runtime",
+                "The previous native game session did not shut down normally. Its saved runtime log "
+                    + "is included below. Copy the report or save it to Downloads before restarting.\n\n"
+                    + runtimeState,
+                () -> { deleteTree(runtimeStateFile); startGame(); }, true);
+            return;
+        }
+        continueBootstrap();
     }
 
     private void continueBootstrap() {
