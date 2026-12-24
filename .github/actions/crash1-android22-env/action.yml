@@ -223,6 +223,7 @@ runs:
       uses: actions/cache/save@v4
       with:
         path: |
+          /usr/local/lib/android/sdk/cmdline-tools/22.0
           /usr/local/lib/android/sdk/platform-tools
           /usr/local/lib/android/sdk/platforms/android-34
           /usr/local/lib/android/sdk/build-tools/34.0.0
