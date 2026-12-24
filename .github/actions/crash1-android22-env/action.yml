@@ -243,6 +243,12 @@ runs:
         ldd "$EMU/emulator/emulator" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
         ldd "$EMU/emulator/emulator64-arm" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
         ldd "$QT_ROOT/lib/libfreetype.so.6" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
+        ldd "$LEGACY_ROOT/emulator/emulator" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
+        if [ -d "$LEGACY_ROOT/emulator/lib64/gles_swiftshader" ]; then
+          while IFS= read -r glslib; do
+            ldd "$glslib" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
+          done < <(find "$LEGACY_ROOT/emulator/lib64/gles_swiftshader" -maxdepth 1 -name '*.so*' -print)
+        fi
         while IFS= read -r qtlib; do
           ldd "$qtlib" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
         done < <(find "$QT_ROOT/lib" -maxdepth 1 -name 'libQt5*.so*' -print)
