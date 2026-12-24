@@ -183,6 +183,11 @@ index 0000000..6bbe595
 +  renderer_ = SDL_CreateRenderer(
 +      window_, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
 +  if (!renderer_) {
++    fmt::print(stderr, "[RendererGLES2] vsync renderer unavailable; retrying without vsync: {}\n",
++               SDL_GetError());
++    renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_ACCELERATED);
++  }
++  if (!renderer_) {
 +    fmt::print(stderr, "[RendererGLES2] accelerated GLES2 renderer unavailable: {}\n",
 +               SDL_GetError());
 +    destroy();
