@@ -403,3 +403,7 @@ jobs:
 
       - name: Test generated Crash 1 Android config path rewrite
         run: python3 -m unittest discover -s ports/crash-android5/crash1-sdl2-android/tests -v
+
+      - name: Compile Crash 1 Android Java sources without requiring an emulator
+        working-directory: ports/crash-android5/crash1-sdl2-android
+        run: ./gradlew --no-daemon --stacktrace :app:compileDebugJavaWithJavac
