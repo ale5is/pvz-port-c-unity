@@ -82,6 +82,9 @@ jobs:
             if [ "$SDK_VERSION" != "22" ] || [ "$ABI" != "armeabi-v7a" ] ||
               ! echo "$CPUINFO" | grep -qi 'Features.*neon'; then
               echo "QEMU1 booted an incompatible guest: sdk=$SDK_VERSION abi=$ABI"
+              adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$pid" 2>/dev/null || true
+              wait "$pid" 2>/dev/null || true
+              rm -f "$RUNNER_TEMP/crash1-api22-qemu1.pid"
               return 1
             fi
             echo "$CPUINFO" | grep -i -m 1 'Features.*neon'
