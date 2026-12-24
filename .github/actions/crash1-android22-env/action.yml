@@ -43,7 +43,7 @@ runs:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
       run: |
         set -euo pipefail
-        if [ ! -x "~/.android/sdk/cmdline-tools/22.0/bin/sdkmanager" ] || ! grep -Eq "^Pkg.Revision[[:space:]]*=[[:space:]]*22[.]0" "~/.android/sdk/cmdline-tools/22.0/source.properties"; then
+        if [ ! -x "$HOME/.android/sdk/cmdline-tools/22.0/bin/sdkmanager" ] || ! grep -Eq "^Pkg.Revision[[:space:]]*=[[:space:]]*22[.]0" "$HOME/.android/sdk/cmdline-tools/22.0/source.properties"; then
           echo "Pinned Android command-line tools 22.0 are missing from cache."
           echo "cmdline-cache-repaired=true" >> "$GITHUB_OUTPUT"
         else
