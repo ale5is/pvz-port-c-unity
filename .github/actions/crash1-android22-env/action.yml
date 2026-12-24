@@ -9,14 +9,12 @@ runs:
         distribution: temurin
         java-version: '17'
 
-    - name: Set up Android SDK command-line tools
-      uses: android-actions/setup-android@v4
-
     - name: Restore Android 5.1 ARMv7 SDK and QEMU1 cache
       id: android-cache
       uses: actions/cache/restore@v4
       with:
         path: |
+          /usr/local/lib/android/sdk/cmdline-tools/22.0
           /usr/local/lib/android/sdk/platform-tools
           /usr/local/lib/android/sdk/platforms/android-34
           /usr/local/lib/android/sdk/build-tools/34.0.0
@@ -26,17 +24,38 @@ runs:
           /usr/local/lib/android/sdk/emulator-28.0.25
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-sdk-cmdline-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r1
+        key: crash1-android22-linux-x64-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r1
         restore-keys: |
-          crash1-android22-linux-x64-sdk-cmdline-
+          crash1-android22-linux-x64-sdk-cmdline-tools-
+
+    - name: Validate cached Android command-line tools
+      id: cmdline-cache
+      shell: bash
+      env:
+        CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
+      run: |
+        set -euo pipefail
+        if [ ! -x "$ANDROID_HOME/cmdline-tools/22.0/bin/sdkmanager" ]; then
+          echo "Pinned Android command-line tools 22.0 are missing from cache."
+          echo "cmdline-cache-repaired=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "Pinned Android command-line tools 22.0 are present."
+          echo "cmdline-cache-repaired=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Set up pinned Android SDK command-line tools
+      uses: android-actions/setup-android@v4
+      with:
+        cmdline-tools-version: 15859902
 
     - name: Validate cache and install only missing Android components
       id: android-components
       shell: bash
       env:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
-        CACHE_KEY: crash1-android22-linux-x64-sdk-cmdline-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r1
+        CACHE_KEY: crash1-android22-linux-x64-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r1
         GH_TOKEN: ${{ github.token }}
+        CMDLINE_CACHE_REPAIRED: ${{ steps.cmdline-cache.outputs.cmdline-cache-repaired }}
       run: |
         set -euo pipefail
         SDK="$ANDROID_HOME"
@@ -84,7 +103,7 @@ runs:
           missing+=("__crash1_qemu1_28.0.25__")
         fi
 
-        if [ "${#missing[@]}" -gt 0 ]; then
+        if [ "${#missing[@]}" -gt 0 ] || [ "$CMDLINE_CACHE_REPAIRED" = "true" ]; then
           echo "Repairing missing or incomplete Android components."
           for package in "${packages[@]}"; do
             if ! has_package "$package"; then
@@ -210,4 +229,4 @@ runs:
           /usr/local/lib/android/sdk/emulator-28.0.25
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-sdk-cmdline-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r1
+        key: crash1-android22-linux-x64-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r1
