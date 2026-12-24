@@ -399,12 +399,12 @@ jobs:
           PACKAGE_PATH="$(adb -s emulator-5554 shell pm path com.pavo.crash1 | tr -d '\r')"
           echo "$PACKAGE_PATH"
           echo "$PACKAGE_PATH" | grep -q '^package:'
-          START_OUTPUT="$(adb -s emulator-5554 shell am start -W -n com.pavo.crash1/.BootstrapActivity 2>&1 | tr -d '\r')"
+          START_OUTPUT="$(adb -s emulator-5554 shell am start -W -n com.pavo.crash1/org.libsdl.app.BootstrapActivity 2>&1 | tr -d '\r')"
           printf '%s\n' "$START_OUTPUT"
           echo "$START_OUTPUT" | grep -q 'Status: ok'
           sleep 12
           adb -s emulator-5554 shell dumpsys activity activities > build/apk-native-check/activities.txt
-          grep -q 'com.pavo.crash1/.BootstrapActivity' build/apk-native-check/activities.txt
+          grep -q 'com.pavo.crash1/org.libsdl.app.BootstrapActivity' build/apk-native-check/activities.txt
           adb -s emulator-5554 shell ps > build/apk-native-check/processes.txt
           grep -q 'com.pavo.crash1' build/apk-native-check/processes.txt
           adb -s emulator-5554 logcat -d -v brief > build/apk-native-check/logcat.txt
