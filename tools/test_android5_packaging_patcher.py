@@ -20,6 +20,7 @@ def fixture(root: Path) -> None:
         '<application android:label="Horizon Android"/></manifest>\n', encoding="utf-8")
     (root / "tools/android_build.py").write_text(
         "legacy = True\nmin_sdk = 27 if legacy else 28\n"
+        "features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])\n"
         "    assets = ROOT / '.local/android/gradle-assets'\n", encoding="utf-8")
 
 
@@ -32,6 +33,7 @@ def run() -> None:
             "packaging/android/build.gradle": "getOrElse('22').toInteger()",
             "packaging/android/AndroidManifest.xml": 'glEsVersion="0x00020000"',
             "tools/android_build.py": "min_sdk = 22 if legacy else 28",
+            "tools/android_build.py": "if legacy else []",
         }
         for name, marker in expected.items():
             assert marker in (root / name).read_text(encoding="utf-8"), name
