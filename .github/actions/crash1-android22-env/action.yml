@@ -35,7 +35,7 @@ runs:
           ~/.android/sdk/emulator-29.0.11
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-cpu-cortex-a7-neon-on-sdk-licenses-warm-avd-r12
+        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-cpu-cortex-a9-neon-sdk-licenses-warm-avd-r13
         restore-keys: |
           crash1-android22-linux-x64-home-sdk-cmdline-tools-
 
@@ -66,7 +66,7 @@ runs:
       shell: bash
       env:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
-        CACHE_KEY: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-cpu-cortex-a7-neon-on-sdk-licenses-warm-avd-r12
+        CACHE_KEY: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-cpu-cortex-a9-neon-sdk-licenses-warm-avd-r13
         GH_TOKEN: ${{ github.token }}
         CMDLINE_CACHE_REPAIRED: ${{ steps.cmdline-cache.outputs.cmdline-cache-repaired }}
       run: |
@@ -266,7 +266,7 @@ runs:
         LD_LIBRARY_PATH="$CRASH1_QEMU2_LIBS" "$CRASH1_QEMU2_EMULATOR" -avd crash1-api22-armv7 -port 5554 \
           -wipe-data -no-window -no-accel -no-audio -no-boot-anim \
           -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect \
-          -qemu -cpu cortex-a7,neon=on \
+          -qemu -cpu cortex-a9 \
           > "$EMU_LOG" 2>&1 &
         EMU_PID=$!
         adb start-server
@@ -285,6 +285,8 @@ runs:
         fi
         test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 22
         test "$(adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r')" = armeabi-v7a
+        CPUINFO="$(adb -s emulator-5554 shell cat /proc/cpuinfo | tr -d '\r')"
+        echo "$CPUINFO" | grep -i -m 1 'Features.*neon'
         adb -s emulator-5554 shell settings put global device_provisioned 1
         adb -s emulator-5554 shell settings put secure user_setup_complete 1
         adb -s emulator-5554 emu kill
@@ -309,4 +311,4 @@ runs:
           ~/.android/sdk/emulator-29.0.11
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-cpu-cortex-a7-neon-on-sdk-licenses-warm-avd-r12
+        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-cpu-cortex-a9-neon-sdk-licenses-warm-avd-r13
