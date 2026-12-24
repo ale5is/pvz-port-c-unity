@@ -13,11 +13,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Restore cached Android ARMv7 compiler toolchain
         id: clang-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: |
             out/crash1-clang-armv7-api22.zip
@@ -26,7 +26,7 @@ jobs:
 
       - name: Checkout pinned LLVM/Clang/LLD source
         if: steps.clang-cache.outputs.cache-hit != 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: llvm/llvm-project
           ref: llvmorg-20.1.8
@@ -298,14 +298,14 @@ jobs:
 
       - name: Cache assembled Android ARMv7 compiler for APK assembly
         if: steps.clang-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: |
             out/crash1-clang-armv7-api22.zip
             out/crash1-clang-armv7-api22.zip.sha256
           key: crash1-clang-armv7-api22-llvm20.1.8-elf-only-v3
       - name: Upload self-hosted Android ARMv7 C++ compiler toolchain
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: crash1-selfhosted-clang-api22-armv7
           path: |
@@ -319,9 +319,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: crash1-selfhosted-clang-api22-armv7
           path: out/compiler
