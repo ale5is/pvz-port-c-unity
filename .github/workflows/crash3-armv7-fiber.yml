@@ -74,6 +74,8 @@ jobs:
         run: |
           sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" \
             "ndk;28.2.13676358" "cmake;3.22.1"
+          echo "$ANDROID_HOME/cmake/3.22.1/bin" >> "$GITHUB_PATH"
+          "$ANDROID_HOME/cmake/3.22.1/bin/cmake" --version | grep -Fq 'cmake version 3.22.1'
 
       - name: Compile fiber backend with Android API 22 NDK Clang
         run: |
