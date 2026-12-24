@@ -27,6 +27,24 @@ The public GitHub Actions workflow builds the ARMv7 analyzer/recompiler tools an
 The bootstrap no longer asks the user for a separately extracted `.boot.exe`. It selects the BIN, matching CUE and referenced tracks through SAF, extracts the boot executable from the BIN, and invokes the packaged ARMv7 tools in app-private storage. The analyzer data directory is supplied through `PS1RECOMP_DATA_DIR`.
 
 The generated analyzer TOML is rewritten to app-relative paths and used by `ps1Recomp`; the resulting `recompiled_out.cpp` remains private under `files/Pavo/Crash1/generated/`. The next required stage is a self-hosted Android ARMv7 C++ compiler/linker and a versioned runtime module loader. Until those are implemented and tested, the APK deliberately does not launch the stub runtime.
+## Virtual touch controls
+
+The SDL2 game activity now places an Android overlay above the SDL surface. It
+supports simultaneous pointers and releases held keys when a finger leaves a
+button, the gesture is cancelled, or the activity view is detached.
+
+The overlay reuses the runtime's existing keyboard-to-PS1-pad bindings:
+- D-pad: Android arrow keys.
+- Jump / Cross: Z.
+- Spin / Square: A.
+- Circle / Triangle: X / S.
+- Start: Enter.
+
+This avoids adding a second input path to the emulator. The controls are part
+of the install-first APK, but their in-game behavior still requires testing
+with the privately generated game module. The public workflow intentionally
+builds a stub-backed runtime and must not be described as a playable game APK.
+
 ## Private disc analysis result
 
 The supplied USA BIN was parsed locally: 95 ISO9660 files, SCUS_949.00 extracted from that same BIN, 845 analyzer functions (170 PsyQ matches), and 788 emitted recompilation functions. The 229 masked-hash and 65 full-hash collisions are expected ambiguous keys in the upstream PsyQ database: the matcher drops cross-name collisions rather than selecting a possibly incorrect HLE mapping. Those functions remain for recompilation, reducing HLE coverage; review the 170 matches and 57 HLE entries during runtime validation. The pinned upstream [PsyQ matcher implementation](https://github.com/PS1Recomp/ps1-recomp/blob/49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1/ps1Analyzer/src/psyq_signatures.cpp) documents this collision handling. The private generated C++ and disc files must never be committed or uploaded as public Actions artifacts.
