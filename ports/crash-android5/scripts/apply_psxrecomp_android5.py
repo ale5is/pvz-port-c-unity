@@ -167,8 +167,20 @@ old_main_entry = """int main(int argc, char** argv) {
 new_main_entry = """int main(int argc, char** argv) {
     psx_disc_warning_set("");
 #ifdef __ANDROID__
+    struct AndroidRuntimeMarkerCleanup {
+        std::filesystem::path marker;
+        bool active = false;
+        ~AndroidRuntimeMarkerCleanup() {
+            if (active) {
+                std::error_code error;
+                std::filesystem::remove(marker, error);
+            }
+        }
+    } android_marker_cleanup;
     try {
         const auto android_log_dir = exe_dir_from_argv(argv[0]);
+        android_marker_cleanup.marker = android_log_dir / "RUNTIME-IN-PROGRESS.txt";
+        android_marker_cleanup.active = true;
         const std::string android_log_path =
             (android_log_dir / "Crash3-runtime.log").string();
         const int log_fd = open(android_log_path.c_str(),
