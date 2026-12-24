@@ -14,11 +14,12 @@ on:
       - 'ports/crash-android5/scripts/**'
       - 'ports/crash-android5/crash1-sdl2-android/**'
       - 'ports/crash-android5/CMakeLists.txt'
+      - 'ports/crash-android5/tests/**'
   workflow_dispatch:
   workflow_call:
 
 concurrency:
-  group: crash1-android22-environment-r6-${{ github.ref }}
+  group: crash1-android22-environment-r7-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
