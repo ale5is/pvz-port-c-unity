@@ -36,6 +36,8 @@ def main() -> None:
 
     require(staging, "rollback.exists() && !live.exists()", "interrupted toolchain activation recovers its rollback")
     require(staging, "markerMatches(staged, version)", "staged toolchain is verified before activation")
+    require(staging, "bundled toolchain version marker is empty", "empty bundled toolchain version is rejected")
+    require(staging, "catch (IOException unreadable)", "unreadable live markers do not block rollback recovery")
     require(staging, "markerMatches(live, version)", "active toolchain is validated before cleanup")
     require(staging, "deleteTree(rollback);", "verified toolchain cleans the previous rollback")
     require(staging, "toolchain.failed", "interrupted failed activation is quarantined and cleaned after recovery")
