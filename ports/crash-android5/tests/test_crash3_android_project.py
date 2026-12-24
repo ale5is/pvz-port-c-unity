@@ -87,6 +87,7 @@ class Crash3AndroidProjectTests(unittest.TestCase):
         self.assertIn("private boolean validBios(File file)", source)
         self.assertIn("DISC_TRACK_SIZE = 285130608L", source)
         self.assertIn("DISC_TRACK_SHA1.equals(sha1(dataTrack))", source)
+        self.assertIn("import java.io.FileInputStream;", source)
         self.assertIn("fileCount == 1 && trackCount == 1", source)
         bootstrap = source.split("private void continueBootstrap()", 1)[1].split("private boolean validBios", 1)[0]
         self.assertIn("doInBackground", bootstrap)
