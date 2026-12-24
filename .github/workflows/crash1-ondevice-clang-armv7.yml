@@ -322,23 +322,17 @@ jobs:
       - name: Restore reusable Android 5.1 environment
         uses: ./.github/actions/crash1-android22-env
 
-      - name: Create API 22 ARMv7 AVD and boot with QEMU1
+      - name: Boot API 22 ARMv7 AVD with verified QEMU2
         run: |
           set -euo pipefail
-          IMAGE_DIR="$ANDROID_HOME/system-images/android-22/google_apis/armeabi-v7a"
-          test -s "$IMAGE_DIR/kernel-qemu"
-          cp "$IMAGE_DIR/kernel-qemu" "$RUNNER_TEMP/kernel-qemu-armv7"
-          file "$RUNNER_TEMP/kernel-qemu-armv7"
-          # Android 5.1's kernel is pre-3.10: force the classic QEMU1 engine.
-          # The -armv7 kernel suffix enables the ARMv7/NEON CPU feature path.
-          "$CRASH1_LEGACY_EMULATOR" -engine classic \
-            -kernel "$RUNNER_TEMP/kernel-qemu-armv7" \
+          adb start-server
+          env LD_LIBRARY_PATH="$CRASH1_QEMU2_LIBS" "$CRASH1_QEMU2_EMULATOR" \
             -avd crash1-api22-armv7 \
-            -verbose -no-window -no-accel -no-audio -no-boot-anim -no-snapshot-load \
-            -no-snapshot-save -gpu off \
-            > "$RUNNER_TEMP/crash1-api22-emulator.log" 2>&1 &
+            -verbose -no-window -no-accel -no-audio -no-boot-anim \
+            -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect \
+            > "$RUNNER_TEMP/crash1-api22-qemu2.log" 2>&1 &
           EMU_PID=$!
-          echo "$EMU_PID" > "$RUNNER_TEMP/crash1-api22-emulator.pid"
+          echo "$EMU_PID" > "$RUNNER_TEMP/crash1-api22-qemu2.pid"
           READY=0
           for attempt in $(seq 1 60); do
             if adb devices | grep -q 'emulator-5554.*device'; then READY=1; break; fi
@@ -346,7 +340,7 @@ jobs:
             sleep 5
           done
           if [ "$READY" != 1 ]; then
-            cat "$RUNNER_TEMP/crash1-api22-emulator.log"
+            cat "$RUNNER_TEMP/crash1-api22-qemu2.log"
             adb devices -l
             exit 1
           fi
@@ -360,7 +354,7 @@ jobs:
             sleep 5
           done
           if [ "$BOOTED" != 1 ]; then
-            cat "$RUNNER_TEMP/crash1-api22-emulator.log"
+            cat "$RUNNER_TEMP/crash1-api22-qemu2.log"
             adb -s emulator-5554 shell getprop ro.build.version.sdk || true
             exit 1
           fi
@@ -521,9 +515,9 @@ jobs:
           grep -q 'Class:.*ELF32' "$RUNNER_TEMP/crash1-api22-module-fixture.header"
           grep -q 'Machine:.*ARM' "$RUNNER_TEMP/crash1-api22-module-fixture.header"
 
-      - name: Stop legacy Android emulator
+      - name: Stop Android 5.1 QEMU2 emulator
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/crash1-api22-emulator.pid" ]; then
-            kill "$(cat "$RUNNER_TEMP/crash1-api22-emulator.pid")" 2>/dev/null || true
+          if [ -f "$RUNNER_TEMP/crash1-api22-qemu2.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/crash1-api22-qemu2.pid")" 2>/dev/null || true
           fi
