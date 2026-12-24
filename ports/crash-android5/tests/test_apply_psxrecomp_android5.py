@@ -33,7 +33,11 @@ class ApplyPsxRecompAndroid5Tests(unittest.TestCase):
                 encoding="utf-8",
             )
             (framework / "runtime" / "src" / "main.cpp").write_text(
-                """  if (!g_gl_active && !g_vk_active) {
+                """#include <cstdio>
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+  if (!g_gl_active && !g_vk_active) {
 #ifdef _WIN32
     SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");
 #endif
@@ -53,6 +57,11 @@ static std::filesystem::path exe_dir_from_argv(const char* argv0) {
         if (ec) exe_dir.clear();
     }
     return exe_dir;
+}
+
+int main(int argc, char** argv) {
+    psx_disc_warning_set("");
+    return 0;
 }
 """,
                 encoding="utf-8",
@@ -133,6 +142,12 @@ static std::filesystem::path exe_dir_from_argv(const char* argv0) {
             android_path = main_source.index("#ifdef __ANDROID__", main_source.index("exe_dir_from_argv"))
             desktop_fallback = main_source.index("if (exe_dir.empty() && argv0", android_path)
             self.assertLess(android_path, desktop_fallback)
+            self.assertIn("#include <fcntl.h>", main_source)
+            self.assertIn("#include <unistd.h>", main_source)
+            self.assertIn('Crash3-runtime.log', main_source)
+            self.assertIn("O_TRUNC | O_CLOEXEC", main_source)
+            self.assertIn("dup2(log_fd, STDOUT_FILENO)", main_source)
+            self.assertIn("dup2(log_fd, STDERR_FILENO)", main_source)
 
 
 if __name__ == "__main__":
