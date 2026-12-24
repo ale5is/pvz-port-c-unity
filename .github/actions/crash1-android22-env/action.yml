@@ -74,6 +74,17 @@ runs:
         SDK="$ANDROID_HOME"
         AVD_ROOT="$HOME/.android/avd"
         AVD_DIR="$AVD_ROOT/crash1-api22-armv7.avd"
+        # The AVD directory is cached between ephemeral runners. Never cache stale
+        # emulator lock files: they make the next cold boot think another instance
+        # still owns this AVD. Each job has its own runner and must start one process.
+        if pgrep -af '[e]mulator.*crash1-api22-armv7'; then
+          echo "An API 22 emulator is already running in this job; refusing to remove live locks." >&2
+          exit 1
+        fi
+        if test -d "$AVD_DIR"; then
+          find "$AVD_DIR" -maxdepth 1 -type f -name "*.lock" -print -delete
+        fi
+        rm -f "$AVD_ROOT/crash1-api22-armv7.ini.lock"
         missing=()
         has_package() {
           case "$1" in
