@@ -27,6 +27,11 @@ jobs:
       - name: Restore the shared Android 5.1 SDK and ARMv7 system image
         uses: ./.github/actions/crash1-android22-env
 
+      - name: Install Linux audio runtime required by legacy QEMU2
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libpulse0
+
       - name: Restore cached QEMU2 emulator 29.0.11
         id: qemu2-cache
         uses: actions/cache/restore@v4
@@ -53,6 +58,11 @@ jobs:
           "$EMU2/emulator/emulator" -version | tee "$RUNNER_TEMP/crash1-qemu2-version.txt"
           EMU2_LIBS="$EMU2/emulator/lib64/qt/lib:$EMU2/emulator/lib64:$EMU2/emulator/lib64/gles_swiftshader:$EMU2/emulator/lib64/vulkan"
           LD_LIBRARY_PATH="$EMU2_LIBS" ldd "$EMU2/emulator/emulator" | tee "$RUNNER_TEMP/crash1-qemu2-ldd.txt"
+          for qemu in "$EMU2"/emulator/qemu/linux-x86_64/qemu-system-*; do
+            if [ -x "$qemu" ]; then
+              LD_LIBRARY_PATH="$EMU2_LIBS" ldd "$qemu" | tee -a "$RUNNER_TEMP/crash1-qemu2-ldd.txt"
+            fi
+          done
           if grep -q 'not found' "$RUNNER_TEMP/crash1-qemu2-ldd.txt"; then
             echo "QEMU2 emulator has unresolved host dependencies." >&2
             exit 1
