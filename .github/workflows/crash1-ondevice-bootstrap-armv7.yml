@@ -9,7 +9,7 @@ on:
       - '.github/workflows/crash1-ondevice-bootstrap-armv7.yml'
       - '.github/workflows/crash1-ondevice-tools-armv7.yml'
       - '.github/workflows/crash1-ondevice-clang-armv7.yml'
-      - '.github/workflows/crash1-api22-qemu2-probe.yml'
+      - '.github/workflows/crash1-api22-qemu1-probe.yml'
       - '.github/actions/crash1-android22-env/**'
       - 'ports/crash-android5/patches/**'
       - 'ports/crash-android5/scripts/**'
