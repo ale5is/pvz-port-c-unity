@@ -5,13 +5,13 @@ on:
     branches:
       - port/crash-trilogy-android5-armv7
     paths:
-      - '.github/workflows/crash1-package-touch-controls.yml'
+      - '.github/workflows/crash1-package-touch-controls.yml'\n      - '.github/actions/crash1-android22-env/**'
       - 'ports/crash-android5/crash1-sdl2-android/**'
       - 'ports/crash-android5/patches/**'
 
 permissions:
   contents: read
-  actions: read
+  actions: write
 
 jobs:
   package:
@@ -55,15 +55,8 @@ jobs:
             git -C build/ps1-recomp apply --unidiff-zero "$GITHUB_WORKSPACE/ports/crash-android5/patches/$patch"
           done
 
-      - uses: android-actions/setup-android@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Install Android API 22 NDK and Gradle build tools
-        run: sdkmanager 'platforms;android-34' 'ndk;28.2.13676358' 'cmake;3.22.1' 'build-tools;34.0.0'
+      - name: Restore reusable Android 5.1 environment
+        uses: ./.github/actions/crash1-android22-env
 
       - name: Configure and build the ARMv7 GLES2 SDL2 runtime shell
         run: |
