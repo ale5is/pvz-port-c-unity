@@ -170,6 +170,7 @@ def main() -> None:
         deleteTree(previous);
         return live;
     }
+
 """,
         """    static File ensureStaged(Context context, Progress progress) throws IOException {
         AssetManager assets = context.getAssets();
@@ -266,6 +267,7 @@ def main() -> None:
             return false;
         }
     }
+
 """,
     )
 
