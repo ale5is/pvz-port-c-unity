@@ -191,6 +191,18 @@ jobs:
           grep -q 'pavo_recomp_load_module' build/ps1-recomp/ps1Runtime/src/main_host.cpp
           grep -q 'pavo_game_get_api' build/ps1-recomp/ps1Runtime/src/recomp_game_module.cpp
           grep -q 'src/pavo_recomp_api.cpp' build/ps1-recomp/ps1Runtime/CMakeLists.txt
+          grep -q 'contextLayoutMatches' build/ps1-recomp/ps1Runtime/src/recomp_game_module.cpp
+          grep -q 'static_assert(sizeof(void *) == 4' build/ps1-recomp/ps1Runtime/src/recomp_game_module.cpp
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path('build/ps1-recomp/ps1Runtime/src/recomp_game_module.cpp').read_text()
+          for field in ('r', 'pc', 'hi', 'lo', 'cop0', 'cop2d', 'cop2c',
+                        'mem', 'bios', 'exception_pending', 'exception_cause',
+                        'exception_pc'):
+              assert f'offsetof(pavo_recomp_context_v1, {field})' in source, field
+          assert 'sizeof(probe) == sizeof(pavo_recomp_context_v1)' in source
+          assert 'if (!contextLayoutMatches()) return -2;' in source
+          PY
 
       - name: Apply PSY-Q libapi DMACallback import fix
         run: |
