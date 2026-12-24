@@ -16,12 +16,12 @@ on:
 
 jobs:
   build-full-apk:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -34,14 +34,14 @@ jobs:
             "ndk;28.2.13676358" "cmake;3.22.1"
 
       - name: Checkout pinned Crash 2 Android project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: chromirked/Crash2Recomp-Android
           ref: c50682718390e0f348ea366a9f14f8cb51ec7e47
           path: build/crash2-upstream
 
       - name: Checkout framework into the app's pinned build cache
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: igawa6/Tomba2RecompDS
           ref: bc5b8561e655bd32a6c2c3f6753cc2d47df83014
@@ -153,7 +153,7 @@ jobs:
           sha256sum "$APK"
 
       - name: Upload Android 5.1 ARMv7 APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: crash2-android5-api22-armv7-debug-apk
           path: build/crash2-upstream/android/app/build/outputs/apk/debug/app-debug.apk
