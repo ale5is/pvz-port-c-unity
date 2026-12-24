@@ -481,6 +481,131 @@ def main() -> None:
 """,
     )
 
+    replace_once(
+        build_service,
+        "import android.os.StatFs;\\n",
+        "import android.os.StatFs;\\nimport android.util.Log;\\n",
+    )
+    replace_once(
+        build_service,
+        "import java.io.IOException;\\n",
+        "import java.io.IOException;\\nimport java.io.FileOutputStream;\\n",
+    )
+    replace_once(
+        build_service,
+        "    private volatile boolean cancelled;\\n",
+        "    private volatile boolean cancelled;\\n    private volatile boolean running;\\n",
+    )
+    replace_once(
+        build_service,
+        """        startForeground(NOTIFICATION, notification("Preparing build…"));
+        String disc = intent.getStringExtra(EXTRA_DISC);
+        String hash = intent.getStringExtra(EXTRA_DISC_SHA256);
+        worker.execute(() -> runBuild(disc, hash));
+""",
+        """        if (running) {
+            update("Busy", "A build is already running.", false, false);
+            return START_NOT_STICKY;
+        }
+        cancelled = false;
+        running = true;
+        startForeground(NOTIFICATION, notification("Preparing build…"));
+        String disc = intent.getStringExtra(EXTRA_DISC);
+        String hash = intent.getStringExtra(EXTRA_DISC_SHA256);
+        worker.execute(() -> runBuild(disc, hash, startId));
+""",
+    )
+    replace_once(
+        build_service,
+        """    private void runBuild(String discPath, String discHash) {
+        try {
+            cancelled = false;
+""",
+        """    private void runBuild(String discPath, String discHash, int startId) {
+        try {
+""",
+    )
+    replace_once(
+        build_service,
+        """            File external = getExternalFilesDir(null);
+            if (external == null) throw new IOException("App storage is unavailable.");
+""",
+        """            File external = getExternalFilesDir(null);
+            if (external == null) external = getFilesDir();
+""",
+    )
+    replace_once(
+        build_service,
+        """            File toolchain = RuntimeStaging.ensureStaged(this,
+                    (path, copied) -> update("Prepare", "Unpacking toolchain file " + copied + "…", false, false));
+""",
+        """            File toolchain = RuntimeStaging.ensureStaged(this, (path, copied) -> {
+                if (cancelled) throw new IllegalStateException("Build cancelled during toolchain staging.");
+                update("Prepare", "Unpacking toolchain file " + copied + "…", false, false);
+            });
+""",
+    )
+    replace_once(
+        build_service,
+        """            getSharedPreferences("launcher", MODE_PRIVATE).edit()
+                    .putString("built_disc_sha256", discHash).apply();
+            update("Done", "Build complete. The game is ready to play.", true, true);
+""",
+        """            getSharedPreferences("launcher", MODE_PRIVATE).edit()
+                    .putString("built_disc_sha256", discHash).apply();
+            new File(buildRoot, "BUILD-FAILED.txt").delete();
+            update("Done", "Build complete. The game is ready to play.", true, true);
+""",
+    )
+    replace_once(
+        build_service,
+        """            File external = getExternalFilesDir(null);
+            if (external != null) {
+                appendLog(new File(new File(external, "build"), "build.log"),
+                        "build error: " + message);
+            }
+            update("Stopped", message, true, false);
+        } finally {
+            stopForeground(true);
+            stopSelf();
+""",
+        """            File external = getExternalFilesDir(null);
+            if (external == null) external = getFilesDir();
+            File failureRoot = new File(external, "build");
+            File failureLog = new File(failureRoot, "build.log");
+            String stack = Log.getStackTraceString(error);
+            appendLog(failureLog, "build error: " + message);
+            appendLog(failureLog, stack);
+            if (!failureRoot.isDirectory()) failureRoot.mkdirs();
+            try (FileOutputStream output = new FileOutputStream(
+                    new File(failureRoot, "BUILD-FAILED.txt"))) {
+                output.write((message + "\\n" + stack).getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8));
+                output.getFD().sync();
+            } catch (IOException ignored) { }
+            update("Stopped", message, true, false);
+        } finally {
+            running = false;
+            stopForeground(true);
+            stopSelfResult(startId);
+""",
+    )
+    replace_once(
+        build_service,
+        """    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+""",
+        """    @Override
+    public void onDestroy() {
+        worker.shutdown();
+        super.onDestroy();
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+""",
+    )
+
     launcher = java / "LauncherActivity.java"
     replace_once(
         launcher,
