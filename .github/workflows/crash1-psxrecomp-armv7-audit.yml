@@ -404,19 +404,24 @@ jobs:
       - name: Test generated Crash 1 Android config path rewrite
         run: python3 -m unittest discover -s ports/crash-android5/crash1-sdl2-android/tests -v
 
-      - name: Verify and pin the Crash 1 Gradle distribution
+      - name: Install and verify the pinned Crash 1 Gradle distribution
         run: |
           set -euo pipefail
           ROOT=build/tomba-android/template/android
           PROPERTIES="$ROOT/gradle/wrapper/gradle-wrapper.properties"
-          WRAPPER="$ROOT/gradle/wrapper/gradle-wrapper.jar"
           test -s "$PROPERTIES"
-          test -s "$WRAPPER"
           grep -Fqx 'distributionUrl=https\://services.gradle.org/distributions/gradle-8.12-bin.zip' "$PROPERTIES"
-          printf '%s  %s\n' '2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046' "$WRAPPER" | sha256sum --check --status
           sed -i '/^distributionSha256Sum=/d' "$PROPERTIES"
           sed -i '/^distributionUrl=/a distributionSha256Sum=7a00d51fb93147819aab76024feece20b6b84e420694101f276be952e08bef03' "$PROPERTIES"
+          GRADLE_ARCHIVE="$RUNNER_TEMP/gradle-8.12-bin.zip"
+          GRADLE_ROOT="$RUNNER_TEMP/gradle-8.12"
+          curl --fail --location --retry 3 --retry-delay 2 --output "$GRADLE_ARCHIVE" \
+            https://services.gradle.org/distributions/gradle-8.12-bin.zip
+          printf '%s  %s\n' '7a00d51fb93147819aab76024feece20b6b84e420694101f276be952e08bef03' "$GRADLE_ARCHIVE" | sha256sum --check
+          unzip -q "$GRADLE_ARCHIVE" -d "$RUNNER_TEMP"
+          "$GRADLE_ROOT/bin/gradle" --version | grep -Fq 'Gradle 8.12'
+          echo "CRASH1_GRADLE_HOME=$GRADLE_ROOT" >> "$GITHUB_ENV"
 
       - name: Compile patched Crash 1 Android Java sources without requiring an emulator
         working-directory: build/tomba-android/template/android
-        run: ./gradlew --no-daemon --stacktrace :app:compileDebugJavaWithJavac
+        run: "$CRASH1_GRADLE_HOME/bin/gradle" --no-daemon --stacktrace :app:compileDebugJavaWithJavac
