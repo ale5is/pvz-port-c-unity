@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Warm and validate shared Android 5.1 environment cache
         uses: ./.github/actions/crash1-android22-env
 
@@ -49,22 +49,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Download ARMv7 on-device generator and compiler artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: crash1-ondevice-tools-api22-armv7
           path: build/artifacts/tools
 
       - name: Download ARMv7 self-hosted Clang and sysroot
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: crash1-selfhosted-clang-api22-armv7
           path: build/artifacts/compiler
 
       - name: Checkout pinned PS1Recomp runtime
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: PS1Recomp/ps1-recomp
           ref: 49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1
@@ -228,7 +228,7 @@ jobs:
           fi
           sha256sum "$APK" | tee build/Crash1-Android5-API22-ARMv7-bootstrap.sha256
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: crash1-android5-api22-armv7-bootstrap
           path: |
@@ -241,13 +241,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Restore reusable Android 5.1 environment
         uses: ./.github/actions/crash1-android22-env
 
       - name: Download APK produced by this exact workflow run
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: crash1-android5-api22-armv7-bootstrap
           path: build/artifacts/bootstrap
