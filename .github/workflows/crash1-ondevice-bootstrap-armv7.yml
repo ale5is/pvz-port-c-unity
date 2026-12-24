@@ -95,8 +95,10 @@ jobs:
             git -C build/ps1-recomp apply --unidiff-zero "$GITHUB_WORKSPACE/ports/crash-android5/patches/$patch"
           done
 
-      - name: Restore reusable Android 5.1 environment
+      - name: Restore reusable Android 5.1 SDK without booting the emulator
         uses: ./.github/actions/crash1-android22-env
+        with:
+          boot-emulator: 'false'
 
       - name: Configure dynamic-module ARMv7 GLES2 runtime
         run: |
