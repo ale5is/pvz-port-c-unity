@@ -10,6 +10,10 @@ on:
       - 'ports/crash-android5/crash1-sdl2-android/**'
       - 'ports/crash-android5/patches/**'
 
+concurrency:
+  group: crash1-android22-environment-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
   actions: write
