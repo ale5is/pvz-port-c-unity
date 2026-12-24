@@ -53,7 +53,7 @@ public final class BootstrapActivity extends Activity {
     private static final String BOOT_EXE_NAME = BIN_NAME + ".boot.exe";
     private static final String TOOL_VERSION = "ps1recomp-49c4a516-armv7-api22-v1";
     private static final String RUNTIME_CONFIG_VERSION = "crash1-runtime-config-v3";
-    private static final String CLANG_VERSION = "llvmorg-20.1.8-armv7-api22-elf-only-v3";
+    private static final String CLANG_VERSION = "llvmorg-20.1.8-ndk28.2.13676358-armv7-api22-elf-only-v4";
     private static final String MODULE_BUILD_VERSION = "pavo-module-v3-cxx20-o0-fmt-header-only-bsymbolic-functions-runtime-fingerprint";
     private static final Pattern CUE_FILE = Pattern.compile(
         "(?im)^\\s*FILE\\s+(?:\\\"([^\\\"]+)\\\"|([^\\s]+))\\s+(?:BINARY|MOTOROLA|WAVE)\\b"
