@@ -129,10 +129,19 @@ public final class BootstrapActivity extends Activity {
         File backup = new File(getFilesDir(), "crash1-tools.previous");
         if (!recoverDirectorySwap(toolsDirectory, backup)) return false;
         File marker = new File(toolsDirectory, "TOOL-VERSION.txt");
+        String expectedMarker;
+        try {
+            expectedMarker = TOOL_VERSION + "\n"
+                    + sha256Asset("tools/ps1Analyzer") + "\n"
+                    + sha256Asset("tools/ps1Recomp") + "\n"
+                    + sha256Asset("tools/data/psyq_signatures.toml") + "\n"
+                    + sha256Asset("tools/data/psyq_metadata.toml") + "\n";
+        } catch (Exception error) {
+            return false;
+        }
         if (marker.isFile()) {
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                    new FileInputStream(marker), StandardCharsets.UTF_8))) {
-                if (TOOL_VERSION.equals(reader.readLine()) &&
+            try {
+                if (expectedMarker.equals(readText(marker)) &&
                         new File(toolsDirectory, "ps1Analyzer").canExecute() &&
                         new File(toolsDirectory, "ps1Recomp").canExecute() &&
                         new File(toolsDirectory, "data/psyq_signatures.toml").length() > 0 &&
@@ -150,7 +159,7 @@ public final class BootstrapActivity extends Activity {
             copyAsset("tools/data/psyq_signatures.toml", new File(data, "psyq_signatures.toml"));
             copyAsset("tools/data/psyq_metadata.toml", new File(data, "psyq_metadata.toml"));
             File version = new File(staging, "TOOL-VERSION.txt");
-            writeTextAtomically(version, TOOL_VERSION + "\n");
+            writeTextAtomically(version, expectedMarker);
             File analyzer = new File(staging, "ps1Analyzer");
             File recomp = new File(staging, "ps1Recomp");
             if (!analyzer.setExecutable(true, true) || !recomp.setExecutable(true, true) ||
