@@ -29,10 +29,15 @@ jobs:
         with:
           boot-emulator: 'false'
 
-      - name: Compare standalone QEMU1 SwiftShader backends
+      - name: Test the matched Android Emulator 28.0.25 QEMU1 launcher and GPU modes
         run: |
           set -euo pipefail
           adb start-server
+          echo "Legacy emulator GPU modes:"
+          env LD_LIBRARY_PATH="$CRASH1_LEGACY_EMULATOR_LIBS" \\
+            ANDROID_QT_LIB_PATH="$CRASH1_LEGACY_QT_ROOT" \\
+            QT_QPA_PLATFORM_PLUGIN_PATH="$CRASH1_LEGACY_QT_ROOT/plugins" \\
+            "$CRASH1_LEGACY_EMULATOR" -help-gpu 2>&1 | tee "$RUNNER_TEMP/crash1-legacy-gpu-modes.txt" || true
           boot_attempt() {
             local gpu_mode="$1"
             local log="$RUNNER_TEMP/crash1-api22-qemu1-${gpu_mode}.log"
@@ -94,10 +99,10 @@ jobs:
             echo "CRASH1_API22_ARMV7_QEMU1_BOOT_OK gpu=$gpu_mode"
             return 0
           }
-          if boot_attempt swiftshader_indirect; then
-            exit 0
-          fi
-          boot_attempt swiftshader
+          for gpu_mode in swiftshader_indirect swiftshader off; do
+            if boot_attempt "$gpu_mode"; then exit 0; fi
+          done
+          exit 1
       - name: Stop QEMU1 emulator cleanly
         if: always()
         run: |
@@ -114,6 +119,7 @@ jobs:
             ${{ runner.temp }}/crash1-api22-qemu1-*.log
             ${{ runner.temp }}/crash1-legacy-emulator-version.txt
             ${{ runner.temp }}/crash1-headless-emulator-version.txt
+            ${{ runner.temp }}/crash1-legacy-gpu-modes.txt
             ${{ runner.temp }}/crash1-emulator-ldd.txt
           if-no-files-found: ignore
           retention-days: 7
