@@ -425,15 +425,16 @@ jobs:
             -mfpu=neon -mfloat-abi=softfp -fPIE -pie -O0 \
             "$RUNNER_TEMP/crash1-api22-neon.c" -Wl,--hash-style=both \
             -o "$RUNNER_TEMP/crash1-api22-neon"
-          "$NDK_HOST/bin/llvm-readelf" -A "$RUNNER_TEMP/crash1-api22-neon"
+          "$NDK_HOST/bin/llvm-readelf" -A "$RUNNER_TEMP/crash1-api22-neon" | tee "$RUNNER_TEMP/crash1-api22-neon.attributes"
+          grep -q 'NEONv1' "$RUNNER_TEMP/crash1-api22-neon.attributes"
           adb -s emulator-5554 push "$RUNNER_TEMP/crash1-api22-neon" /data/local/tmp/crash1-api22-neon
           adb -s emulator-5554 shell chmod 755 /data/local/tmp/crash1-api22-neon
           CPUINFO="$(adb -s emulator-5554 shell cat /proc/cpuinfo | tr -d '\r')"
           echo "$CPUINFO" | grep -i -m 1 'Features.*neon'
           NEON_OUTPUT="$(adb -s emulator-5554 shell "/data/local/tmp/crash1-api22-neon; echo CRASH1_NEON_EXIT:\$?" 2>&1 | tr -d '\r')"
           printf '%s\n' "$NEON_OUTPUT"
-          echo "$NEON_OUTPUT" | grep -q '^CRASH1_NEON_EXECUTION_OK
-            echo 'CRASH1_NEON_EXECUTION_SUPPORTED'
+          printf '%s\n' "$NEON_OUTPUT" | grep -qx 'CRASH1_NEON_EXECUTION_OK'
+          printf '%s\n' "$NEON_OUTPUT" | grep -qx 'CRASH1_NEON_EXIT:0'
           echo 'CRASH1_NEON_EXECUTION_SUPPORTED'
       - name: Run the packaged ARMv7 compiler and C++ link test on Android 5.1
         run: |
