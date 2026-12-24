@@ -282,7 +282,7 @@ index 0000000..6bbe595
 +    int windowW = 0, windowH = 0, drawableW = 0, drawableH = 0;
 +    SDL_GetWindowSize(window_, &windowW, &windowH);
 +    SDL_GetRendererOutputSize(renderer_, &drawableW, &drawableH);
-+    fmt::print(stderr, "[RendererGLES2] frame={} gpuSTAT=0x{:08X} mode_set={} display_off={} area={}x{} origin={},{} active_nonzero={} vram_nonzero={}\n",
++    fmt::print(stderr, "[RendererGLES2] frame={} gpuSTAT=0x{:08X} mode_set={} display_off={} area={}x{} origin={},{} active_nonzero={} vram_nonzero={} window={}x{} output={}x{}\n",
 +               diagnosticFrame, stat, gpu_.isDisplayModeSet(),
 +               (stat >> 23) & 1u, currentW, currentH, vramX, vramY,
 +               activeNonzero, vramNonzero, windowW, windowH, drawableW, drawableH);
