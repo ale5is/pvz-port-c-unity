@@ -18,7 +18,9 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -53,15 +55,26 @@ public final class BootstrapActivity extends Activity {
 
     private boolean stageGameConfig() {
         File config = new File(gameRoot, "game.toml");
-        if (config.isFile() && config.length() > 0) return true;
+        File temporary = new File(gameRoot, "game.toml.importing");
+        File backup = new File(gameRoot, "game.toml.previous");
         try (InputStream input = getAssets().open("game.toml");
-             FileOutputStream output = new FileOutputStream(config)) {
+             FileOutputStream output = new FileOutputStream(temporary)) {
             byte[] buffer = new byte[32768];
             int count;
             while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
             output.getFD().sync();
+            if (temporary.length() == 0) return false;
+            if (backup.exists() && !backup.delete()) return false;
+            boolean hadConfig = config.isFile();
+            if (hadConfig && !config.renameTo(backup)) return false;
+            if (!temporary.renameTo(config)) {
+                if (hadConfig) backup.renameTo(config);
+                return false;
+            }
+            if (backup.exists()) backup.delete();
             return config.length() > 0;
         } catch (Exception error) {
+            temporary.delete();
             return false;
         }
     }
@@ -194,41 +207,96 @@ public final class BootstrapActivity extends Activity {
     }
 
     private String importBios(Uri uri) throws Exception {
-        File target = new File(getFilesDir(), BIOS_RELATIVE_PATH);
-        target.getParentFile().mkdirs();
+        File target = new File(gameRoot, BIOS_RELATIVE_PATH);
+        if (!target.getParentFile().isDirectory() && !target.getParentFile().mkdirs()) {
+            return "Could not create private BIOS storage.";
+        }
         File temporary = new File(target.getParentFile(), target.getName() + ".tmp");
+        File backup = new File(target.getParentFile(), target.getName() + ".previous");
         copyUri(uri, temporary);
         if (temporary.length() != 524288L || !BIOS_SHA256.equals(sha256(temporary))) {
             temporary.delete();
             return "The selected file is not the expected 512 KiB SCPH-1001 BIOS dump (SHA-256 mismatch).";
         }
-        if (target.exists()) target.delete();
+        if (backup.exists() && !backup.delete()) {
+            temporary.delete();
+            return "Could not clean the previous BIOS transaction.";
+        }
+        boolean hadBios = target.isFile();
+        if (hadBios && !target.renameTo(backup)) {
+            temporary.delete();
+            return "Could not preserve the previously verified BIOS.";
+        }
         if (!temporary.renameTo(target)) {
+            if (hadBios) backup.renameTo(target);
             temporary.delete();
             return "Could not move the verified BIOS into app-private storage.";
         }
+        if (backup.exists()) backup.delete();
         return null;
     }
 
     private String importDisc(ArrayList<Uri> uris) throws Exception {
+        File staging = new File(gameRoot, "disc.importing");
         File discDir = new File(gameRoot, "disc");
-        if (!discDir.exists() && !discDir.mkdirs()) return "Could not create private disc storage.";
-        int cueCount = 0;
-        for (Uri uri : uris) {
-            String name = displayName(uri);
-            if (name == null || name.length() == 0 || name.contains("/") || name.contains("\\") || name.equals(".."))
-                return "The document provider returned an unsafe file name.";
-            File target = new File(discDir, name.toLowerCase(Locale.ROOT).endsWith(".cue") ? DISC_CUE_NAME : name);
-            copyUri(uri, target);
-            if (name.toLowerCase(Locale.ROOT).endsWith(".cue")) cueCount++;
+        File backup = new File(gameRoot, "disc.previous");
+        if (!deleteTree(staging) || !staging.mkdirs()) {
+            return "Could not create temporary private disc storage.";
         }
-        if (cueCount != 1) return "Select exactly one .cue file together with every track file it references.";
-        if (!discReady()) return "The selected CUE references track files that were not selected. Select the CUE and all referenced BIN/WAVE files together.";
-        return null;
+        boolean committed = false;
+        try {
+            int cueCount = 0;
+            Set<String> names = new HashSet<>();
+            for (Uri uri : uris) {
+                String name = displayName(uri);
+                if (name == null || name.length() == 0 || name.contains("/") ||
+                    name.contains("\\") || name.equals(".") || name.equals("..")) {
+                    return "The document provider returned an unsafe file name.";
+                }
+                boolean cueFile = name.toLowerCase(Locale.ROOT).endsWith(".cue");
+                String targetName = cueFile ? DISC_CUE_NAME : name;
+                if (!names.add(targetName.toLowerCase(Locale.ROOT))) {
+                    return "Two selected documents have the same file name. Select one copy of each disc track.";
+                }
+                copyUri(uri, new File(staging, targetName));
+                if (cueFile) cueCount++;
+            }
+            if (cueCount != 1) {
+                return "Select exactly one .cue file together with every track file it references.";
+            }
+            if (!discReady(staging)) {
+                return "The selected CUE references track files that were not selected. Select the CUE and all referenced BIN/WAVE files together.";
+            }
+            if (backup.exists() && !discDir.exists() && !backup.renameTo(discDir)) {
+                return "Could not recover the previous imported disc.";
+            }
+            if (backup.exists() && !deleteTree(backup)) {
+                return "Could not clean the previous disc transaction.";
+            }
+            boolean hadDisc = discDir.isDirectory();
+            if (hadDisc && !discDir.renameTo(backup)) {
+                return "Could not preserve the previously imported disc.";
+            }
+            if (!staging.renameTo(discDir)) {
+                if (hadDisc && !backup.renameTo(discDir)) {
+                    return "Could not activate the new disc or restore the previous disc. The previous copy remains in private storage.";
+                }
+                return "Could not activate the verified disc files.";
+            }
+            committed = true;
+            deleteTree(backup);
+            return null;
+        } finally {
+            if (!committed) deleteTree(staging);
+        }
     }
 
     private boolean discReady() {
-        File cue = new File(new File(gameRoot, "disc"), DISC_CUE_NAME);
+        return discReady(new File(gameRoot, "disc"));
+    }
+
+    private boolean discReady(File discDir) {
+        File cue = new File(discDir, DISC_CUE_NAME);
         if (!cue.isFile() || cue.length() == 0) return false;
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 new java.io.FileInputStream(cue), "UTF-8"))) {
@@ -239,14 +307,28 @@ public final class BootstrapActivity extends Activity {
                 if (match.find()) {
                     found = true;
                     String track = match.group(1) != null ? match.group(1) : match.group(2);
-                    if (track.contains("/") || track.contains("\\") || track.equals("..")) return false;
-                    if (!new File(cue.getParentFile(), track).isFile()) return false;
+                    if (track.length() == 0 || track.contains("/") ||
+                        track.contains("\\") || track.equals(".") || track.equals("..")) return false;
+                    File trackFile = new File(discDir, track);
+                    if (!trackFile.isFile() || trackFile.length() == 0) return false;
                 }
             }
             return found;
         } catch (Exception error) {
             return false;
         }
+    }
+
+    private boolean deleteTree(File file) {
+        if (!file.exists()) return true;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children == null) return false;
+            for (File child : children) {
+                if (!deleteTree(child)) return false;
+            }
+        }
+        return file.delete();
     }
 
     private String displayName(Uri uri) {
