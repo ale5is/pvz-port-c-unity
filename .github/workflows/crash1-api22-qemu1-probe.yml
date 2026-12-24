@@ -1,6 +1,12 @@
 name: Crash 1 API 22 ARMv7 QEMU1 compatibility probe
 
 on:
+  push:
+    branches:
+      - port/crash-trilogy-android5-armv7
+    paths:
+      - '.github/actions/crash1-android22-env/action.yml'
+      - '.github/workflows/crash1-api22-qemu1-probe.yml'
   workflow_dispatch:
 
 permissions:
@@ -18,16 +24,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Restore the shared Android 5.1 SDK and ARMv7 system image
+      - name: Restore the shared Android 5.1 SDK and ARMv7 system image without booting
         uses: ./.github/actions/crash1-android22-env
+        with:
+          boot-emulator: 'false'
 
       - name: Boot Android 5.1 ARMv7 with the compatible QEMU1 classic engine
         run: |
           set -euo pipefail
           adb start-server
-          env LD_LIBRARY_PATH="$CRASH1_EMULATOR_LIBS" "$CRASH1_EMULATOR" \
-            -engine classic -avd crash1-api22-armv7 \
-            -verbose -no-window -no-audio -no-boot-anim \
+          env LD_LIBRARY_PATH="$CRASH1_LEGACY_EMULATOR_LIBS" \
+            ANDROID_QT_LIB_PATH="$CRASH1_LEGACY_QT_ROOT" \
+            QT_QPA_PLATFORM_PLUGIN_PATH="$CRASH1_LEGACY_QT_ROOT/plugins" \
+            "$CRASH1_LEGACY_EMULATOR" \
+            -engine classic -avd crash1-api22-armv7 -port 5554 \
+            -verbose -no-window -no-audio -no-boot-anim -wipe-data \
             -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect \
             -qemu -cpu cortex-a8 \
             > "$RUNNER_TEMP/crash1-api22-qemu1.log" 2>&1 &
