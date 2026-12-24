@@ -1,4 +1,4 @@
-name: Crash 1 Android 5.1 self-hosted Clang ARMv7 toolchain
+name: Crash 1 Android 5.1 ARMv7 Clang toolchain
 
 on:
   workflow_call:
@@ -47,12 +47,8 @@ jobs:
           grep -q 'LLD_ANDROID_ELF_ONLY' build/llvm-project/lld/CMakeLists.txt
           grep -q 'if(NOT LLD_ANDROID_ELF_ONLY)' build/llvm-project/lld/CMakeLists.txt
 
-      - uses: android-actions/setup-android@v4
-
-      - name: Install Android API 22 NDK and CMake
-        run: |
-          sdkmanager 'platforms;android-34' 'ndk;28.2.13676358' 'cmake;3.22.1' \
-            'emulator' 'platform-tools' 'system-images;android-22;google_apis;armeabi-v7a'
+      - name: Restore reusable Android 5.1 environment
+        uses: ./.github/actions/crash1-android22-env
 
       - name: Configure Clang and LLD to run natively on Android ARMv7 API 22
         if: steps.clang-cache.outputs.cache-hit != 'true'
@@ -322,115 +318,13 @@ jobs:
           name: crash1-selfhosted-clang-api22-armv7
           path: out/compiler
 
-      - uses: android-actions/setup-android@v4
-
-      - name: Install API 22 ARMv7 image and NDK tools
-        run: |
-          set -euo pipefail
-          PACKAGES=(
-            'platforms;android-34'
-            'build-tools;34.0.0'
-            'ndk;28.2.13676358'
-            'platform-tools'
-            'system-images;android-22;google_apis;armeabi-v7a'
-          )
-          INSTALLED=0
-          for attempt in 1 2 3 4; do
-            echo "Installing Android API22 ARMv7 SDK packages (attempt $attempt/4)"
-            if sdkmanager "${PACKAGES[@]}"; then
-              INSTALLED=1
-              break
-            fi
-            if [ "$attempt" -lt 4 ]; then
-              echo "SDK package download failed; retrying in 20 seconds." >&2
-              sleep 20
-            fi
-          done
-          test "$INSTALLED" -eq 1
-          test -s "$ANDROID_HOME/system-images/android-22/google_apis/armeabi-v7a/system.img"
-          test -s "$ANDROID_HOME/system-images/android-22/google_apis/armeabi-v7a/ramdisk.img"
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Install Linux headless Android Emulator 28.0.25 with native QEMU1 ARM
-        run: |
-          set -euo pipefail
-          LEGACY_DIR="$RUNNER_TEMP/android-emulator-28.0.25"
-          ARCHIVE="$RUNNER_TEMP/emulator-linux-5395263.zip"
-          curl --fail --location --retry 3 --retry-delay 2 --output "$ARCHIVE" \
-            https://dl.google.com/android/repository/emulator-linux-5395263.zip
-          mkdir -p "$LEGACY_DIR"
-          unzip -q "$ARCHIVE" -d "$LEGACY_DIR"
-          # 28.0.25 predates Google's QEMU1 removal in 29.0.6, so its
-          # launcher and ARM engine are a matched release (no cross-version
-          # binary grafting from SDK Tools 25.2.5). Use its supported
-          # -no-window mode; this stable archive does not ship emulator-headless.
-          test -x "$LEGACY_DIR/emulator/emulator" || { echo "Missing emulator launcher" >&2; exit 1; }
-          test -x "$LEGACY_DIR/emulator/emulator64-arm" || { echo "Missing executable emulator64-arm" >&2; exit 1; }
-          file "$LEGACY_DIR/emulator/emulator"
-          file "$LEGACY_DIR/emulator/emulator64-arm"
-          file "$LEGACY_DIR/emulator/emulator64-arm" | grep -q 'x86-64'
-          uname -m | grep -q 'x86_64'
-          EMULATOR_LIB="$LEGACY_DIR/emulator/lib64"
-          EMULATOR_QT="$LEGACY_DIR/emulator/lib64/qt/lib"
-          LD_LIBRARY_PATH="$EMULATOR_LIB:$EMULATOR_QT${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-            ldd "$LEGACY_DIR/emulator/emulator64-arm" | tee "$RUNNER_TEMP/emulator64-arm.ldd"
-          if grep -q 'not found' "$RUNNER_TEMP/emulator64-arm.ldd"; then
-            echo "Legacy QEMU1 ARM engine has unresolved host dependencies." >&2
-            exit 1
-          fi
-          echo "LD_LIBRARY_PATH=$EMULATOR_QT:$EMULATOR_LIB:$LEGACY_DIR/emulator/lib64/gles_swiftshader:$LEGACY_DIR/emulator/lib64/vulkan" >> "$GITHUB_ENV"
-          echo "CRASH1_LEGACY_EMULATOR=$LEGACY_DIR/emulator/emulator" >> "$GITHUB_ENV"
+      - name: Restore reusable Android 5.1 environment
+        uses: ./.github/actions/crash1-android22-env
 
       - name: Create API 22 ARMv7 AVD and boot with QEMU1
         run: |
           set -euo pipefail
-          AVD_ROOT="$HOME/.android/avd"
-          AVD_DIR="$AVD_ROOT/crash1-api22-armv7.avd"
-          IMAGE="$ANDROID_HOME/system-images/android-22/google_apis/armeabi-v7a"
-          test -s "$IMAGE/system.img"
-          test -s "$IMAGE/ramdisk.img"
-          mkdir -p "$AVD_DIR"
-          cat > "$AVD_ROOT/crash1-api22-armv7.ini" <<EOF
-          avd.ini.encoding=UTF-8
-          path=$AVD_DIR
-          path.rel=avd/crash1-api22-armv7.avd
-          EOF
-          cat > "$AVD_DIR/config.ini" <<EOF
-          AvdId=crash1-api22-armv7
-          avd.ini.displayname=Crash1 Android 5.1 ARMv7
-          abi.type=armeabi-v7a
-          disk.dataPartition.size=2G
-          hw.accelerometer=no
-          hw.audioInput=no
-          hw.audioOutput=no
-          hw.battery=yes
-          hw.camera.back=none
-          hw.camera.front=none
-          hw.cpu.arch=arm
-          hw.cpu.ncore=2
-          hw.dPad=no
-          hw.gps=no
-          # Compiler/module smoke does not need graphics; keep the
-          # legacy QEMU1 guest independent from host SwiftShader/GL threads.
-          hw.gpu.enabled=no
-          hw.gpu.mode=off
-          hw.keyboard=yes
-          hw.lcd.density=160
-          hw.lcd.height=800
-          hw.lcd.width=480
-          hw.ramSize=1536
-          image.sysdir.1=system-images/android-22/google_apis/armeabi-v7a/
-          runtime.network.latency=none
-          runtime.network.speed=full
-          showDeviceFrame=no
-          tag.display=Google APIs
-          tag.id=google_apis
-          vm.heapSize=256
-          EOF
+          set -euo pipefail
           IMAGE_DIR="$ANDROID_HOME/system-images/android-22/google_apis/armeabi-v7a"
           test -s "$IMAGE_DIR/kernel-qemu"
           cp "$IMAGE_DIR/kernel-qemu" "$RUNNER_TEMP/kernel-qemu-armv7"
