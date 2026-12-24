@@ -925,6 +925,8 @@ def main() -> None:
     validation_job_gate = "if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}"
     armv7_push_build_gate = "if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)"
     armv7_build_command = 'cargo "+$RUST_TOOLCHAIN" build --release --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio,android5-low-memory'
+    x86_push_build_gate = "if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[x86-api22-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_x86_library)"
+    x86_build_command = 'cargo "+$RUST_TOOLCHAIN" build --release --manifest-path crates/horizon-android/Cargo.toml --target i686-linux-android --lib --no-default-features --features audio,android5-low-memory'
     apk_gate = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
     if validation_job_gate not in workflow:
         fail("Android 5 API-22 source integration must run on pushes or explicit validation dispatches")
@@ -933,6 +935,11 @@ def main() -> None:
             or workflow.count(armv7_push_build_gate) != 5
             or workflow.count(armv7_build_command) != 1):
         fail("ARMv7/API-22 build and artifact steps must all require the manual input or one-shot [armv7-validation] commit marker")
+    if ("build_x86_library:" not in workflow
+            or workflow.count("inputs.run_validation && inputs.build_x86_library") != 5
+            or workflow.count(x86_push_build_gate) != 5
+            or workflow.count(x86_build_command) != 1):
+        fail("x86/API-22 emulator build and artifact steps must all require the manual input or one-shot [x86-api22-validation] commit marker")
     source_job_header = "  armv7-api22:\n"
     if source_job_header not in workflow:
         fail("missing Android 5 API-22 source-integration job")
@@ -947,6 +954,13 @@ def main() -> None:
     ):
         if target_setup not in source_job:
             fail(f"ARMv7 build must install and verify the target for Horizon's pinned Rust toolchain: {target_setup}")
+    for target_setup in (
+        'rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target i686-linux-android',
+        'rustup target add --toolchain "$RUST_TOOLCHAIN" i686-linux-android',
+        'rustup target list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx i686-linux-android',
+    ):
+        if target_setup not in source_job:
+            fail(f"x86 emulator build must install and verify the target for Horizon's pinned Rust toolchain: {target_setup}")
     live_gate_at = source_job.find("tools/check_android5_live_renderer_integration.py")
     build_at = source_job.find("Build the ARMv7 API-22 Android native library (no APK)")
     if live_gate_at < 0 or build_at < 0 or build_at < live_gate_at:

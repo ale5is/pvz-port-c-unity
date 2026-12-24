@@ -40,6 +40,11 @@ on:
         required: false
         default: false
         type: boolean
+      build_x86_library:
+        description: After all source gates pass, cross-compile an Android API-22 x86 library for the installed emulator (no APK)
+        required: false
+        default: false
+        type: boolean
       build_diagnostic_apk:
         description: Reserved for a separately authorized APK workflow; this workflow currently builds no APK
         required: false
@@ -802,6 +807,77 @@ jobs:
         env:
           CARGO_BUILD_JOBS: 2
         run: cargo test -p horizon-client-render --lib clouds::cloud_vbo_residency_tests
+
+      - name: Install API-22 NDK and Rust x86 target for the emulator validation build
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[x86-api22-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_x86_library)
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Configure x86 Android API-22 emulator cross-compilation
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[x86-api22-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_x86_library)
+        run: |
+          set -euo pipefail
+          sdkmanager --install "ndk;27.2.12479018"
+          RUST_TOOLCHAIN="$(awk -F '"' '/^channel[[:space:]]*=/ { print $2; exit }' "$RUNNER_TEMP/horizon-078/rust-toolchain.toml")"
+          test -n "$RUST_TOOLCHAIN"
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target i686-linux-android
+          rustup target add --toolchain "$RUST_TOOLCHAIN" i686-linux-android
+          rustup target list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx i686-linux-android
+          echo "RUST_TOOLCHAIN=$RUST_TOOLCHAIN" >> "$GITHUB_ENV"
+          NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$TOOLCHAIN/i686-linux-android22-clang"
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_PLATFORM=android-22" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_I686_LINUX_ANDROID_LINKER=$TOOLCHAIN/i686-linux-android22-clang" >> "$GITHUB_ENV"
+          echo "CC_i686_linux_android=$TOOLCHAIN/i686-linux-android22-clang" >> "$GITHUB_ENV"
+          echo "CXX_i686_linux_android=$TOOLCHAIN/i686-linux-android22-clang++" >> "$GITHUB_ENV"
+          echo "AR_i686_linux_android=$TOOLCHAIN/llvm-ar" >> "$GITHUB_ENV"
+
+      - name: Build the x86 API-22 Android native library for emulator testing (no APK)
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[x86-api22-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_x86_library)
+        working-directory: ${{ runner.temp }}/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+        run: cargo "+$RUST_TOOLCHAIN" build --release --manifest-path crates/horizon-android/Cargo.toml --target i686-linux-android --lib --no-default-features --features audio,android5-low-memory
+
+      - name: Stage and checksum the x86 API-22 emulator library
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[x86-api22-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_x86_library)
+        working-directory: ${{ runner.temp }}/horizon-078
+        run: |
+          set -euo pipefail
+          source_so="target/i686-linux-android/release/libhorizon_android.so"
+          test -s "$source_so"
+          artifact_dir="$RUNNER_TEMP/pavo-horizon-x86-api22"
+          mkdir -p "$artifact_dir"
+          install -m 0644 "$source_so" "$artifact_dir/libhorizon_android.so"
+          cxx_runtime="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android/libc++_shared.so"
+          test -s "$cxx_runtime"
+          install -m 0644 "$cxx_runtime" "$artifact_dir/libc++_shared.so"
+          (cd "$artifact_dir" && sha256sum libhorizon_android.so libc++_shared.so > SHA256SUMS.txt)
+          {
+            echo "upstream_revision=$HORIZON_REV"
+            echo "repository_revision=$GITHUB_SHA"
+            echo "target=i686-linux-android"
+            echo "android_api=22"
+            echo "ndk=27.2.12479018"
+            echo "rust_toolchain=$RUST_TOOLCHAIN"
+            echo "features=audio,android5-low-memory"
+            echo "profile=release"
+            echo "native_dependencies=libc++_shared.so"
+            echo "apk_built=false"
+            echo "emulator_tested=false"
+          } > "$artifact_dir/BUILD-INFO.txt"
+
+      - name: Upload the x86 API-22 emulator library artifact
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[x86-api22-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_x86_library)
+        uses: actions/upload-artifact@v4
+        with:
+          name: horizon-078-android5-x86-api22-${{ github.sha }}
+          path: ${{ runner.temp }}/pavo-horizon-x86-api22/*
+          if-no-files-found: error
+          retention-days: 14
 
       # The marker is intentionally required on push: ordinary source/docs updates
       # stay static-only; a commit carrying [armv7-validation] opts into the NDK build.

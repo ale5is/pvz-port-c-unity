@@ -7,6 +7,8 @@ def workflow_contract_blockers(diagnostic_workflow: str) -> list[str]:
     diagnostic_only_condition = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
     armv7_push_build_condition = "if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)"
     armv7_build_command = 'cargo "+$RUST_TOOLCHAIN" build --release --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio,android5-low-memory'
+    x86_push_build_condition = "if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[x86-api22-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_x86_library)"
+    x86_build_command = 'cargo "+$RUST_TOOLCHAIN" build --release --manifest-path crates/horizon-android/Cargo.toml --target i686-linux-android --lib --no-default-features --features audio,android5-low-memory'
     game_host_compile_step = "Compile the Game WGPU consumer boundary and run section-upload tests"
     game_host_compile_command = "cargo test -p horizon-client --bin horizon-client game::stream_upload::tests"
 
@@ -22,6 +24,13 @@ def workflow_contract_blockers(diagnostic_workflow: str) -> list[str]:
         blockers.append("ARMv7 compilation must require either the explicit manual input or the one-shot [armv7-validation] commit marker")
     if diagnostic_workflow.count(armv7_build_command) != 1:
         blockers.append("The workflow must contain exactly one optimized release-profile API-22 ARMv7 native-library build command with the low-memory Android feature")
+    if (
+        "build_x86_library:" not in diagnostic_workflow
+        or diagnostic_workflow.count("inputs.run_validation && inputs.build_x86_library") != 5
+        or diagnostic_workflow.count(x86_push_build_condition) != 5
+        or diagnostic_workflow.count(x86_build_command) != 1
+    ):
+        blockers.append("The x86/API-22 emulator library build and artifact must require the manual input or one-shot [x86-api22-validation] commit marker")
     for marker in (
         'source_so="target/armv7-linux-androideabi/release/libhorizon_android.so"',
         'echo "profile=release"',
@@ -43,6 +52,7 @@ def workflow_contract_blockers(diagnostic_workflow: str) -> list[str]:
     if (
         "uses: android-actions/setup-android@v3" not in diagnostic_workflow
         or "armv7a-linux-androideabi22-clang" not in diagnostic_workflow
+        or "i686-linux-android22-clang" not in diagnostic_workflow
         or "VALIDATION_MODE=armv7-api22-library" not in diagnostic_workflow
     ):
         blockers.append("The authorized ARMv7 build must install the NDK API-22 toolchain and report its build mode")
