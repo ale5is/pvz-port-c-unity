@@ -367,12 +367,18 @@ jobs:
           # 28.0.25 predates Google's QEMU1 removal in 29.0.6, so its
           # launcher and ARM engine are a matched release (no cross-version
           # binary grafting from SDK Tools 25.2.5).
-          test -x "$LEGACY_DIR/emulator/emulator-headless"
-          test -x "$LEGACY_DIR/emulator/emulator64-arm"
+          echo "Emulator archive contents:"
+          find "$LEGACY_DIR/emulator" -maxdepth 2 -type f -printf '%M %p\\n' | sort | head -100
+          test -x "$LEGACY_DIR/emulator/emulator-headless" || { echo "Missing executable emulator-headless" >&2; exit 1; }
+          test -x "$LEGACY_DIR/emulator/emulator64-arm" || { echo "Missing executable emulator64-arm" >&2; exit 1; }
+          file "$LEGACY_DIR/emulator/emulator64-arm"
+          file "$LEGACY_DIR/emulator/emulator-headless"
           file "$LEGACY_DIR/emulator/emulator64-arm" | grep -q 'x86-64'
           file "$LEGACY_DIR/emulator/emulator-headless" | grep -q 'x86-64'
           uname -m | grep -q 'x86_64'
-          ldd "$LEGACY_DIR/emulator/emulator64-arm" | tee "$RUNNER_TEMP/emulator64-arm.ldd"
+          EMULATOR_LIB="$LEGACY_DIR/emulator/lib64"
+          LD_LIBRARY_PATH="$EMULATOR_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+            ldd "$LEGACY_DIR/emulator/emulator64-arm" | tee "$RUNNER_TEMP/emulator64-arm.ldd"
           if grep -q 'not found' "$RUNNER_TEMP/emulator64-arm.ldd"; then
             echo "Legacy QEMU1 ARM engine has unresolved host dependencies." >&2
             exit 1
