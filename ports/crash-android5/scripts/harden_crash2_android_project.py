@@ -98,15 +98,22 @@ def main() -> None:
     staging = java / "RuntimeStaging.java"
     replace_once(
         staging,
+        """        File marker = new File(live, "built.txt");
+""",
+        """        File marker = new File(live, "built.txt");
+        File previous = new File(files, "toolchain.previous");
+        if (previous.exists() && !live.exists() && !previous.renameTo(live)) {
+            throw new IOException("cannot recover the previous toolchain");
+        }
+""",
+    )
+    replace_once(
+        staging,
         """        File previous = new File(files, "toolchain.previous");
         deleteTree(previous);
         if (live.exists() && !live.renameTo(previous)) {
 """,
-        """        File previous = new File(files, "toolchain.previous");
-        if (previous.exists() && !live.exists() && !previous.renameTo(live)) {
-            throw new IOException("cannot recover the previous toolchain");
-        }
-        deleteTree(previous);
+        """        deleteTree(previous);
         if (live.exists() && !live.renameTo(previous)) {
 """,
     )
