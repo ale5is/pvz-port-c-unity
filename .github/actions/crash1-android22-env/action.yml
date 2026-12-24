@@ -26,7 +26,6 @@ runs:
         path: |
           ~/.android/sdk/cmdline-tools/22.0
           ~/.android/sdk/licenses
-          ~/.android/licenses
           ~/.android/sdk/platform-tools
           ~/.android/sdk/platforms/android-34
           ~/.android/sdk/build-tools/34.0.0
@@ -36,7 +35,7 @@ runs:
           ~/.android/sdk/emulator-29.0.11
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-license-locations-warm-avd-r10
+        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-sdk-licenses-warm-avd-r10
         restore-keys: |
           crash1-android22-linux-x64-home-sdk-cmdline-tools-
 
@@ -67,7 +66,7 @@ runs:
       shell: bash
       env:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
-        CACHE_KEY: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-license-locations-warm-avd-r10
+        CACHE_KEY: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-sdk-licenses-warm-avd-r10
         GH_TOKEN: ${{ github.token }}
         CMDLINE_CACHE_REPAIRED: ${{ steps.cmdline-cache.outputs.cmdline-cache-repaired }}
       run: |
@@ -164,14 +163,14 @@ runs:
           if ! has_package "$package"; then sdk_packages+=("$package"); fi
         done
         SDKMANAGER="$SDK/cmdline-tools/22.0/bin/sdkmanager"
-        LICENSE_COUNT="$(find "$SDK/licenses" "$HOME/.android/licenses" -maxdepth 1 -type f -size +0c 2>/dev/null | wc -l)"
+        mkdir -p "$SDK/licenses"
+        LICENSE_COUNT="$(find "$SDK/licenses" -maxdepth 1 -type f -size +0c | wc -l)"
         if [ "$LICENSE_COUNT" -eq 0 ] || [ "${#sdk_packages[@]}" -gt 0 ]; then
-          mkdir -p "$SDK/licenses" "$HOME/.android/licenses"
           set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
           set -o pipefail
         fi
-        find "$SDK/licenses" "$HOME/.android/licenses" -maxdepth 1 -type f -size +0c -printf "Cached SDK license: %p (%s bytes)\\n" 2>/dev/null || true
+        echo "Cached Android SDK license files: $LICENSE_COUNT"
         if [ "${#sdk_packages[@]}" -gt 0 ]; then
           printf 'Installing missing SDK packages: %s\n' "${sdk_packages[*]}"
           "$SDKMANAGER" "${sdk_packages[@]}"
@@ -304,7 +303,6 @@ runs:
         path: |
           ~/.android/sdk/cmdline-tools/22.0
           ~/.android/sdk/licenses
-          ~/.android/licenses
           ~/.android/sdk/platform-tools
           ~/.android/sdk/platforms/android-34
           ~/.android/sdk/build-tools/34.0.0
@@ -314,4 +312,4 @@ runs:
           ~/.android/sdk/emulator-29.0.11
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-license-locations-warm-avd-r10
+        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-default-cpu-sdk-licenses-warm-avd-r10
