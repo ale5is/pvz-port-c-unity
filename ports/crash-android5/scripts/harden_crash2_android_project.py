@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Apply fail-closed storage and disc-import hardening to the pinned Crash 2 Android tree."""
+
+from pathlib import Path
+import sys
+
+
+def replace_once(path: Path, old: str, new: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    count = text.count(old)
+    if count != 1:
+        raise SystemExit(f"{path}: expected one patch anchor, found {count}: {old[:100]!r}")
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+def main() -> None:
+    root = Path(sys.argv[1] if len(sys.argv) > 1 else "build/crash2-upstream")
+    java = root / "android/app/src/main/java/io/github/crash2recomp"
+
+    disc = java / "DiscImporter.java"
+    replace_once(
+        disc,
+        "import java.util.ArrayList;\nimport java.util.List;\n",
+        "import java.util.ArrayList;\nimport java.util.HashSet;\nimport java.util.List;\nimport java.util.Set;\n",
+    )
+    replace_once(
+        disc,
+        r'            "(?im)^\\s*FILE\\s+\"([^\"]+)\"\\s+\\S+");',
+        r'            "(?im)^\\s*FILE\\s+(?:\"([^\"]+)\"|(\\S+))\\s+\\S+");',
+    )
+    replace_once(
+        disc,
+        """        long total = 0;
+        List<String> names = new ArrayList<>();
+        for (Uri uri : uris) {
+            String name = displayName(resolver, uri);
+            if (name.isEmpty() || name.contains("/") || name.contains("\\\\")) {
+                throw new IllegalArgumentException("unsafe selected filename: " + name);
+            }
+            names.add(name);
+            total += displaySize(resolver, uri);
+        }
+""",
+        """        long total = 0;
+        boolean sizeUnknown = false;
+        List<String> names = new ArrayList<>();
+        Set<String> uniqueNames = new HashSet<>();
+        for (Uri uri : uris) {
+            String name = displayName(resolver, uri);
+            if (name.isEmpty() || name.contains("/") || name.contains("\\\\")) {
+                throw new IllegalArgumentException("unsafe selected filename: " + name);
+            }
+            if (!uniqueNames.add(name.toLowerCase(Locale.ROOT))) {
+                throw new IllegalArgumentException("duplicate selected filename: " + name);
+            }
+            names.add(name);
+            long size = displaySize(resolver, uri);
+            if (size <= 0) sizeUnknown = true;
+            else total += size;
+        }
+        if (!sizeUnknown && total > 0) {
+            long required = total + 3L * 1024 * 1024 * 1024;
+            long available = new android.os.StatFs(staged.toString()).getAvailableBytes();
+            if (available < required) {
+                deleteTree(staged);
+                throw new IOException("Free storage must cover the disc plus at least 3 GB for the build.");
+            }
+        }
+""",
+    )
+    replace_once(
+        disc,
+        "            String name = fileMatcher.group(1);\n",
+        "            String name = fileMatcher.group(1) != null ? fileMatcher.group(1) : fileMatcher.group(2);\n",
+    )
+    replace_once(
+        disc,
+        "        return new DiscSelection(cue, tracks, readSerial(tracks.get(0)), hash(tracks), total);\n",
+        """        List<Path> hashedFiles = new ArrayList<>();
+        hashedFiles.add(cue);
+        hashedFiles.addAll(tracks);
+        return new DiscSelection(cue, tracks, readSerial(tracks.get(0)), hash(hashedFiles), total);
+""",
+    )
+    replace_once(
+        disc,
+        """        Path backup = destination.resolveSibling(destination.getFileName() + ".previous");
+        deleteTree(backup);
+        if (Files.exists(destination)) move(destination, backup);
+""",
+        """        Path backup = destination.resolveSibling(destination.getFileName() + ".previous");
+        if (Files.exists(backup) && !Files.exists(destination)) move(backup, destination);
+        if (Files.exists(backup)) deleteTree(backup);
+        if (Files.exists(destination)) move(destination, backup);
+""",
+    )
+
+    staging = java / "RuntimeStaging.java"
+    replace_once(
+        staging,
+        """        File previous = new File(files, "toolchain.previous");
+        deleteTree(previous);
+        if (live.exists() && !live.renameTo(previous)) {
+""",
+        """        File previous = new File(files, "toolchain.previous");
+        if (previous.exists() && !live.exists() && !previous.renameTo(live)) {
+            throw new IOException("cannot recover the previous toolchain");
+        }
+        deleteTree(previous);
+        if (live.exists() && !live.renameTo(previous)) {
+""",
+    )
+
+    activity = java / "Crash2SDLActivity.java"
+    old_method = """    private void stageBundledBios(File external) {
+        try {
+            File source = new File(new File(new File(getFilesDir(), "toolchain"),
+                    "framework"), "bios/openbios.bin");
+            if (!source.isFile()) return;
+            File destination = new File(external, "bios/openbios.bin");
+            File parent = destination.getParentFile();
+            if (!parent.isDirectory() && !parent.mkdirs()) return;
+            if (destination.isFile() && destination.length() == source.length()) return;
+            File temporary = new File(parent, "openbios.bin.tmp");
+            java.io.InputStream input = null;
+            java.io.OutputStream output = null;
+            try {
+                input = new java.io.FileInputStream(source);
+                output = new java.io.FileOutputStream(temporary);
+                byte[] buffer = new byte[1024 * 1024];
+                int count;
+                while ((count = input.read(buffer)) >= 0) output.write(buffer, 0, count);
+            } finally {
+                if (input != null) try { input.close(); } catch (java.io.IOException ignored) {}
+                if (output != null) try { output.close(); } catch (java.io.IOException ignored) {}
+            }
+            if (!temporary.renameTo(destination)) {
+                destination.delete();
+                temporary.renameTo(destination);
+            }
+        } catch (Exception ignored) {
+            // The runtime prints its own Bundled BIOS Missing diagnostic.
+        }
+    }
+"""
+    new_method = """    private void stageBundledBios(File external) {
+        try {
+            File source = new File(new File(new File(getFilesDir(), "toolchain"),
+                    "framework"), "bios/openbios.bin");
+            if (!source.isFile()) return;
+            File destination = new File(external, "bios/openbios.bin");
+            File parent = destination.getParentFile();
+            if (!parent.isDirectory() && !parent.mkdirs()) return;
+            File backup = new File(parent, "openbios.bin.previous");
+            if (backup.exists() && !destination.exists() && !backup.renameTo(destination)) {
+                throw new java.io.IOException("cannot recover the previous OpenBIOS file");
+            }
+            if (backup.exists() && !backup.delete()) {
+                throw new java.io.IOException("cannot remove the stale OpenBIOS backup");
+            }
+            String expectedHash = sha256(source);
+            if (destination.isFile() && destination.length() == source.length()
+                    && expectedHash.equals(sha256(destination))) return;
+
+            File temporary = new File(parent, "openbios.bin.tmp");
+            try (java.io.InputStream input = new java.io.FileInputStream(source);
+                 java.io.FileOutputStream output = new java.io.FileOutputStream(temporary)) {
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = input.read(buffer)) >= 0) output.write(buffer, 0, count);
+                output.getFD().sync();
+            }
+            if (temporary.length() != source.length() || !expectedHash.equals(sha256(temporary))) {
+                temporary.delete();
+                throw new java.io.IOException("staged OpenBIOS failed its size or SHA-256 check");
+            }
+
+            boolean hadDestination = destination.isFile();
+            if (hadDestination && !destination.renameTo(backup)) {
+                temporary.delete();
+                throw new java.io.IOException("cannot preserve the previous OpenBIOS file");
+            }
+            if (!temporary.renameTo(destination)) {
+                if (hadDestination) backup.renameTo(destination);
+                temporary.delete();
+                throw new java.io.IOException("cannot activate the verified OpenBIOS file");
+            }
+            if (backup.exists()) backup.delete();
+        } catch (Exception error) {
+            android.util.Log.e("Crash2SDLActivity", "Failed to stage bundled OpenBIOS", error);
+        }
+    }
+
+    private static String sha256(File file) throws Exception {
+        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+        try (java.io.InputStream input = new java.io.FileInputStream(file)) {
+            byte[] buffer = new byte[64 * 1024];
+            int count;
+            while ((count = input.read(buffer)) >= 0) digest.update(buffer, 0, count);
+        }
+        char[] hex = "0123456789abcdef".toCharArray();
+        StringBuilder result = new StringBuilder(64);
+        for (byte value : digest.digest()) {
+            int unsigned = value & 0xff;
+            result.append(hex[unsigned >>> 4]);
+            result.append(hex[unsigned & 0x0f]);
+        }
+        return result.toString();
+    }
+"""
+    replace_once(activity, old_method, new_method)
+
+    build_service = java / "BuildService.java"
+    replace_once(
+        build_service,
+        "    private static final long REQUIRED_FREE_BYTES = 3L * 1024 * 1024 * 1024;\n",
+        "    private static final long REQUIRED_FREE_BYTES = 3L * 1024 * 1024 * 1024;\n"
+        "    private static final long REQUIRED_INTERNAL_FREE_BYTES = 1L * 1024 * 1024 * 1024;\n",
+    )
+    replace_once(
+        build_service,
+        """            if (new StatFs(external.getPath()).getAvailableBytes() < REQUIRED_FREE_BYTES) {
+                throw new IOException("At least 3 GB of free space is required to build the game.");
+            }
+
+""",
+        """            if (new StatFs(external.getPath()).getAvailableBytes() < REQUIRED_FREE_BYTES) {
+                throw new IOException("At least 3 GB of free space is required to build the game.");
+            }
+            if (new StatFs(getFilesDir().getPath()).getAvailableBytes() < REQUIRED_INTERNAL_FREE_BYTES) {
+                throw new IOException("At least 1 GB of free internal storage is required for the toolchain and game module.");
+            }
+
+""",
+    )
+
+    print("Crash 2 storage, disc-import and BIOS staging hardening applied.")
+
+
+if __name__ == "__main__":
+    main()
