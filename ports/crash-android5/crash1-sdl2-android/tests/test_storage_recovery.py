@@ -58,6 +58,14 @@ class Crash1StorageRecoveryTests(unittest.TestCase):
             self.source,
         )
 
+    def test_large_tool_asset_hashing_and_staging_run_off_the_ui_thread(self):
+        on_create = self.method("protected void onCreate(", "private void prepareToolsAsync()")
+        self.assertIn("prepareToolsAsync();", on_create)
+        prepare = self.method("private void prepareToolsAsync()", "private void continueBootstrap()")
+        self.assertIn("doInBackground", prepare)
+        self.assertIn("return stageTools();", prepare)
+        self.assertIn("ProgressDialog", prepare)
+
     def test_tool_assets_are_reused_only_when_their_hashes_match(self):
         method = self.method("private boolean stageTools()", "private void continueBootstrap()")
         self.assertIn('sha256Asset("tools/ps1Analyzer")', method)
