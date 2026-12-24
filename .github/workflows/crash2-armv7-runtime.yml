@@ -14,24 +14,24 @@ on:
 
 jobs:
   build-crash2-runtime-armv7:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: android-actions/setup-android@v4
       - name: Install pinned Android NDK and CMake
         run: sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"
 
       - name: Checkout pinned Crash 2 Android project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: chromirked/Crash2Recomp-Android
           ref: c50682718390e0f348ea366a9f14f8cb51ec7e47
           path: build/crash2-upstream
 
       - name: Checkout pinned PSXRecomp Android framework
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: igawa6/Tomba2RecompDS
           ref: bc5b8561e655bd32a6c2c3f6753cc2d47df83014
