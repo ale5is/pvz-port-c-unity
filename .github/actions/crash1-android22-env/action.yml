@@ -73,7 +73,11 @@ runs:
         LEGACY="$SDK/emulator-28.0.25"
         legacy_ok=false
         if test -x "$LEGACY/emulator/emulator" && test -x "$LEGACY/emulator/emulator64-arm"; then
-          file "$LEGACY/emulator/emulator64-arm" | grep -q 'ELF 64-bit.*x86-64' && legacy_ok=true
+          if file "$LEGACY/emulator/emulator64-arm" | grep -q 'ELF 64-bit.*x86-64'; then
+            LD_LIBRARY_PATH="$LEGACY/emulator/lib64:$LEGACY/emulator/lib64/qt/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
+              ldd "$LEGACY/emulator/emulator64-arm" > "$RUNNER_TEMP/crash1-qemu1-cache-ldd.txt"
+            if ! grep -q 'not found' "$RUNNER_TEMP/crash1-qemu1-cache-ldd.txt"; then legacy_ok=true; fi
+          fi
         fi
         if [ "$legacy_ok" != true ]; then
           echo "Missing or incomplete pinned QEMU1 emulator 28.0.25"
