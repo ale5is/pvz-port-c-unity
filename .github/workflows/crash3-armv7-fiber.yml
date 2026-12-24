@@ -19,13 +19,13 @@ on:
 
 jobs:
   armv7-fiber:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Checkout pinned Crash 3 PSXRecomp framework
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: Alexbeav/psxrecomp
           ref: b3bb8c59cbd2446f6fd74234a0f3638ba6113e32
@@ -64,7 +64,7 @@ jobs:
           qemu-arm -cpu cortex-a9 -L /usr/arm-linux-gnueabihf \
             build/crash3-fiber-armv7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -88,14 +88,14 @@ jobs:
           grep -q 'Machine:.*ARM' build/crash3-fiber-elf.txt
 
       - name: Checkout pinned Crash 3 game project
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: alexbeavs-ps1-ports/crash-bandicoot-3-warped-recomp
           ref: e6984dd0e73bdf21f36095b525c91739d2ce90f2
           path: build/crash3-game
 
       - name: Checkout pinned SDL 3.4.10 Android project template
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: libsdl-org/SDL
           ref: 8e37db5e797b6167f3a00d697d816a684bd259c7
@@ -235,7 +235,7 @@ jobs:
           sha256sum "$APK" | tee build/crash3-apk-sha256.txt
 
       - name: Upload Crash 3 Android 5.1 ARMv7 stub APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: crash3-android5-api22-armv7-stub-debug-apk
           path: build/crash3-android-project/app/build/outputs/apk/debug/app-debug.apk
