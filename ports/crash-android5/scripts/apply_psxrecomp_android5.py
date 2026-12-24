@@ -169,9 +169,9 @@ new_main_entry = """int main(int argc, char** argv) {
 #ifdef __ANDROID__
     struct AndroidRuntimeMarkerCleanup {
         std::filesystem::path marker;
-        bool active = false;
+        bool clean = false;
         ~AndroidRuntimeMarkerCleanup() {
-            if (active) {
+            if (clean) {
                 std::error_code error;
                 std::filesystem::remove(marker, error);
             }
@@ -180,7 +180,6 @@ new_main_entry = """int main(int argc, char** argv) {
     try {
         const auto android_log_dir = exe_dir_from_argv(argv[0]);
         android_marker_cleanup.marker = android_log_dir / "RUNTIME-IN-PROGRESS.txt";
-        android_marker_cleanup.active = true;
         const std::string android_log_path =
             (android_log_dir / "Crash3-runtime.log").string();
         const int log_fd = open(android_log_path.c_str(),
@@ -200,6 +199,23 @@ if main_source.count(old_main_entry) != 1:
         f"expected one runtime main entry for Android log redirection, found {main_source.count(old_main_entry)}"
     )
 main_source = main_source.replace(old_main_entry, new_main_entry, 1)
+
+old_clean_exit = """    psx_lobby_disconnect();
+    SDL_Quit();
+    return 0;
+}"""
+new_clean_exit = """    psx_lobby_disconnect();
+    SDL_Quit();
+#ifdef __ANDROID__
+    android_marker_cleanup.clean = true;
+#endif
+    return 0;
+}"""
+if main_source.count(old_clean_exit) != 1:
+    raise SystemExit(
+        f"expected one successful native main exit for marker cleanup, found {main_source.count(old_clean_exit)}"
+    )
+main_source = main_source.replace(old_clean_exit, new_clean_exit, 1)
 
 # psxrecomp_add_runtime_target() assigns OUTPUT_NAME from EXE_NAME near the
 # end of the framework helper, after the target block above. Setting OUTPUT_NAME
