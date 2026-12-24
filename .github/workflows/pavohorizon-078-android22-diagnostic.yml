@@ -740,7 +740,7 @@ jobs:
         env:
           CARGO_BUILD_JOBS: 2
         run: |
-          python3 tools/run_android5_native_runtime_tests.py "$RUNNER_TEMP/horizon-078" --release
+          python3 "$GITHUB_WORKSPACE/tools/run_android5_native_runtime_tests.py" "$RUNNER_TEMP/horizon-078" --release
 
       - name: Run vanilla block-entity and entity-material regressions
         working-directory: ${{ runner.temp }}/horizon-078

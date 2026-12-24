@@ -1591,6 +1591,9 @@ for marker in (
         blockers.append("GLES2 Game adapter checker/fixture is missing " + marker)
 
 workflow = read_repo(".github/workflows/pavohorizon-078-android22-diagnostic.yml")
+runtime_test_command = 'python3 "$GITHUB_WORKSPACE/tools/run_android5_native_runtime_tests.py" "$RUNNER_TEMP/horizon-078" --release'
+if runtime_test_command not in workflow:
+    blockers.append("Android5 player-camera/fog runtime regressions must invoke the repository test runner by absolute workspace path from the temporary Horizon working directory")
 if "check_gles2_border_shaders.py" not in workflow or "glslang-tools" not in workflow:
     blockers.append("Android5 diagnostic workflow must compile both world-border GLSL ES 1.00 shaders")
 if "prepared_texture_uploads_preserve_layer_order_and_settings" not in workflow:
