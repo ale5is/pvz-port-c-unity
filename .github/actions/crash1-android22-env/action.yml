@@ -107,9 +107,10 @@ runs:
         avd_warm_ok=false
         if test -s "$AVD_DIR/userdata-qemu.img"; then avd_warm_ok=true; else missing+=("__crash1_avd_userdata__"); fi
 
-        if ! ldconfig -p | grep -q 'libpulse.so.0'; then
+        if ! ldconfig -p | grep -q 'libpulse.so.0' || ! ldconfig -p | grep -q 'libpulsecommon-'; then
           sudo apt-get update -qq
           sudo apt-get install -y libpulse0
+          sudo ldconfig
         fi
 
         EMU2="$SDK/emulator-29.0.11"
