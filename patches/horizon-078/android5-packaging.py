@@ -15,6 +15,15 @@ def replace_exact(source: str, old: str, new: str, label: str) -> str:
     return source.replace(old, new)
 
 
+def insert_before_exact(source: str, anchor: str, insertion: str, label: str) -> str:
+    installed = insertion + anchor
+    if source.count(installed) == 1:
+        return source
+    if source.count(anchor) != 1 or source.count(installed) != 0:
+        raise SystemExit(f"Expected one known insertion point or installed {label}")
+    return source.replace(anchor, installed)
+
+
 def write_atomic(path: Path, content: str) -> None:
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="",
                                      dir=path.parent, prefix=path.name + ".",
@@ -52,10 +61,10 @@ def apply(root: Path) -> None:
         raise FileNotFoundError(cxx_runtime)
     shutil.copyfile(cxx_runtime, staging / 'libc++_shared.so')
 """
-    b2 = replace_exact(
+    b2 = insert_before_exact(
         b2,
-        "    assets = ROOT / '.local/android/gradle-assets'\n",
-        runtime_copy + "    assets = ROOT / '.local/android/gradle-assets'\n",
+        "    assets = ROOT / '.local/android/gradle-assets'\\n",
+        runtime_copy,
         "ABI-matched libc++_shared packaging",
     )
 
