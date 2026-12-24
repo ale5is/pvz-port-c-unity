@@ -313,9 +313,9 @@ runs:
         echo "QT_QPA_PLATFORM_PLUGIN_PATH=$QT_ROOT/plugins" >> "$GITHUB_ENV"
         echo "CRASH1_EMULATOR_ENGINE=classic" >> "$GITHUB_ENV"
         echo "CRASH1_LEGACY_EMULATOR=$LEGACY_ROOT/emulator/emulator" >> "$GITHUB_ENV"
-        echo "CRASH1_LEGACY_EMULATOR_LIBS=$LEGACY_ROOT/emulator/lib64/qt/lib:$LEGACY_ROOT/emulator/lib64/gles_swiftshader:$LEGACY_ROOT/emulator/lib64" >> "$GITHUB_ENV"
+        echo "CRASH1_LEGACY_EMULATOR_LIBS=$EMU_LIBS" >> "$GITHUB_ENV"
         echo "CRASH1_LEGACY_QT_ROOT=$LEGACY_ROOT/emulator/lib64/qt" >> "$GITHUB_ENV"
-        LEGACY_LIBS="$LEGACY_ROOT/emulator/lib64/qt/lib:$LEGACY_ROOT/emulator/lib64/gles_swiftshader:$LEGACY_ROOT/emulator/lib64"
+        LEGACY_LIBS="$EMU_LIBS"
         env LD_LIBRARY_PATH="$LEGACY_LIBS" \
           ANDROID_QT_LIB_PATH="$QT_ROOT" \
           QT_QPA_PLATFORM_PLUGIN_PATH="$QT_ROOT/plugins" \
