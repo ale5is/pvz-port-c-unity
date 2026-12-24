@@ -451,10 +451,10 @@ index 44ee631..142f648 100644
 +  const bool watchGlobals = std::getenv("PS1_WATCH_GLOBALS") != nullptr;
 +  const uint32_t watchGlobalsEvery = 1;
 +#endif
-+@@ -1154,1 +1229,1 @@
-+-      if (watchGlobals) {
-++      if (watchGlobals && (newCount % watchGlobalsEvery) == 0) {
-+@@ -1463,3 +1532,5 @@ int main(int argc, char *argv[]) {
+@@ -1154,1 +1229,1 @@
+-      if (watchGlobals) {
++      if (watchGlobals && (newCount % watchGlobalsEvery) == 0) {
+@@ -1463,3 +1532,5 @@ int main(int argc, char *argv[]) {
            fmt::print("[Input] GameController disconnected\n");
 +#if !defined(__ANDROID__)
            SDL_SetWindowTitle(SDL_GL_GetCurrentWindow(), "ps1Recomp");
