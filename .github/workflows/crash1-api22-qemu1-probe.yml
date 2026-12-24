@@ -43,9 +43,12 @@ jobs:
             adb kill-server >/dev/null 2>&1 || true
             adb start-server
             env LD_LIBRARY_PATH="$CRASH1_EMULATOR_LIBS" \
+              ANDROID_QT_LIB_PATH="$CRASH1_LEGACY_QT_ROOT" \
+              QT_QPA_PLATFORM_PLUGIN_PATH="$CRASH1_LEGACY_QT_ROOT/plugins" \
+              QT_QPA_PLATFORM=offscreen \
               "$CRASH1_EMULATOR" \
               -engine classic -avd crash1-api22-armv7 -port 5554 \
-              -verbose -no-audio -no-boot-anim -wipe-data \
+              -verbose -no-window -no-audio -no-boot-anim -wipe-data \
               -no-snapshot-load -no-snapshot-save -gpu "$gpu_mode" \
               -qemu -cpu cortex-a8 > "$log" 2>&1 &
             pid=$!
