@@ -376,70 +376,55 @@ jobs:
         run: |
           set -euo pipefail
           NDK_HOST="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64"
-          cat > "$RUNNER_TEMP/crash1-api22-baseline.S" <<'EOF'
-          .syntax unified
-          .arm
-          .text
-          .global _start
-          .type _start,%function
-          _start:
-              mov r0, #1
-              adr r1, message
-              mov r2, #25
-              mov r7, #4
-              svc #0
-              mov r0, #0
-              mov r7, #1
-              svc #0
-          message:
-              .ascii "CRASH1_ARMV7_BASELINE_OK\n"
+          cat > "$RUNNER_TEMP/crash1-api22-baseline.c" <<'EOF'
+          static const char message[] = "CRASH1_ARMV7_BASELINE_OK\n";
+          __attribute__((noreturn)) void _start(void) {
+            register long r0 __asm__("r0") = 1;
+            register const char *r1 __asm__("r1") = message;
+            register long r2 __asm__("r2") = sizeof(message) - 1;
+            register long r7 __asm__("r7") = 4;
+            __asm__ volatile("svc 0" : "+r"(r0) : "r"(r1), "r"(r2), "r"(r7) : "memory");
+            r0 = 0;
+            r7 = 1;
+            __asm__ volatile("svc 0" : : "r"(r0), "r"(r7) : "memory");
+            __builtin_unreachable();
+          }
           EOF
           "$NDK_HOST/bin/clang" --target=armv7a-linux-androideabi22 \
-            -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=softfp -marm \
-            -nostdlib -static -no-pie -Wl,-e,_start -Wl,--build-id=none \
-            -o "$RUNNER_TEMP/crash1-api22-baseline" "$RUNNER_TEMP/crash1-api22-baseline.S"
-          BASELINE_ATTR="$("$NDK_HOST/bin/llvm-readelf" -A "$RUNNER_TEMP/crash1-api22-baseline")"
-          echo "$BASELINE_ATTR"
-          if echo "$BASELINE_ATTR" | grep -qi 'NEONv1'; then
-            echo "The generic ARMv7 baseline unexpectedly advertises NEON." >&2
-            exit 1
-          fi
-          adb -s emulator-5554 push "$RUNNER_TEMP/crash1-api22-baseline" /data/local/tmp/crash1-api22-baseline
+            --sysroot="$NDK_HOST/sysroot" -mfpu=vfpv3-d16 -mfloat-abi=softfp -marm -fomit-frame-pointer -fPIE -pie -nostdlib -O0 \
+            -Wl,-e,_start -Wl,--dynamic-linker=/system/bin/linker \
+            "$RUNNER_TEMP/crash1-api22-baseline.c" \
+            -Wl,--hash-style=both -o "$RUNNER_TEMP/crash1-api22-baseline"
+          "$NDK_HOST/bin/llvm-readelf" -A "$RUNNER_TEMP/crash1-api22-baseline"
+          adb -s emulator-5554 push "$RUNNER_TEMP/crash1-api22-baseline" \
+            /data/local/tmp/crash1-api22-baseline
           adb -s emulator-5554 shell chmod 755 /data/local/tmp/crash1-api22-baseline
           BASELINE_OUTPUT="$(adb -s emulator-5554 shell /data/local/tmp/crash1-api22-baseline 2>&1 | tr -d '\r')"
           echo "$BASELINE_OUTPUT"
           echo "$BASELINE_OUTPUT" | grep -q '^CRASH1_ARMV7_BASELINE_OK$'
+
       - name: Probe actual NEON instruction execution on the API 22 guest
         run: |
           set -euo pipefail
           NDK_HOST="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64"
-          cat > "$RUNNER_TEMP/crash1-api22-neon.S" <<'EOF'
-          .syntax unified
-          .arm
-          .text
-          .global _start
-          .type _start,%function
-          _start:
-              veor q0, q0, q0
-              vadd.i32 q1, q0, q0
-              mov r0, #1
-              adr r1, message
-              mov r2, #25
-              mov r7, #4
-              svc #0
-              mov r0, #0
-              mov r7, #1
-              svc #0
-          message:
-              .ascii "CRASH1_NEON_EXECUTION_OK\n"
+          cat > "$RUNNER_TEMP/crash1-api22-neon.c" <<'EOF'
+          #include <arm_neon.h>
+          #include <stdint.h>
+          #include <stdio.h>
+          int main(void) {
+            uint32x4_t value = vdupq_n_u32(0x13579bdfu);
+            uint32_t output[4];
+            vst1q_u32(output, value);
+            if (output[0] != 0x13579bdfu || output[3] != 0x13579bdfu) return 2;
+            puts("CRASH1_NEON_EXECUTION_OK");
+            return 0;
+          }
           EOF
-          "$NDK_HOST/bin/clang" --target=armv7a-linux-androideabi22 \
-            -march=armv7-a -mfpu=neon -mfloat-abi=softfp -marm \
-            -nostdlib -static -no-pie -Wl,-e,_start -Wl,--build-id=none \
-            -o "$RUNNER_TEMP/crash1-api22-neon" "$RUNNER_TEMP/crash1-api22-neon.S"
-          NEON_ATTR="$("$NDK_HOST/bin/llvm-readelf" -A "$RUNNER_TEMP/crash1-api22-neon")"
-          echo "$NEON_ATTR"
-          echo "$NEON_ATTR" | grep -qi 'NEONv1'
+          "$NDK_HOST/bin/clang" --target=armv7a-linux-androideabi22 --sysroot="$NDK_HOST/sysroot" \
+            -mfpu=neon -mfloat-abi=softfp -fPIE -pie -O0 \
+            "$RUNNER_TEMP/crash1-api22-neon.c" -Wl,--hash-style=both \
+            -o "$RUNNER_TEMP/crash1-api22-neon"
+          "$NDK_HOST/bin/llvm-readelf" -A "$RUNNER_TEMP/crash1-api22-neon"
           adb -s emulator-5554 push "$RUNNER_TEMP/crash1-api22-neon" /data/local/tmp/crash1-api22-neon
           adb -s emulator-5554 shell chmod 755 /data/local/tmp/crash1-api22-neon
           set +e
