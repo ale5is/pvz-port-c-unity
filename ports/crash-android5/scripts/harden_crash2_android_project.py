@@ -329,7 +329,7 @@ def main() -> None:
     )
     replace_once(
         build_service,
-        """        if (discHash == null || discHash.length() != 64) {
+        """            if (discHash == null || discHash.length() != 64) {
             throw new IOException("The imported disc hash is missing. Import the disc again.");
         }
 """,
