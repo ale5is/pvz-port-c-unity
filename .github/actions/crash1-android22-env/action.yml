@@ -37,7 +37,7 @@ runs:
           ~/.android/sdk/emulator-classic-28.0.25
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r16
+        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r17
 
     - name: Install pinned Android command-line tools if absent
       id: cmdline
@@ -63,7 +63,7 @@ runs:
       shell: bash
       env:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
-        CACHE_KEY: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r16
+        CACHE_KEY: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r17
         CMDLINE_REPAIRED: ${{ steps.cmdline.outputs.repair }}
         GH_TOKEN: ${{ github.token }}
       run: |
@@ -123,11 +123,19 @@ runs:
         if [ "$launcher_ok" != true ]; then missing+=("__emulator_launcher_29.0.11__"); fi
         if [ "$classic_ok" != true ]; then missing+=("__qemu1_emulator64_arm_28.0.25__"); fi
 
-        if ! dpkg-query -W -f='${Status}' libpulse0 2>/dev/null | grep -q 'install ok installed' || ! ldconfig -p | grep -q 'libpulse.so.0'; then
+        host_packages=(libpulse0 libx11-6 libgl1 libglx0 libglvnd0 libxcb1 libxau6 libxdmcp6 libbsd0 libmd0 zlib1g)
+        missing_host_packages=()
+        for package in "${host_packages[@]}"; do
+          if ! dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q 'install ok installed'; then
+            missing_host_packages+=("$package")
+          fi
+        done
+        if [ "${#missing_host_packages[@]}" -gt 0 ]; then
           sudo apt-get update -qq
-          sudo apt-get install -y libpulse0
-          sudo ldconfig
+          sudo apt-get install -y "${missing_host_packages[@]}"
         fi
+        sudo ldconfig
+
 
         if [ "${#missing[@]}" -gt 0 ] || [ "$CMDLINE_REPAIRED" = true ]; then
           echo "Missing or invalid components: ${missing[*]:-command-line-tools}; repairing only those components."
@@ -147,7 +155,7 @@ runs:
           if [ "$launcher_ok" != true ]; then rm -rf "$EMU"; fi
           if [ "$classic_ok" != true ]; then rm -rf "$LEGACY_ROOT"; fi
           if [ "$CACHE_HIT" = true ]; then
-            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$CACHE_KEY&ref=$GITHUB_REF_NAME" || {
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$CACHE_KEY&ref=$GITHUB_REF" || {
               echo "Could not invalidate the incomplete exact-key cache." >&2
               exit 1
             }
@@ -263,6 +271,10 @@ runs:
 
         echo "CRASH1_EMULATOR=$EMU/emulator/emulator" >> "$GITHUB_ENV"
         echo "CRASH1_EMULATOR_LIBS=$EMU_LIBS" >> "$GITHUB_ENV"
+        # QEMU1 28.0.25 carries Qt 5 libraries and plugins. Keep the modern
+        # 29.0.11 launcher from pairing those libraries with its own Qt plugins.
+        echo "ANDROID_QT_LIB_PATH=$LEGACY_ROOT/emulator/lib64/qt/lib" >> "$GITHUB_ENV"
+        echo "QT_QPA_PLATFORM_PLUGIN_PATH=$LEGACY_ROOT/emulator/lib64/qt/plugins" >> "$GITHUB_ENV"
         echo "CRASH1_EMULATOR_ENGINE=classic" >> "$GITHUB_ENV"
         echo "Crash1 Android 5.1 SDK, ARMv7 image, QEMU1 engine and software GLES2 dependencies validated."
 
@@ -333,4 +345,4 @@ runs:
           ~/.android/sdk/emulator-classic-28.0.25
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r16
+        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r17
