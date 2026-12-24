@@ -196,7 +196,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/ports/crash-android5/android-project/app/src/main/java/org/libsdl/app/BootstrapActivity.java" \
             "$APP/app/src/main/java/org/libsdl/app/BootstrapActivity.java"
           cp build/crash3-game/game.toml "$APP/app/src/main/assets/game.toml"
-          printf 'stub\\n' > "$APP/app/src/main/assets/runtime-build-status.txt"
+          printf 'stub\n' > "$APP/app/src/main/assets/runtime-build-status.txt"
           LIBMAIN="$(find build/crash3-android -type f -name libmain.so -print -quit)"
           LIBSDL3="$(find build/crash3-android -type f -name libSDL3.so -print -quit)"
           test -n "$LIBMAIN" && test -n "$LIBSDL3"
