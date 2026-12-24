@@ -41,6 +41,24 @@ def apply(root: Path) -> None:
     m2 = replace_exact(m2, 'android:label="Horizon Android"', 'android:label="PavoHorizon"', "application label")
     b2 = replace_exact(b, "min_sdk = 27 if legacy else 28", "min_sdk = 22 if legacy else 28", "legacy NDK compiler API floor")
 
+    runtime_copy = """    cxx_runtime_dir = {
+        'armeabi-v7a': 'arm-linux-androideabi',
+        'x86': 'i686-linux-android',
+        'arm64-v8a': 'aarch64-linux-android',
+        'x86_64': 'x86_64-linux-android',
+    }[args.abi]
+    cxx_runtime = ndk / 'sysroot/usr/lib' / cxx_runtime_dir / 'libc++_shared.so'
+    if not cxx_runtime.is_file():
+        raise FileNotFoundError(cxx_runtime)
+    shutil.copyfile(cxx_runtime, staging / 'libc++_shared.so')
+"""
+    b2 = replace_exact(
+        b2,
+        "    assets = ROOT / '.local/android/gradle-assets'\\n",
+        runtime_copy + "    assets = ROOT / '.local/android/gradle-assets'\\n",
+        "ABI-matched libc++_shared packaging",
+    )
+
     if "0x00030000" in m2 or "min_sdk = 27 if legacy else 28" in b2:
         raise SystemExit("Android 5 packaging patch did not close all API/GLES3 declarations")
     for path, before, after in ((gradle, g, g2), (manifest, m, m2), (builder, b, b2)):
