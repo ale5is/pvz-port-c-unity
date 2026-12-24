@@ -110,6 +110,7 @@ jobs:
           path: |
             ${{ runner.temp }}/crash1-api22-qemu1-*.log
             ${{ runner.temp }}/crash1-legacy-emulator-version.txt
+            ${{ runner.temp }}/crash1-headless-emulator-version.txt
             ${{ runner.temp }}/crash1-emulator-ldd.txt
           if-no-files-found: ignore
           retention-days: 7
