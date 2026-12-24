@@ -22,6 +22,7 @@ def main() -> None:
     require(disc, '\"(\\\\S+))\\\\s+\\\\S+\");', "quoted and unquoted CUE FILE names")
     require(disc, "Set<String> uniqueNames = new HashSet<>();", "duplicate disc filenames rejected")
     require(disc, "disc size plus at least 3 GB", "disc import checks free space before copying")
+    require(disc, "Disc import stopped to preserve 3 GB", "unknown-size imports enforce free space while streaming")
     require(disc, "hashedFiles.add(cue);", "CUE metadata participates in the disc identity")
     require(disc, "hash(hashedFiles)", "CUE and track data are hashed together")
     require(disc, "Files.exists(backup) && !Files.exists(destination)", "interrupted disc swap recovers its backup")
