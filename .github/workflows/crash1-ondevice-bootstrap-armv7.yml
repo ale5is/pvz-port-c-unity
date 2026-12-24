@@ -19,7 +19,7 @@ on:
   workflow_call:
 
 concurrency:
-  group: crash1-android22-environment-r9-${{ github.ref }}
+  group: crash1-android22-environment-r10-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
