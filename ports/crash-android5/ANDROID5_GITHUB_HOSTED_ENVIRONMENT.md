@@ -44,7 +44,7 @@ The AVD is configured as ARM / `armeabi-v7a`, explicitly targets API 22, uses a 
 
 Snapshots are intentionally not enabled yet. They will be cached only after the pinned QEMU2 engine completes a cold boot, the guest reports SDK 22 and ABI `armeabi-v7a`, ADB is stable, and a save/restore cycle is proven on this exact emulator/system-image pair. Until then every smoke job performs a cold boot; no unverified snapshot is trusted.
 
-The on-device compiler bundle and its `libc++_shared.so` currently advertise the ARM NEONv1 ELF attribute. `armeabi-v7a` by itself does not guarantee NEON, so this compiler package requires a NEON-capable ARMv7 CPU. The QEMU2 default guest CPU's NEON capability has not yet been proven. The pipeline must test NEON instruction execution directly before treating the packaged compiler as compatible with this emulator. The physical target must still be checked for NEON before claiming the on-device compiler is compatible with every ARMv7 device.
+The on-device compiler bundle and its `libc++_shared.so` currently advertise the ARM NEONv1 ELF attribute. `armeabi-v7a` by itself does not guarantee NEON, so this compiler package requires a NEON-capable ARMv7 CPU. The QEMU2 guest reported `swp half thumb fastmult vfp edsp vfpv3 tls vfpv4 idivt vfpd32 evtstrm` without a `neon` feature token. This is evidence that the guest does not advertise NEON, but an explicit instruction-execution probe is still needed to establish whether NEON instructions actually trap. Do not treat the CPU-info string alone as proof of execution compatibility. The physical target must still be checked for NEON before claiming the on-device compiler is compatible with every ARMv7 device.
 
 ## Required smoke evidence
 
