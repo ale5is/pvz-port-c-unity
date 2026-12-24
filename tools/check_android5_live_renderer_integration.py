@@ -824,8 +824,6 @@ else:
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
         "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
         "partial entity/celestial/glowing quads, mixed per-quad material metadata, or reserved entity layer bits",
-        "fn entity_overlay_supported(layer: u32) -> bool",
-        "fn additive_entity_overlay_supported(layer: u32) -> bool",
         "frame.entities.iter().any(|vertex| !entity_overlay_supported(vertex.layer))",
         "frame.additive.iter().any(|vertex| !additive_entity_overlay_supported(vertex.layer))",
         "entity_quad_metadata_is_valid",
@@ -845,6 +843,12 @@ else:
     ):
         if marker not in supported_frame:
             blockers.append("GLES2 partial frame must fail closed on unsupported frame content: " + marker)
+    for marker in (
+        "fn entity_overlay_supported(layer: u32) -> bool",
+        "fn additive_entity_overlay_supported(layer: u32) -> bool",
+    ):
+        if marker not in native_build:
+            blockers.append("GLES2 entity overlay policy helper is missing: " + marker)
     metadata_validation = supported_frame.find("if !super::gles2_native::entity_quad_metadata_is_valid(frame.entities)")
     inert_metadata_gate = supported_frame.find("frame.entities.iter().any(|vertex| !entity_overlay_supported(vertex.layer))")
     if metadata_validation < 0 or inert_metadata_gate < 0 or metadata_validation > inert_metadata_gate:
@@ -1281,7 +1285,7 @@ else:
         for marker in (
             "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling && !has_energy_swirl);",
             "draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,",
-            "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
+            "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)",
             "bool additive, bool see_through, bool polygon_offset, bool water_mask,\n    bool entity_shadow, bool translucent_item, bool nether_lighting, bool celestial,\n    bool crumbling, bool translucent_crumbling, const float crumbling_sprite_size[2]",
             "GLuint item_glint_texture, GLuint armor_glint_texture,\n    float glint_alpha, float glint_ticks",
             "!item_glint_texture || !armor_glint_texture || !std::isfinite(glint_alpha) || !std::isfinite(glint_ticks)",
@@ -1381,7 +1385,7 @@ else:
             blockers.append("GLES2 draw-state guard does not restore cull/polygon-offset state: " + marker)
     for marker in (
         "u_direct_uv",
-        "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA)",
+        "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)",
         "overlay == 2.0 || overlay == 4.0 || overlay == 6.0",
         "float tint_alpha = v_color.a;",
         "if (u_direct_uv > 0.5 && overlay != 6.0) tint_alpha = 1.0;",
