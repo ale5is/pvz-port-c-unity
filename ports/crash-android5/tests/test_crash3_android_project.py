@@ -77,6 +77,40 @@ class Crash3AndroidProjectTests(unittest.TestCase):
         self.assertIsNotNone(match)
         self.assertEqual(match.group(1), "Crash Bandicoot - Warped (USA).bin")
 
+    def test_bootstrap_revalidates_config_and_bios_after_interrupted_updates(self):
+        source = (
+            APP / "src" / "main" / "java" / "org" / "libsdl" / "app"
+            / "BootstrapActivity.java"
+        ).read_text(encoding="utf-8")
+        self.assertIn('expectedHash = sha256Asset("game.toml")', source)
+        self.assertIn("expectedHash.equals(sha256(temporary))", source)
+        self.assertIn("private boolean validBios(File file)", source)
+        self.assertIn("BIOS_SHA256.equals(sha256(file))", source)
+        self.assertIn("if (!biosReady && validBios(biosBackup))", source)
+
+    def test_disc_recovery_restores_previous_valid_copy_and_cleans_stale_backup(self):
+        source = (
+            APP / "src" / "main" / "java" / "org" / "libsdl" / "app"
+            / "BootstrapActivity.java"
+        ).read_text(encoding="utf-8")
+        method = source.split("private boolean discReady()", 1)[1].split(
+            "private boolean discReady(File", 1
+        )[0]
+        self.assertIn("if (!ready && backup.isDirectory())", method)
+        self.assertIn("backup.renameTo(discDir)", method)
+        self.assertIn("if (ready && backup.exists()) deleteTree(backup)", method)
+
+    def test_document_copy_preserves_runtime_storage_reserve(self):
+        source = (
+            APP / "src" / "main" / "java" / "org" / "libsdl" / "app"
+            / "BootstrapActivity.java"
+        ).read_text(encoding="utf-8")
+        method = source.split("private void copyUri(", 1)[1].split(
+            "private String sha256(File", 1
+        )[0]
+        self.assertIn("gameRoot.getUsableSpace() < 128L * 1024L * 1024L", method)
+        self.assertIn("Disc import stopped to preserve 128 MiB", method)
+
     def test_sdl_activity_uses_default_sdl3_then_main_loader(self):
         source = (
             APP / "src" / "main" / "java" / "org" / "libsdl" / "app"
