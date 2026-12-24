@@ -441,7 +441,7 @@ index 44ee631..142f648 100644
    ps1::mdec::MDEC mdec;
    ps1::cdrom::CdromController cdromCtrl;
    ps1::cdrom::VirtualFs fs;
-@@ -931,1 +1000,7 @@
+@@ -931,1 +1000,8 @@
 -  const bool watchGlobals = std::getenv("PS1_WATCH_GLOBALS") != nullptr;
 +#if defined(__ANDROID__)
 +  // Capture Crash 1 guest state once per second in the persistent runtime log.
@@ -451,7 +451,7 @@ index 44ee631..142f648 100644
 +  const bool watchGlobals = std::getenv("PS1_WATCH_GLOBALS") != nullptr;
 +  const uint32_t watchGlobalsEvery = 1;
 +#endif
-@@ -1154,1 +1229,1 @@
+@@ -1154,1 +1230,1 @@
 -      if (watchGlobals) {
 +      if (watchGlobals && (newCount % watchGlobalsEvery) == 0) {
 @@ -1463,3 +1532,5 @@ int main(int argc, char *argv[]) {
