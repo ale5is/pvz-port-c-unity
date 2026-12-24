@@ -366,10 +366,15 @@ public final class BootstrapActivity extends Activity {
             return "Could not safely replace the previously imported disc.";
         }
         deleteTree(new File(gameRoot, "generated"));
+        deleteTree(new File(gameRoot, "generated.previous"));
         new File(gameRoot, "game.toml").delete();
+        new File(gameRoot, "game.toml.previous").delete();
         new File(gameRoot, "libcrash1game.so").delete();
         new File(gameRoot, "libcrash1game.so.new").delete();
+        new File(gameRoot, "libcrash1game.so.previous").delete();
         new File(gameRoot, "libcrash1game.so.sha256").delete();
+        new File(gameRoot, "libcrash1game.so.sha256.new").delete();
+        new File(gameRoot, "libcrash1game.so.sha256.previous").delete();
         if (!staging.renameTo(discDirectory)) {
             if (backup.exists()) backup.renameTo(discDirectory);
             deleteTree(staging);
