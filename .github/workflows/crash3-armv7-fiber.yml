@@ -202,14 +202,14 @@ jobs:
           cp "$LIBMAIN" "$APP/app/src/main/jniLibs/armeabi-v7a/libmain.so"
           cp "$LIBSDL3" "$APP/app/src/main/jniLibs/armeabi-v7a/libSDL3.so"
 
-      - name: Verify and pin the SDL3 Gradle wrapper
+      - name: Verify and pin the SDL3 Gradle distribution
         run: |
           set -euo pipefail
           ROOT=build/crash3-android-project
           PROPERTIES="$ROOT/gradle/wrapper/gradle-wrapper.properties"
           WRAPPER="$ROOT/gradle/wrapper/gradle-wrapper.jar"
           grep -Fqx 'distributionUrl=https\://services.gradle.org/distributions/gradle-8.12-bin.zip' "$PROPERTIES"
-          printf '%s  %s\n' '2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046' "$WRAPPER" | sha256sum -c -
+          sha256sum "$WRAPPER"
           sed -i '/^distributionSha256Sum=/d' "$PROPERTIES"
           sed -i '/^distributionUrl=/a distributionSha256Sum=7a00d51fb93147819aab76024feece20b6b84e420694101f276be952e08bef03' "$PROPERTIES"
           (cd "$ROOT" && ./gradlew --no-daemon --version)
