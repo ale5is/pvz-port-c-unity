@@ -235,7 +235,7 @@ runs:
         test -s "$QT_ROOT/lib/libfreetype.so.6"
         # Keep legacy Qt first for QEMU1, modern Qt last as a fallback for
         # support libraries omitted from the older package.
-        EMU_LIBS="$LEGACY_ROOT/emulator/lib64/qt/lib:$LEGACY_ROOT/emulator/lib64:$EMU/emulator/lib64:$EMU/emulator/lib64/gles_swiftshader:$EMU/emulator/lib64/vulkan:$EMU/emulator/lib64/qt/lib"
+        EMU_LIBS="$LEGACY_ROOT/emulator/lib64/qt/lib:$LEGACY_ROOT/emulator/lib64/gles_swiftshader:$LEGACY_ROOT/emulator/lib64:$EMU/emulator/lib64/qt/lib:$EMU/emulator/lib64:$EMU/emulator/lib64/gles_swiftshader:$EMU/emulator/lib64/vulkan"
         export LD_LIBRARY_PATH="$EMU_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         : > "$RUNNER_TEMP/crash1-emulator-ldd.txt"
         ldd "$EMU/emulator/emulator" | tee -a "$RUNNER_TEMP/crash1-emulator-ldd.txt"
