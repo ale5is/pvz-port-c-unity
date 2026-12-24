@@ -227,7 +227,7 @@ jobs:
           grep -q '98437abac53d9e33' build/ps1-recomp/ps1Analyzer/data/psyq_signatures.toml
       - uses: android-actions/setup-android@v4
       - name: Install Android NDK and CMake
-        run: sdkmanager "ndk;28.2.13676358" "cmake;3.22.1" "platforms;android-34" "build-tools;34.0.0"
+        run: sdkmanager "ndk;28.2.13676358" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Verify private Crash 1 build cannot silently fall back to stub
         run: |
@@ -412,7 +412,7 @@ jobs:
           WRAPPER="$ROOT/gradle/wrapper/gradle-wrapper.jar"
           test -s "$PROPERTIES"
           test -s "$WRAPPER"
-          grep -Fqx 'distributionUrl=https\\://services.gradle.org/distributions/gradle-8.12-bin.zip' "$PROPERTIES"
+          grep -Fqx 'distributionUrl=https\://services.gradle.org/distributions/gradle-8.12-bin.zip' "$PROPERTIES"
           printf '%s  %s\n' '2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046' "$WRAPPER" | sha256sum --check --status
           sed -i '/^distributionSha256Sum=/d' "$PROPERTIES"
           sed -i '/^distributionUrl=/a distributionSha256Sum=7a00d51fb93147819aab76024feece20b6b84e420694101f276be952e08bef03' "$PROPERTIES"
