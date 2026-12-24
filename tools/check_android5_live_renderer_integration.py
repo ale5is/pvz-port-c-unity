@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check native GLES2 frame ownership, supported pass coverage and fail-closed gaps."""
+"""Check native GLES2 frame ownership, supported pass coverage, fail-closed gaps and GL state contracts."""
 import re
 import json
 import sys
