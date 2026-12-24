@@ -238,7 +238,6 @@ def main() -> None:
             throw new IOException("cannot activate the staged toolchain");
         }
         if (!markerMatches(live, version)) {
-            File failed = new File(files, "toolchain.failed");
             deleteTree(failed);
             if (!live.renameTo(failed)) {
                 throw new IOException("new toolchain failed verification and could not be quarantined");
