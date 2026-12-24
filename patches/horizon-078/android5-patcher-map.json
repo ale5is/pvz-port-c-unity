@@ -114,7 +114,8 @@
     "android5-sprite-policy.py",
     "android5-streaming-mailbox-budget.py",
     "renderer-display-backend.py",
-    "renderer-game-android-split.py"
+    "renderer-game-android-split.py",
+    "android5-packaging.py"
   ],
   "patchers": [
     {
@@ -830,6 +831,12 @@
         "renderer-loading-gles2.py"
       ],
       "reason": "Rejects Android WGPU owners/background jobs and offscreen/non-OpenGL modes before renderer construction; compiles the WGPU Loading fallback only on desktop."
+    },
+    {
+      "file": "android5-packaging.py",
+      "status": "active-diagnostic-workflow",
+      "depends_on": [],
+      "reason": "Adapts the pinned Android package to API 22/GLES2 and packages the ABI-matched libc++ runtime for ARMv7/x86 legacy builds; fixture tests enforce idempotence and fail-closed metadata checks."
     }
   ],
   "module_sources": [
