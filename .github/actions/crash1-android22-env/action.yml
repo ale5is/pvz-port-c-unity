@@ -1,5 +1,5 @@
 name: Crash 1 Android 5.1 reusable Linux environment
-description: Restore and validate the pinned Android SDK, ARMv7 API 22 image, Java 17 and Linux QEMU1 emulator.
+description: Restore and validate the pinned Android SDK, ARMv7 API 22 image, Java 17 and Linux QEMU2 emulator.
 runs:
   using: composite
   steps:
@@ -17,7 +17,7 @@ runs:
         echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
         echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
-    - name: Restore Android 5.1 ARMv7 SDK and QEMU1 cache
+    - name: Restore Android 5.1 ARMv7 SDK and QEMU2 cache
       id: android-cache
       uses: actions/cache/restore@v4
       with:
@@ -29,10 +29,10 @@ runs:
           ~/.android/sdk/ndk/28.2.13676358
           ~/.android/sdk/cmake/3.22.1
           ~/.android/sdk/system-images/android-22/google_apis/armeabi-v7a
-          ~/.android/sdk/emulator-28.0.25
+          ~/.android/sdk/emulator-29.0.11
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r3
+        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-avd-r4
         restore-keys: |
           crash1-android22-linux-x64-home-sdk-cmdline-tools-
 
@@ -61,7 +61,7 @@ runs:
       shell: bash
       env:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
-        CACHE_KEY: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r3
+        CACHE_KEY: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-avd-r4
         GH_TOKEN: ${{ github.token }}
         CMDLINE_CACHE_REPAIRED: ${{ steps.cmdline-cache.outputs.cmdline-cache-repaired }}
       run: |
@@ -97,18 +97,21 @@ runs:
           fi
         done
 
-        LEGACY="$SDK/emulator-28.0.25"
-        legacy_ok=false
-        if test -x "$LEGACY/emulator/emulator" && test -x "$LEGACY/emulator/emulator64-arm"; then
-          if file "$LEGACY/emulator/emulator64-arm" | grep -q 'ELF 64-bit.*x86-64'; then
-            LD_LIBRARY_PATH="$LEGACY/emulator/lib64:$LEGACY/emulator/lib64/qt/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-              ldd "$LEGACY/emulator/emulator64-arm" > "$RUNNER_TEMP/crash1-qemu1-cache-ldd.txt"
-            if ! grep -q 'not found' "$RUNNER_TEMP/crash1-qemu1-cache-ldd.txt"; then legacy_ok=true; fi
+        EMU2="$SDK/emulator-29.0.11"
+        emulator_ok=false
+        if test -x "$EMU2/emulator/emulator"; then
+          if file "$EMU2/emulator/emulator" | grep -q 'ELF 64-bit.*x86-64'; then
+            EMU2_LIBS="$EMU2/emulator/lib64/qt/lib:$EMU2/emulator/lib64:$EMU2/emulator/lib64/gles_swiftshader:$EMU2/emulator/lib64/vulkan"
+            LD_LIBRARY_PATH="$EMU2_LIBS\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$EMU2/emulator/emulator" > "$RUNNER_TEMP/crash1-qemu2-cache-ldd.txt"
+            for qemu in "$EMU2"/emulator/qemu/linux-x86_64/qemu-system-*; do
+              if [ -x "$qemu" ]; then LD_LIBRARY_PATH="$EMU2_LIBS\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$qemu" >> "$RUNNER_TEMP/crash1-qemu2-cache-ldd.txt"; fi
+            done
+            if ! grep -q 'not found' "$RUNNER_TEMP/crash1-qemu2-cache-ldd.txt"; then emulator_ok=true; fi
           fi
         fi
-        if [ "$legacy_ok" != true ]; then
-          echo "Missing or incomplete pinned QEMU1 emulator 28.0.25"
-          missing+=("__crash1_qemu1_28.0.25__")
+        if [ "$emulator_ok" != true ]; then
+          echo "Missing or incomplete pinned QEMU2 emulator 29.0.11"
+          missing+=("__crash1_qemu2_29.0.11__")
         fi
 
         if [ "${#missing[@]}" -gt 0 ] || [ "$CMDLINE_CACHE_REPAIRED" = "true" ]; then
@@ -125,7 +128,7 @@ runs:
               esac
             fi
           done
-          if [ "$legacy_ok" != true ]; then rm -rf "$LEGACY"; fi
+          if [ "$emulator_ok" != true ]; then rm -rf "$EMU2"; fi
           if [ "$CACHE_HIT" = "true" ]; then
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$CACHE_KEY&ref=$GITHUB_REF_NAME" || {
               echo "Could not invalidate the incomplete exact-key cache." >&2
@@ -153,21 +156,29 @@ runs:
           echo "All pinned Android SDK components are present."
         fi
 
-        if ! test -x "$LEGACY/emulator/emulator" || ! test -x "$LEGACY/emulator/emulator64-arm"; then
-          ARCHIVE="$RUNNER_TEMP/emulator-linux-5395263.zip"
-          rm -rf "$LEGACY"
-          mkdir -p "$LEGACY"
+        if ! test -x "$EMU2/emulator/emulator"; then
+          ARCHIVE="$RUNNER_TEMP/emulator-linux-5598178.zip"
+          rm -rf "$EMU2"
+          mkdir -p "$EMU2"
           curl --fail --location --retry 3 --retry-delay 2 --output "$ARCHIVE" \
-            https://dl.google.com/android/repository/emulator-linux-5395263.zip
-          unzip -q "$ARCHIVE" -d "$LEGACY"
+            https://dl.google.com/android/repository/emulator-linux-5598178.zip
+          unzip -q "$ARCHIVE" -d "$EMU2"
         fi
-        test -x "$LEGACY/emulator/emulator"
-        test -x "$LEGACY/emulator/emulator64-arm"
-        file "$LEGACY/emulator/emulator64-arm" | grep -q 'ELF 64-bit.*x86-64'
-        LD_LIBRARY_PATH="$LEGACY/emulator/lib64:$LEGACY/emulator/lib64/qt/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
-          ldd "$LEGACY/emulator/emulator64-arm" | tee "$RUNNER_TEMP/crash1-qemu1-ldd.txt"
-        if grep -q 'not found' "$RUNNER_TEMP/crash1-qemu1-ldd.txt"; then
-          echo "Pinned QEMU1 emulator has unresolved Linux dependencies." >&2
+        test -x "$EMU2/emulator/emulator"
+        file "$EMU2/emulator/emulator" | grep -q 'ELF 64-bit.*x86-64'
+        "$EMU2/emulator/emulator" -version | tee "$RUNNER_TEMP/crash1-qemu2-version.txt"
+        grep -q '29.0.11' "$RUNNER_TEMP/crash1-qemu2-version.txt"
+        if ! ldconfig -p | grep -q 'libpulse.so.0'; then
+          sudo apt-get update -qq
+          sudo apt-get install -y libpulse0
+        fi
+        EMU2_LIBS="$EMU2/emulator/lib64/qt/lib:$EMU2/emulator/lib64:$EMU2/emulator/lib64/gles_swiftshader:$EMU2/emulator/lib64/vulkan"
+        LD_LIBRARY_PATH="$EMU2_LIBS\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$EMU2/emulator/emulator" | tee "$RUNNER_TEMP/crash1-qemu2-ldd.txt"
+        for qemu in "$EMU2"/emulator/qemu/linux-x86_64/qemu-system-*; do
+          if [ -x "$qemu" ]; then LD_LIBRARY_PATH="$EMU2_LIBS\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$qemu" | tee -a "$RUNNER_TEMP/crash1-qemu2-ldd.txt"; fi
+        done
+        if grep -q 'not found' "$RUNNER_TEMP/crash1-qemu2-ldd.txt"; then
+          echo "Pinned QEMU2 emulator has unresolved Linux dependencies." >&2
           exit 1
         fi
 
@@ -222,8 +233,8 @@ runs:
         grep -Eq "^Pkg.Revision[[:space:]]*=[[:space:]]*28[.]2[.]13676358" "$SDK/ndk/28.2.13676358/source.properties"
         java -version 2>&1 | grep -q 17
         echo "ANDROID_HOME=$SDK"
-        echo "CRASH1_LEGACY_EMULATOR=$LEGACY/emulator/emulator" >> "$GITHUB_ENV"
-        echo "LD_LIBRARY_PATH=$LEGACY/emulator/lib64/qt/lib:$LEGACY/emulator/lib64:$LEGACY/emulator/lib64/gles_swiftshader:$LEGACY/emulator/lib64/vulkan${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+        echo "CRASH1_QEMU2_EMULATOR=$EMU2/emulator/emulator" >> "$GITHUB_ENV"
+        echo "CRASH1_QEMU2_LIBS=$EMU2_LIBS" >> "$GITHUB_ENV"
         echo "Crash1 Android 5.1 environment integrity check passed."
         
     - name: Save repaired or newly installed Android 5.1 environment cache
@@ -238,7 +249,7 @@ runs:
           ~/.android/sdk/ndk/28.2.13676358
           ~/.android/sdk/cmake/3.22.1
           ~/.android/sdk/system-images/android-22/google_apis/armeabi-v7a
-          ~/.android/sdk/emulator-28.0.25
+          ~/.android/sdk/emulator-29.0.11
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r3
+        key: crash1-android22-linux-x64-home-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu2-29.0.11-build5598178-avd-r4
