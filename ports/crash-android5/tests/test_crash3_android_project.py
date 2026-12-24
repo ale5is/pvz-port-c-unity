@@ -88,6 +88,10 @@ class Crash3AndroidProjectTests(unittest.TestCase):
         self.assertIn("DISC_TRACK_SIZE = 285130608L", source)
         self.assertIn("DISC_TRACK_SHA1.equals(sha1(dataTrack))", source)
         self.assertIn("fileCount == 1 && trackCount == 1", source)
+        bootstrap = source.split("private void continueBootstrap()", 1)[1].split("private boolean validBios", 1)[0]
+        self.assertIn("doInBackground", bootstrap)
+        self.assertIn("BootstrapActivity.this.discReady()", bootstrap)
+        self.assertIn("Verifying BIOS and Crash 3 disc", bootstrap)
         self.assertIn("BIOS_SHA256.equals(sha256(file))", source)
         self.assertIn("if (!biosReady && validBios(biosBackup))", source)
 
