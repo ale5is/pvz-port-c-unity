@@ -11,14 +11,17 @@ root = Path(sys.argv[1]).resolve()
 repo = Path(__file__).resolve().parents[1]
 runtime_path = root / "crates/horizon-client/src/android/gles2_egl.rs"
 runtime = runtime_path.read_text(encoding="utf-8")
-shader = (repo / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
+generated_shader_path = root / "crates/horizon-android/gles2-native/gles2_terrain_renderer.cpp"
+if not generated_shader_path.is_file():
+    raise SystemExit("Android native build did not install its production GLES2 terrain/entity shader source")
+shader = generated_shader_path.read_text(encoding="utf-8")
+build_rs = (root / "crates/horizon-android/build.rs").read_text(encoding="utf-8")
+if build_rs.count('.file(native.join("gles2_terrain_renderer.cpp"))') != 1:
+    raise SystemExit("Android native build must compile the generated production GLES2 terrain/entity shader source")
 vanilla = (root / "crates/horizon-client-render/src/overlay.rs").read_text(encoding="utf-8")
 native_build = (repo / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
 beacon = (root / "crates/horizon-client-render/src/block_entity_render.rs").read_text(encoding="utf-8")
 entity_wgsl = (root / "crates/horizon-client-render/src/entity.wgsl").read_text(encoding="utf-8")
-generated_shader_path = root / "crates/horizon-android/gles2-native/gles2_terrain_renderer.cpp"
-if not generated_shader_path.is_file() or generated_shader_path.read_text(encoding="utf-8") != shader:
-    raise SystemExit("Android native build must compile the exact checked GLES2 terrain/entity shader source")
 
 guard = "!matches!(overlay, 0 | 1 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16..=31 | 32 | 33 | 34 | 35 | 36) || tier_or_oit != 0"
 filter_list = "&[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36]"
