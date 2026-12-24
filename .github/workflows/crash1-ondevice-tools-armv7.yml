@@ -6,11 +6,11 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  actions: write
 
 jobs:
   build-tools:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -49,11 +49,8 @@ jobs:
           path.write_text(source)
           PY
 
-      - uses: android-actions/setup-android@v4
-
-      - name: Install Android API 22 NDK and CMake
-        run: |
-          sdkmanager 'platforms;android-34' 'ndk;28.2.13676358' 'cmake;3.22.1'
+      - name: Restore reusable Android 5.1 environment
+        uses: ./.github/actions/crash1-android22-env
 
       - name: Configure PS1Recomp host tools for Android ARMv7 API 22
         run: |
