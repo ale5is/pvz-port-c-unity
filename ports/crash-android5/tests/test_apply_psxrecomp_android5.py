@@ -148,6 +148,9 @@ int main(int argc, char** argv) {
             self.assertIn("O_TRUNC | O_CLOEXEC", main_source)
             self.assertIn("dup2(log_fd, STDOUT_FILENO)", main_source)
             self.assertIn("dup2(log_fd, STDERR_FILENO)", main_source)
+            self.assertIn('RUNTIME-IN-PROGRESS.txt', main_source)
+            self.assertIn("std::filesystem::remove(marker, error)", main_source)
+            self.assertIn("AndroidRuntimeMarkerCleanup", main_source)
 
 
 if __name__ == "__main__":
