@@ -50,6 +50,11 @@ def main() -> None:
     require(activity, "getSystemService(VIBRATOR_SERVICE)", "vibrator service remains API 22 compatible")
     require(gradle, "version '3.22.1'", "Gradle uses the installed Android SDK CMake version")
 
+    repo_root = Path(__file__).resolve().parents[3]
+    armv7_patch = (repo_root / "ports/crash-android5/patches/crash2recomp-android-armv7-api22.patch").read_text(encoding="utf-8")
+    require(armv7_patch, 'rm -rf "$ASSETS/framework/recompiler/lib/ELFIO/doc"', "unused ELFIO documentation is excluded from on-device assets")
+    require(armv7_patch, 'rm -rf "$ASSETS/framework/runtime/tests"', "runtime test sources are excluded from on-device assets")
+
     print("Crash 2 Android 5.1 storage/import/API22 contracts: PASS")
 
 
