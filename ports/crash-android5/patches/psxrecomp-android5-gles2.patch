@@ -1,0 +1,539 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 1ceb8d0..b1dd388 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -31,0 +32,18 @@ add_subdirectory(third_party/fmt)
++# Android uses SDL2's own GLES2 backend and Java SDLActivity. Keep the
++# desktop find_package(SDL2) path untouched.
++if(ANDROID)
++    # SDL2 is a C project even though PS1Recomp itself is C++-only.
++    enable_language(C)
++    include(FetchContent)
++    set(SDL_SHARED ON CACHE BOOL "Build SDL2 shared library for SDLActivity" FORCE)
++    set(SDL_STATIC OFF CACHE BOOL "Do not build duplicate static SDL2 on Android" FORCE)
++    set(SDL_TEST OFF CACHE BOOL "Disable SDL2 tests in Android app" FORCE)
++    set(SDL_OPENGLES ON CACHE BOOL "Use OpenGL ES renderer support on Android" FORCE)
++    set(SDL_VULKAN OFF CACHE BOOL "Avoid Vulkan on Android 5.1 / API 22" FORCE)
++    FetchContent_Declare(SDL2
++        GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
++        GIT_TAG 8236e01a9f758d15927624925c6043f84d8a261f
++    )
++    FetchContent_MakeAvailable(SDL2)
++endif()
++
+diff --git a/ps1Recomp/src/dispatch_emitter.cpp b/ps1Recomp/src/dispatch_emitter.cpp
+index 9e53c47..465cdf5 100644
+--- a/ps1Recomp/src/dispatch_emitter.cpp
++++ b/ps1Recomp/src/dispatch_emitter.cpp
+@@ -92,0 +93 @@ std::string emitDispatchBody() {
++#if defined(__x86_64__) && defined(__linux__)
+@@ -95,0 +97 @@ std::string emitDispatchBody() {
++#endif
+diff --git a/ps1Recomp/src/main.cpp b/ps1Recomp/src/main.cpp
+index 98caac2..e20615f 100644
+--- a/ps1Recomp/src/main.cpp
++++ b/ps1Recomp/src/main.cpp
+@@ -247,0 +248 @@ int main(int argc, char *argv[]) {
++    result_cpp += "#if defined(__x86_64__) && defined(__linux__)\n";
+@@ -248,0 +250 @@ int main(int argc, char *argv[]) {
++    result_cpp += "#endif\n";
+diff --git a/ps1Runtime/CMakeLists.txt b/ps1Runtime/CMakeLists.txt
+index 957b513..6652ac7 100644
+--- a/ps1Runtime/CMakeLists.txt
++++ b/ps1Runtime/CMakeLists.txt
+@@ -1,2 +1,10 @@
+-find_package(SDL2 REQUIRED)
+-find_package(OpenGL REQUIRED)
++if(NOT ANDROID)
++    find_package(SDL2 REQUIRED)
++    find_package(OpenGL REQUIRED)
++endif()
++
++if(ANDROID)
++    set(PS1_RENDERER_SOURCE src/gpu/renderer_android.cpp)
++else()
++    set(PS1_RENDERER_SOURCE src/gpu/renderer_opengl.cpp)
++endif()
+@@ -25 +33 @@ add_library(ps1Runtime_lib STATIC
+-    src/gpu/renderer_opengl.cpp
++    ${PS1_RENDERER_SOURCE}
+@@ -76,0 +85 @@ option(PS1RECOMP_USE_STUB "Use stub recompiled_out instead of real game" OFF)
++option(PS1RECOMP_REQUIRE_GAME_C "Fail if generated game C++ is unavailable" OFF)
+@@ -78,0 +88,3 @@ if(PS1RECOMP_USE_STUB)
++    if(PS1RECOMP_REQUIRE_GAME_C)
++        message(FATAL_ERROR "PS1RECOMP_REQUIRE_GAME_C=ON conflicts with PS1RECOMP_USE_STUB=ON")
++    endif()
+@@ -83,0 +96,3 @@ else()
++    if(PS1RECOMP_REQUIRE_GAME_C)
++        message(FATAL_ERROR "PS1RECOMP_REQUIRE_GAME_C=ON but src/recompiled_out.cpp is missing")
++    endif()
+@@ -86,0 +102 @@ endif()
++message(STATUS "PS1Recomp runtime source: ${RECOMP_SRC}")
+@@ -88,4 +104,12 @@ endif()
+-add_executable(ps1Runtime
+-    src/main_host.cpp
+-    ${RECOMP_SRC}
+-)
++if(ANDROID)
++    add_library(ps1Runtime SHARED
++        src/main_host.cpp
++        ${RECOMP_SRC}
++    )
++    set_target_properties(ps1Runtime PROPERTIES OUTPUT_NAME main)
++else()
++    add_executable(ps1Runtime
++        src/main_host.cpp
++        ${RECOMP_SRC}
++    )
++endif()
+@@ -103 +126,0 @@ target_link_libraries(ps1Runtime
+-        OpenGL::GL
+@@ -105,0 +129,4 @@ target_link_libraries(ps1Runtime
++
++if(NOT ANDROID)
++    target_link_libraries(ps1Runtime PRIVATE OpenGL::GL)
++endif()
+diff --git a/ps1Runtime/include/runtime/gpu/renderer_opengl.h b/ps1Runtime/include/runtime/gpu/renderer_opengl.h
+index 4aa2127..58e0841 100644
+--- a/ps1Runtime/include/runtime/gpu/renderer_opengl.h
++++ b/ps1Runtime/include/runtime/gpu/renderer_opengl.h
+@@ -4 +4,5 @@
+-#include <GLES3/gl3.h> // Common desktop/mobile GL
++#if defined(__ANDROID__)
++#include <GLES2/gl2.h>
++#else
++#include <GLES3/gl3.h>
++#endif
+@@ -6,0 +11,4 @@
++#if defined(__ANDROID__)
++#include <cstdint>
++#include <vector>
++#endif
+@@ -51,0 +60,6 @@ private:
++#if defined(__ANDROID__)
++  SDL_Renderer *renderer_;
++  SDL_Texture *texture_;
++  std::vector<uint8_t> uploadBuffer_;
++#endif
++
+diff --git a/ps1Runtime/src/bios/bios.cpp b/ps1Runtime/src/bios/bios.cpp
+index 24d54c7..8946284 100644
+--- a/ps1Runtime/src/bios/bios.cpp
++++ b/ps1Runtime/src/bios/bios.cpp
+@@ -12,0 +13 @@
++#if defined(__x86_64__) && defined(__linux__)
+@@ -13,0 +15 @@
++#endif
+@@ -435,0 +438 @@ void Bios::reportBadStackPointer(uint32_t sp) {
++#if defined(__x86_64__) && defined(__linux__)
+@@ -441,0 +445,4 @@ void Bios::reportBadStackPointer(uint32_t sp) {
++#else
++  fmt::print(stderr,
++             "[SP-GUARD] native backtrace unavailable on this architecture\n");
++#endif
+diff --git a/ps1Runtime/src/gpu/gpu.cpp b/ps1Runtime/src/gpu/gpu.cpp
+index 3b79370..0f69b43 100644
+--- a/ps1Runtime/src/gpu/gpu.cpp
++++ b/ps1Runtime/src/gpu/gpu.cpp
+@@ -1,0 +2 @@
++#if defined(__x86_64__) && defined(__linux__)
+@@ -2,0 +4 @@
++#endif
+@@ -122,0 +125 @@ void GPU::writeGP0(uint32_t val) {
++#if defined(__x86_64__) && defined(__linux__)
+@@ -128,0 +132,4 @@ void GPU::writeGP0(uint32_t val) {
++#else
++        fmt::print(stderr,
++                   "[GP0-TRACE] native backtrace unavailable on this architecture\n");
++#endif
+diff --git a/ps1Runtime/src/gpu/renderer_android.cpp b/ps1Runtime/src/gpu/renderer_android.cpp
+new file mode 100644
+index 0000000..6bbe595
+--- /dev/null
++++ b/ps1Runtime/src/gpu/renderer_android.cpp
+@@ -0,0 +1,189 @@
++#include "runtime/gpu/renderer_opengl.h"
++
++#include <algorithm>
++#include <fmt/format.h>
++#include <iostream>
++
++namespace ps1::gpu {
++
++RendererOpenGL::RendererOpenGL(GPU &gpu)
++    : gpu_(gpu), window_(nullptr), glContext_(nullptr), vao_(0), vbo_(0),
++      ebo_(0), shaderProgram_(0), vramTexture_(0), renderer_(nullptr),
++      texture_(nullptr) {}
++
++RendererOpenGL::~RendererOpenGL() { destroy(); }
++
++bool RendererOpenGL::init(const std::string &windowTitle) {
++  SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengles2");
++  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
++
++  window_ = SDL_CreateWindow(
++      windowTitle.c_str(), SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED,
++      640, 480,
++      SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_ALLOW_HIGHDPI);
++  if (!window_) {
++    fmt::print(stderr, "[RendererGLES2] SDL window error: {}\n", SDL_GetError());
++    return false;
++  }
++
++  renderer_ = SDL_CreateRenderer(
++      window_, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
++  if (!renderer_) {
++    fmt::print(stderr, "[RendererGLES2] vsync renderer unavailable; retrying without vsync: {}\n",
++               SDL_GetError());
++    renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_ACCELERATED);
++  }
++  if (!renderer_) {
++    fmt::print(stderr, "[RendererGLES2] accelerated GLES2 renderer unavailable: {}\n",
++               SDL_GetError());
++    destroy();
++    return false;
++  }
++
++  SDL_RendererInfo info{};
++  if (SDL_GetRendererInfo(renderer_, &info) != 0 || !info.name ||
++      std::string(info.name) != "opengles2") {
++    fmt::print(stderr,
++               "[RendererGLES2] refusing renderer other than opengles2: {}\n",
++               SDL_GetError());
++    destroy();
++    return false;
++  }
++  fmt::print("[RendererGLES2] SDL2 renderer: {}\n", info.name);
++
++  texture_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32,
++                               SDL_TEXTUREACCESS_STREAMING, 640, 480);
++  if (!texture_) {
++    fmt::print(stderr, "[RendererGLES2] texture creation failed: {}\n",
++               SDL_GetError());
++    destroy();
++    return false;
++  }
++  if (SDL_SetTextureBlendMode(texture_, SDL_BLENDMODE_NONE) != 0) {
++    fmt::print(stderr, "[RendererGLES2] texture blend setup failed: {}\n",
++               SDL_GetError());
++    destroy();
++    return false;
++  }
++  uploadBuffer_.resize(static_cast<size_t>(640) * 480 * 4);
++  return true;
++}
++
++void RendererOpenGL::renderFrame() {
++  if (!renderer_ || !texture_)
++    return;
++
++  uint32_t vramX = 0;
++  uint32_t vramY = 0;
++  gpu_.getDisplayArea(vramX, vramY);
++
++  const uint32_t stat = gpu_.readGPUSTAT();
++  int currentW = 320;
++  int currentH = 240;
++  if (gpu_.isDisplayModeSet()) {
++    currentH = (stat & (1u << 20)) ? 480 : 240;
++    const int hres = static_cast<int>((stat >> 17) & 3u);
++    if (stat & (1u << 16))
++      currentW = 368;
++    else if (hres == 0)
++      currentW = 256;
++    else if (hres == 1)
++      currentW = 320;
++    else if (hres == 2)
++      currentW = 512;
++    else
++      currentW = 640;
++  }
++  currentW = std::clamp(currentW, 1, 640);
++  currentH = std::clamp(currentH, 1, 480);
++
++  const Color16 *vram = gpu_.getDisplayVRAM();
++  for (int y = 0; y < currentH; ++y) {
++    const uint32_t sy = (vramY + static_cast<uint32_t>(y)) % GPU::VRAM_HEIGHT;
++    for (int x = 0; x < currentW; ++x) {
++      const uint32_t sx =
++          (vramX + static_cast<uint32_t>(x)) % GPU::VRAM_WIDTH;
++      const uint16_t raw = vram[sy * GPU::VRAM_WIDTH + sx].raw;
++      const size_t dst =
++          (static_cast<size_t>(y) * static_cast<size_t>(currentW) +
++           static_cast<size_t>(x)) * 4;
++      uploadBuffer_[dst + 0] =
++          static_cast<uint8_t>(((raw >> 0) & 0x1fu) * 255u / 31u);
++      uploadBuffer_[dst + 1] =
++          static_cast<uint8_t>(((raw >> 5) & 0x1fu) * 255u / 31u);
++      uploadBuffer_[dst + 2] =
++          static_cast<uint8_t>(((raw >> 10) & 0x1fu) * 255u / 31u);
++      uploadBuffer_[dst + 3] = 255;
++    }
++  }
++
++  static uint32_t diagnosticFrame = 0;
++  if ((++diagnosticFrame % 120u) == 0u) {
++    uint64_t activeNonzero = 0;
++    for (int y = 0; y < currentH; ++y) {
++      const uint32_t sy = (vramY + static_cast<uint32_t>(y)) % GPU::VRAM_HEIGHT;
++      for (int x = 0; x < currentW; ++x) {
++        const uint32_t sx = (vramX + static_cast<uint32_t>(x)) % GPU::VRAM_WIDTH;
++        if (vram[sy * GPU::VRAM_WIDTH + sx].raw != 0) ++activeNonzero;
++      }
++    }
++    uint64_t vramNonzero = 0;
++    for (std::size_t i = 0; i < GPU::VRAM_WIDTH * GPU::VRAM_HEIGHT; ++i)
++      if (vram[i].raw != 0) ++vramNonzero;
++    int windowW = 0, windowH = 0, drawableW = 0, drawableH = 0;
++    SDL_GetWindowSize(window_, &windowW, &windowH);
++    SDL_GetRendererOutputSize(renderer_, &drawableW, &drawableH);
++    fmt::print(stderr, "[RendererGLES2] frame={} gpuSTAT=0x{:08X} mode_set={} display_off={} area={}x{} origin={},{} active_nonzero={} vram_nonzero={} window={}x{} output={}x{}\n",
++               diagnosticFrame, stat, gpu_.isDisplayModeSet(),
++               (stat >> 23) & 1u, currentW, currentH, vramX, vramY,
++               activeNonzero, vramNonzero, windowW, windowH, drawableW, drawableH);
++  }
++
++  SDL_Rect uploadRect{0, 0, currentW, currentH};
++  if (SDL_UpdateTexture(texture_, &uploadRect, uploadBuffer_.data(),
++                        currentW * 4) != 0) {
++    fmt::print(stderr, "[RendererGLES2] texture upload failed: {}\n",
++               SDL_GetError());
++    return;
++  }
++
++  int outputW = 0;
++  int outputH = 0;
++  if (SDL_GetRendererOutputSize(renderer_, &outputW, &outputH) != 0 ||
++      outputW <= 0 || outputH <= 0)
++    return;
++
++  const Viewport viewport = fitViewport(outputW, outputH);
++  SDL_Rect destination{viewport.x, viewport.y, viewport.w, viewport.h};
++  SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
++  SDL_RenderClear(renderer_);
++  if (SDL_RenderCopy(renderer_, texture_, &uploadRect, &destination) != 0) {
++    fmt::print(stderr, "[RendererGLES2] frame copy failed: {}\n", SDL_GetError());
++    return;
++  }
++  SDL_RenderPresent(renderer_);
++}
++
++bool RendererOpenGL::processEvents() { return true; }
++
++void RendererOpenGL::destroy() {
++  if (texture_) {
++    SDL_DestroyTexture(texture_);
++    texture_ = nullptr;
++  }
++  if (renderer_) {
++    SDL_DestroyRenderer(renderer_);
++    renderer_ = nullptr;
++  }
++  if (glContext_) {
++    SDL_GL_DeleteContext(glContext_);
++    glContext_ = nullptr;
++  }
++  if (window_) {
++    SDL_DestroyWindow(window_);
++    window_ = nullptr;
++  }
++  uploadBuffer_.clear();
++}
++
++} // namespace ps1::gpu
+
+diff --git a/ps1Test/recompiler/test_dispatch_emitter.cpp b/ps1Test/recompiler/test_dispatch_emitter.cpp
+index f2745d2..375ffe4 100644
+--- a/ps1Test/recompiler/test_dispatch_emitter.cpp
++++ b/ps1Test/recompiler/test_dispatch_emitter.cpp
+@@ -112,0 +113 @@ TEST(DispatchEmitter, FatalPathPrintsAHostStack) {
++  const size_t guardAt = at(body, "#if defined(__x86_64__) && defined(__linux__)");
+@@ -114,0 +116 @@ TEST(DispatchEmitter, FatalPathPrintsAHostStack) {
++  const size_t guardEnd = at(body, "#endif");
+@@ -115,0 +118,2 @@ TEST(DispatchEmitter, FatalPathPrintsAHostStack) {
++  ASSERT_NE(guardAt, std::string::npos);
++  ASSERT_NE(guardEnd, std::string::npos);
+@@ -116,0 +121,2 @@ TEST(DispatchEmitter, FatalPathPrintsAHostStack) {
++  EXPECT_LT(guardAt, stackAt) << "host stack diagnostics must be x86-64 Linux-only";
++  EXPECT_LT(stackAt, guardEnd) << "ARM builds must not compile execinfo calls";
+diff --git a/ps1Runtime/src/main_host.cpp b/ps1Runtime/src/main_host.cpp
+index 44ee631..142f648 100644
+--- a/ps1Runtime/src/main_host.cpp
++++ b/ps1Runtime/src/main_host.cpp
+@@ -415,2 +415,3 @@ static void announceController(SDL_GameController *pad) {
+   printControllerBindings();
++#if !defined(__ANDROID__)
+   SDL_SetWindowTitle(SDL_GL_GetCurrentWindow(),
+@@ -419,2 +420,3 @@ static void announceController(SDL_GameController *pad) {
+                          .c_str());
++#endif
+ }
+@@ -490,2 +492,45 @@ static uint32_t nsCategory(ps1::Memory &mem, uint32_t obj) {
+ int main(int argc, char *argv[]) {
++#if defined(__ANDROID__)
++  // SDLActivity loads libmain.so from the read-only nativeLibraryDir. All
++  // relative config, disc, and memory-card paths must instead resolve under
++  // SDL's app-private writable files directory.
++  char *androidStorage = SDL_GetPrefPath("Pavo", "Crash1");
++  if (!androidStorage || !androidStorage[0]) {
++    if (androidStorage) SDL_free(androidStorage);
++    fmt::print(stderr, "SDL_GetPrefPath failed; cannot select writable app storage\n");
++    return 1;
++  }
++  std::error_code storageError;
++  std::filesystem::current_path(androidStorage, storageError);
++  SDL_free(androidStorage);
++  if (storageError) {
++    fmt::print(stderr, "Could not enter writable app storage: {}\n",
++               storageError.message());
++    return 1;
++  }
++
++  // Persist native output: fmt/stdout/stderr are not captured by the Java
++  // compiler log or Android's SDL log tag. Flush each line for crash recovery.
++  std::freopen("Crash1-runtime.log", "a", stdout);
++  std::freopen("Crash1-runtime.log", "a", stderr);
++  std::setvbuf(stdout, nullptr, _IOLBF, 0);
++  std::setvbuf(stderr, nullptr, _IONBF, 0);
++  std::cout.setf(std::ios::unitbuf);
++  std::cerr.setf(std::ios::unitbuf);
++
++  {
++    std::ofstream marker("RUNTIME-IN-PROGRESS.txt", std::ios::trunc);
++    marker << "SDL_main entered; native runtime session is active.\n";
++    marker.flush();
++  }
++  struct RuntimeMarkerCleanup {
++    ~RuntimeMarkerCleanup() {
++      std::error_code ec;
++      std::filesystem::remove("RUNTIME-IN-PROGRESS.txt", ec);
++    }
++  } runtimeMarkerCleanup;
++  fmt::print("[Runtime] Native Crash 1 session started; log=Crash1-runtime.log\n");
++#endif
++
++#if !defined(__ANDROID__)
+   if (argc < 2) {
+@@ -496,1 +541,2 @@ int main(int argc, char *argv[]) {
+   }
++#endif
+@@ -504,2 +550,8 @@ int main(int argc, char *argv[]) {
+   std::string config_path;
++#if defined(__ANDROID__)
++  // SDLActivity launches SDL_main without desktop command-line arguments.
++  // The Android importer places the selected game and config in SDL's private
++  // files directory, so use that config as the deterministic entrypoint.
++  config_path = "game.toml";
++#endif
+   for (int i = 1; i < argc; i++) {
+@@ -527,11 +579,28 @@ int main(int argc, char *argv[]) {
+   // Core
++#if defined(__ANDROID__)
++  // Keep multi-megabyte emulated RAM/audio/card arrays off SDLThread's small
++  // default stack. Desktop allocation and behavior remain unchanged.
++  auto memoryStorage = std::make_unique<ps1::Memory>();
++  auto &memory = *memoryStorage;
++#else
+   ps1::Memory memory;
++#endif
+   ps1::gpu::GPU gpu;
++#if defined(__ANDROID__)
++  auto spuStorage = std::make_unique<ps1::spu::SPU>();
++  auto &spu = *spuStorage;
++#else
+   ps1::spu::SPU spu;
++#endif
+   ps1::DMA dma;
+   ps1::InterruptController irqCtrl;
+   ps1::Timers timers;
++#if defined(__ANDROID__)
++  auto inputStorage = std::make_unique<ps1::input::InputController>();
++  auto &input = *inputStorage;
++#else
+   ps1::input::InputController input;
++#endif
+   ps1::mdec::MDEC mdec;
+   ps1::cdrom::CdromController cdromCtrl;
+   ps1::cdrom::VirtualFs fs;
+@@ -931,1 +1000,8 @@
+-  const bool watchGlobals = std::getenv("PS1_WATCH_GLOBALS") != nullptr;
++#if defined(__ANDROID__)
++  // Capture Crash 1 guest state once per second in the persistent runtime log.
++  const bool watchGlobals = true;
++  const uint32_t watchGlobalsEvery = 60;
++#else
++  const bool watchGlobals = std::getenv("PS1_WATCH_GLOBALS") != nullptr;
++  const uint32_t watchGlobalsEvery = 1;
++#endif
+@@ -1154,1 +1230,7 @@
+-      if (watchGlobals) {
++      if (watchGlobals && (newCount % watchGlobalsEvery) == 0) {
++        // Log the asynchronous load gate every second, not only on input changes.
++        fmt::print(stderr,
++                   "[load] owner=0x{:08X} queue=0x{:08X}/0x{:08X} sound_tick=0x{:08X} cd_sync=0x{:02X} cd_ready=0x{:02X}\n",
++                   memory.read32(0x8005CFB4u), memory.read32(0x8005CFA8u),
++                   memory.read32(0x8005CFACu), memory.read32(0x80055918u),
++                   memory.read8(0x8005587Cu), memory.read8(0x8005587Du));
+@@ -1463,3 +1532,5 @@ int main(int argc, char *argv[]) {
+           fmt::print("[Input] GameController disconnected\n");
++#if !defined(__ANDROID__)
+           SDL_SetWindowTitle(SDL_GL_GetCurrentWindow(), "ps1Recomp");
++#endif
+         }
+
+diff --git a/ps1Runtime/src/psyq/psyq_pad.cpp b/ps1Runtime/src/psyq/psyq_pad.cpp
+--- a/ps1Runtime/src/psyq/psyq_pad.cpp
++++ b/ps1Runtime/src/psyq/psyq_pad.cpp
+@@ -69,2 +69,5 @@ void hle_libetc_PadInit(recomp_context *ctx) {
+   g_state.active = true;
++#if defined(__ANDROID__)
++  fmt::print(stderr, "[pad-init] PadInit active=1\n");
++#endif
+   ctx->r[V0] = 0;
+@@ -77,2 +80,5 @@ void hle_libetc_PadStartCom(recomp_context *ctx) {
+   g_state.active = true;
++#if defined(__ANDROID__)
++  fmt::print(stderr, "[pad-init] PadStartCom active=1\n");
++#endif
+   ctx->r[V0] = 0;
+@@ -85,2 +91,5 @@ void hle_libetc_PadStopCom(recomp_context *ctx) {
+   g_state.active = false;
++#if defined(__ANDROID__)
++  fmt::print(stderr, "[pad-init] PadStopCom active=0\n");
++#endif
+   ctx->r[V0] = 0;
+@@ -95,5 +104,9 @@ void hle_libetc_PadInitDirect(recomp_context *ctx) {
+   g_state.buf1Addr = ctx->r[A0];
+   g_state.buf2Addr = ctx->r[A1];
+   g_state.active   = true;
++#if defined(__ANDROID__)
++  fmt::print(stderr, "[pad-init] PadInitDirect buf1=0x{:08X} buf2=0x{:08X}\n",
++             g_state.buf1Addr, g_state.buf2Addr);
++#endif
+ 
+   auto *input = inputOf(ctx);
+@@ -165,3 +178,24 @@ void hle_libetc_PadRead(recomp_context *ctx) {
+   ctx->r[V0] = ~((static_cast<uint32_t>(port2) << 16) |
+                  static_cast<uint32_t>(port1));
++#if defined(__ANDROID__)
++  // Log the first guest PadRead and every observable input/result transition.
++  // This is deliberately outside the VBlank watch: that watch samples before
++  // bios.updatePadBuffers(), so its pad RAM word can be one frame stale.
++  static bool tracePrimed = false;
++  static uint16_t lastRaw0 = 0xFFFF, lastRaw1 = 0xFFFF;
++  static uint32_t lastResult = 0;
++  const uint16_t raw0 = input ? input->buttonState(0) : 0xFFFF;
++  const uint16_t raw1 = input ? input->buttonState(1) : 0xFFFF;
++  const uint32_t result = ctx->r[V0];
++  if (!tracePrimed || raw0 != lastRaw0 || raw1 != lastRaw1 ||
++      result != lastResult) {
++    fmt::print(stderr, "[pad-read] raw0=0x{:04X} raw1=0x{:04X} result=0x{:08X} direct=0x{:08X}/0x{:08X} active={}\n",
++               raw0, raw1, result, g_state.buf1Addr, g_state.buf2Addr,
++               g_state.active);
++    tracePrimed = true;
++    lastRaw0 = raw0;
++    lastRaw1 = raw1;
++    lastResult = result;
++  }
++#endif
+ }
