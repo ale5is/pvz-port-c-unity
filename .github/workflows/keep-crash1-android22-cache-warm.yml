@@ -1,0 +1,30 @@
+name: Keep Crash 1 Android 5.1 ARMv7 environment cache warm
+
+on:
+  # GitHub removes cache entries after seven days without access. Keep the
+  # default-branch copy active so feature branches can restore it as fallback.
+  schedule:
+    - cron: '17 5 */5 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: crash1-android22-cache-keeper
+  cancel-in-progress: false
+
+jobs:
+  refresh-cache:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the maintained Android 5.1 ARMv7 branch
+        uses: actions/checkout@v4
+        with:
+          ref: port/crash-trilogy-android5-armv7
+          fetch-depth: 1
+
+      - name: Restore, validate and refresh the shared Android 5.1 cache
+        uses: ./.github/actions/crash1-android22-env
