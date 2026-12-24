@@ -366,13 +366,16 @@ runs:
         cleanup() {
           if [ -n "$EMU_PID" ] && kill -0 "$EMU_PID" 2>/dev/null; then
             adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$EMU_PID" 2>/dev/null || true
+            wait "$EMU_PID" 2>/dev/null || true
           fi
+          find "$HOME/.android/avd/crash1-api22-armv7.avd" -maxdepth 1 -type f -name '*.lock' -delete || true
+          rm -f "$HOME/.android/avd/crash1-api22-armv7.ini.lock"
         }
         trap cleanup EXIT
         adb start-server
         env LD_LIBRARY_PATH="$CRASH1_EMULATOR_LIBS" "$CRASH1_EMULATOR" \
           -engine classic -avd crash1-api22-armv7 -port 5554 \
-          -verbose -no-window -no-audio -no-boot-anim "${WIPE_DATA[@]}" \
+          -verbose -no-audio -no-boot-anim "${WIPE_DATA[@]}" \
           -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect \
           -qemu -cpu cortex-a8 > "$EMU_LOG" 2>&1 &
         EMU_PID=$!
