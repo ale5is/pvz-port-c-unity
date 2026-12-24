@@ -914,9 +914,9 @@ void main() {
     } else {
         light = min(light + v_colored_light, vec3(1.0));
     }
-    // Lightning uses fs_celestial's straight texture * vertex colour * light,
-    // retaining the packed alpha for SRC_ALPHA/ONE and bypassing entity fog.
-    // Mode 2 is selected only for the validated seeded Frame v1 lightning batch.
+    // The classic additive entity pass (dragon eyes/rays and Frame v1 lightning)
+    // uses fs_celestial's straight texture * vertex colour * light, retaining
+    // packed alpha for SRC_ALPHA/ONE and bypassing entity cutout/fog.
     if (u_celestial > 1.5) {
         gl_FragColor = texel * v_color * vec4(light, 1.0);
         return;
@@ -2895,7 +2895,6 @@ bool Gles2TerrainRenderer::draw_entity_batch(
             }
         }
     }
-    bool lightning = false;
     if (additive) {
         const bool has_lightning_tag = gles2_has_vanilla_lightning_tag(vertices, count);
         if (has_lightning_tag) {
@@ -2905,10 +2904,11 @@ bool Gles2TerrainRenderer::draw_entity_batch(
                               "GLES2 additive lightning batch has an invalid vanilla vertex contract");
                 return false;
             }
-            lightning = true;
         }
     }
-    const float celestial_mode = celestial ? 1.0f : (lightning ? 2.0f : 0.0f);
+    // WGPU routes every classic additive entity batch through fs_celestial;
+    // lightning's extra tag validates its payload but does not select the mode.
+    const float celestial_mode = celestial ? 1.0f : (additive ? 2.0f : 0.0f);
     if (celestial) {
         for (std::size_t i = 0; i < count; ++i) {
             const float overlay = vertices[i].opaque_layer;

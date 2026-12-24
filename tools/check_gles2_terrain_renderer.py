@@ -1604,6 +1604,18 @@ if min(additive_start, additive_end) < 0:
 additive_pipeline = pinned_gfx[additive_start:additive_end]
 if additive_pipeline.count("src_factor: wgpu::BlendFactor::SrcAlpha") != 2 or additive_pipeline.count("dst_factor: wgpu::BlendFactor::One") != 2:
     raise SystemExit("FAIL: pinned WGPU additive colour and alpha factors changed; re-audit GLES2 additive blend")
+if 'entry_point: Some("fs_celestial")' not in additive_pipeline:
+    raise SystemExit("FAIL: pinned WGPU additive entity pipeline no longer uses fs_celestial; re-audit GLES2 additive shader mode")
+if "fn fs_celestial(in: Out)" not in pinned_entity_shader or "return textureSample(atlas, atlas_sampler, in.uv) * in.color * in.light_color;" not in pinned_entity_shader:
+    raise SystemExit("FAIL: pinned WGPU fs_celestial sample/colour/light contract changed; re-audit GLES2 additive shader")
+if "const float celestial_mode = celestial ? 1.0f : (additive ? 2.0f : 0.0f);" not in entity_draw:
+    raise SystemExit("FAIL: every native additive entity batch must select the fs_celestial-equivalent shader mode")
+if not re.search(
+    r"if\s*\(u_celestial\s*>\s*1\.5\)\s*\{.*?gl_FragColor\s*=\s*texel\s*\*\s*v_color\s*\*\s*vec4\(light,\s*1\.0\)",
+    source,
+    re.S,
+):
+    raise SystemExit("FAIL: GLES2 additive mode must return texture * vertex colour * light before alpha cutoff and fog")
 for marker in (
     "glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend_src_alpha_);",
     "glGetIntegerv(GL_BLEND_DST_ALPHA, &blend_dst_alpha_);",
@@ -1611,5 +1623,5 @@ for marker in (
 ):
     if marker not in source:
         raise SystemExit("FAIL: TerrainDrawBindings must preserve/restore separate RGB and alpha blend factors: " + marker)
-print("PASS: ordinary entity RGB/alpha blend factors match WGPU ALPHA_BLENDING; additive factors and GL state restoration remain exact")
+print("PASS: ordinary entity RGB/alpha factors match WGPU ALPHA_BLENDING; every additive entity batch matches WGPU fs_celestial and SRC_ALPHA/ONE; GL state restoration remains exact")
 

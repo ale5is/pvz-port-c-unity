@@ -34,13 +34,54 @@ vanilla = (root / "crates/horizon-client-render/src/overlay.rs").read_text(encod
 native_build = (repo / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
 beacon = (root / "crates/horizon-client-render/src/block_entity_render.rs").read_text(encoding="utf-8")
 entity_wgsl = (root / "crates/horizon-client-render/src/entity.wgsl").read_text(encoding="utf-8")
+gfx = (root / "crates/horizon-client-render/src/gfx.rs").read_text(encoding="utf-8")
+backend = (root / "crates/horizon-client/src/android/gles2_game_backend.rs").read_text(encoding="utf-8")
+entity_batch = (root / "crates/horizon-client-render/src/gfx/entity_batch.rs").read_text(encoding="utf-8")
 
-guard = "!matches!(overlay, 0 | 1 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16..=31 | 32 | 33 | 34 | 35 | 36) || tier_or_oit != 0"
+entity_guard = "frame.entities.iter().any(|vertex| !entity_overlay_supported(vertex.layer))"
+additive_guard = "frame.additive.iter().any(|vertex| !additive_entity_overlay_supported(vertex.layer))"
 filter_list = "&[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36]"
-if runtime.count(guard) != 1 or runtime.count(filter_list) != 1:
-    raise SystemExit("GLES2 Runtime must admit the exact vanilla overlay set and route hurt/TNT/creeper/beacon overlays through the default entity pass")
+material_error = "entity overlays outside supported vanilla materials, additive geometry outside the vanilla dragon-eye overlay, or see-through geometry outside the vanilla name-tag overlay"
+if runtime.count(entity_guard) != 1 or runtime.count(additive_guard) != 1 or runtime.count(filter_list) != 1 or runtime.count(material_error) != 1:
+    raise SystemExit("GLES2 Runtime must admit the exact vanilla entity/additive overlay set and preserve inert SDR HDR/OIT metadata")
+metadata_guard = "if !super::gles2_native::entity_quad_metadata_is_valid(frame.entities)"
+if runtime.find(metadata_guard) < 0 or runtime.find(metadata_guard) > runtime.find(entity_guard):
+    raise SystemExit("GLES2 Runtime must reject reserved/mixed per-quad metadata before applying the SDR-inert tier/OIT overlay allowlist")
+if "frame_glint_alpha, frame_glint_ticks, true, false, false, false, false," not in runtime:
+    raise SystemExit("GLES2 Runtime must submit Frame.additive through the additive fs_celestial-equivalent entity mode")
 if "overlay != 1 && overlay != 5" in runtime or "&[0, 7, 8, 9, 10, 36]" in runtime:
     raise SystemExit("GLES2 Runtime still rejects or drops vanilla OverlayTexture material groups")
+for marker in (
+    "fn entity_overlay_supported(layer: u32) -> bool",
+    "matches!(layer & 0xffff, 0 | 1 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16..=31 | 32 | 33 | 34 | 35 | 36)",
+    "fn additive_entity_overlay_supported(layer: u32) -> bool",
+    "(layer & 0xffff) == 2",
+    "0xfe00_0000",
+):
+    if marker not in native_build:
+        raise SystemExit("GLES2 native generator is missing inert HDR/OIT metadata or reserved-bit policy: " + marker)
+
+backend_improved = backend.find("if self.improved_transparency {")
+backend_hdr = backend.find("if self.hdr_enabled {")
+backend_runtime = backend.find(".render_game_frame(")
+if min(backend_improved, backend_hdr, backend_runtime) < 0 or not (backend_improved < backend_hdr < backend_runtime):
+    raise SystemExit("Gles2GameBackend must reject Improved Transparency and HDR before passing Frame v1 to Runtime")
+oit_start = gfx.find("let oit_on = self.improved_transparency")
+oit_end = gfx.find(";", oit_start)
+if min(oit_start, oit_end) < 0 or "self.native.is_none()" not in gfx[oit_start:oit_end]:
+    raise SystemExit("WGPU must keep OIT disabled whenever the native GLES2 backend is active")
+if "if oit && layer & OIT_ENTITY != 0" not in entity_batch or "if oit {" not in entity_batch or "self.combined.extend_from_slice(additive);" not in entity_batch:
+    raise SystemExit("Pinned EntityBatch must interpret OIT tags only when OIT is enabled and otherwise retain the dragon additive batch")
+additive_start = gfx.find("let additive_descriptor = wgpu::RenderPipelineDescriptor")
+additive_end = gfx.find("let additive_pipeline = device.create_render_pipeline", additive_start)
+if min(additive_start, additive_end) < 0 or 'entry_point: Some("fs_celestial")' not in gfx[additive_start:additive_end]:
+    raise SystemExit("Pinned WGPU additive entities must use fs_celestial")
+if "fn fs_celestial(in: Out)" not in entity_wgsl or "return textureSample(atlas, atlas_sampler, in.uv) * in.color * in.light_color;" not in entity_wgsl:
+    raise SystemExit("Pinned WGPU fs_celestial texture/colour/light contract changed")
+if "const float celestial_mode = celestial ? 1.0f : (additive ? 2.0f : 0.0f);" not in entity_draw:
+    raise SystemExit("Generated GLES2 renderer must select fs_celestial-equivalent mode for every additive batch")
+if not re.search(r"if\s*\(u_celestial\s*>\s*1\.5\)\s*\{.*?gl_FragColor\s*=\s*texel\s*\*\s*v_color\s*\*\s*vec4\(light,\s*1\.0\)", shader, re.S):
+    raise SystemExit("Generated GLES2 additive mode must match fs_celestial before alpha cutoff/fog")
 
 alpha_values = [242, 229, 216, 203, 191, 178, 165, 152, 140, 127, 114, 101, 89, 76, 63]
 vanilla_table = re.search(r"let vanilla = \[\s*([0-9,\s]+)\s*\];", vanilla)

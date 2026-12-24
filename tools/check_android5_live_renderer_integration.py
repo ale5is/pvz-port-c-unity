@@ -824,18 +824,15 @@ else:
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
         "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
         "partial entity/celestial/glowing quads, mixed per-quad material metadata, or reserved entity layer bits",
-        "frame.entities.iter().any(|vertex| {",
-        "let overlay = vertex.layer & 0xffff;",
-        "!matches!(overlay, 0 | 1 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16..=31 | 32 | 33 | 34 | 35 | 36) || tier_or_oit != 0",
-        "let tier_or_oit = vertex.layer & 0x01ff_0000;",
-        "frame.additive.iter()",
-        ".any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)",
-        "(vertex.layer & 0x01ff_ffff) != 0",
+        "fn entity_overlay_supported(layer: u32) -> bool",
+        "fn additive_entity_overlay_supported(layer: u32) -> bool",
+        "frame.entities.iter().any(|vertex| !entity_overlay_supported(vertex.layer))",
+        "frame.additive.iter().any(|vertex| !additive_entity_overlay_supported(vertex.layer))",
         "entity_quad_metadata_is_valid",
         "entity_scratch_capacity_for_batches",
         "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
         "Not enough memory to reserve GLES2 entity staging before frame clear",
-        "Some(\"entity overlays outside vanilla default, hurt-red, TNT-flash, creeper-swell, beacon beam, item-glint, armor-glint, End portal, water-mask, shadow, particle, translucent-item, text, breaking-crack or EnergySwirl materials; HDR tiers or OIT materials\")",
+        "Some(\"entity overlays outside supported vanilla materials, additive geometry outside the vanilla dragon-eye overlay, or see-through geometry outside the vanilla name-tag overlay\")",
         "energy_swirl_layers_supported(",
         "if has_energy_swirl && !self.renderer.supports_energy_swirl(",
         "&frame_entities, &[], &mut self.entity_scratch, &[34]",
@@ -848,6 +845,10 @@ else:
     ):
         if marker not in supported_frame:
             blockers.append("GLES2 partial frame must fail closed on unsupported frame content: " + marker)
+    metadata_validation = supported_frame.find("if !super::gles2_native::entity_quad_metadata_is_valid(frame.entities)")
+    inert_metadata_gate = supported_frame.find("frame.entities.iter().any(|vertex| !entity_overlay_supported(vertex.layer))")
+    if metadata_validation < 0 or inert_metadata_gate < 0 or metadata_validation > inert_metadata_gate:
+        blockers.append("GLES2 Runtime must reject reserved/mixed entity metadata before ignoring inert SDR HDR/OIT tier bits")
     blockers.extend(required_frame_gate_blockers(runtime_frame))
     for marker in (
         "let frame_cave_culling = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(19)?, 19)?;",
@@ -929,6 +930,7 @@ else:
         "&[0, 7, 8, 9, 10, 36, 6]",
         "&[35]",
         "&frame_additive, &frame_dynamic_lights, &mut self.entity_scratch",
+        "frame_glint_alpha, frame_glint_ticks, true, false, false, false, false,",
         "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
         "see_through: bool,",
         "polygon_offset: bool,",

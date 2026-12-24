@@ -12,9 +12,10 @@ CHECKER = ROOT / "tools/check_android5_entity_overlay.py"
 UPSTREAM = ROOT / "upstream/horizon-078"
 RELATIVE = "crates/horizon-client/src/android/gles2_egl.rs"
 
-OLD_GUARD = "(overlay != 0 && overlay != 7 && overlay != 8 && overlay != 9 && overlay != 10 && overlay != 11 && overlay != 12 && overlay != 13 && overlay != 14 && overlay != 15 && overlay != 32 && overlay != 33 && overlay != 34 && overlay != 35 && overlay != 36) || tier_or_oit != 0"
+OLD_ENTITY_PREDICATE = "frame.entities.iter().any(|vertex| {\n            let overlay = vertex.layer & 0xffff;\n            let tier_or_oit = vertex.layer & 0x01ff_0000;\n            !matches!(overlay, 0 | 1 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16..=31 | 32 | 33 | 34 | 35 | 36) || tier_or_oit != 0\n        })"
+OLD_ADDITIVE_PREDICATE = "frame.additive.iter()\n            .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)"
 OLD_FILTER = "&[0, 7, 8, 9, 10, 36]"
-OLD_ERROR = "entity overlays other than item-glint, armor-glint, vanilla End portals, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, breaking cracks and vanilla energy swirls; HDR tiers or OIT materials"
+OLD_ERROR = "entity overlays outside vanilla default, hurt-red, TNT-flash, creeper-swell, beacon beam, item-glint, armor-glint, End portal, water-mask, shadow, particle, translucent-item, text, breaking-crack or EnergySwirl materials; HDR tiers or OIT materials"
 
 
 def run(*args: str, success: bool = True) -> subprocess.CompletedProcess[str]:
@@ -29,7 +30,7 @@ def main() -> None:
         root = Path(temp)
         generated = root / RELATIVE
         generated.parent.mkdir(parents=True, exist_ok=True)
-        generated.write_text("\n".join((OLD_GUARD, OLD_FILTER, OLD_ERROR)) + "\n", encoding="utf-8")
+        generated.write_text("\n".join(("if !super::gles2_native::entity_quad_metadata_is_valid(frame.entities)", OLD_ENTITY_PREDICATE, OLD_ADDITIVE_PREDICATE, OLD_FILTER, OLD_ERROR, "frame_glint_alpha, frame_glint_ticks, true, false, false, false, false,")) + "\n", encoding="utf-8")
         overlay_source = root / "crates/horizon-client-render/src/overlay.rs"
         overlay_source.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(UPSTREAM / "crates/horizon-client-render/src/overlay.rs", overlay_source)
@@ -39,6 +40,14 @@ def main() -> None:
         entity_shader = root / "crates/horizon-client-render/src/entity.wgsl"
         entity_shader.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(UPSTREAM / "crates/horizon-client-render/src/entity.wgsl", entity_shader)
+        for relative in (
+            "crates/horizon-client-render/src/gfx.rs",
+            "crates/horizon-client-render/src/gfx/entity_batch.rs",
+            "crates/horizon-client/src/android/gles2_game_backend.rs",
+        ):
+            destination = root / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(UPSTREAM / relative, destination)
         generated_shader = root / "crates/horizon-android/gles2-native/gles2_terrain_renderer.cpp"
         generated_shader.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp", generated_shader)
@@ -50,7 +59,7 @@ def main() -> None:
         )
 
         red = run(sys.executable, str(CHECKER), str(root), success=False)
-        if "admit the exact vanilla overlay set" not in red.stderr:
+        if "admit the exact vanilla entity/additive overlay set" not in red.stderr:
             raise SystemExit("TDD RED did not fail on the unpatched overlay gate")
         print("TDD RED: pristine Runtime overlay guard/filter fails the parity checker")
 
@@ -60,13 +69,14 @@ def main() -> None:
         run(sys.executable, str(PATCHER), str(root))
         if generated.read_text(encoding="utf-8") != patched:
             raise SystemExit("Overlay patcher is not byte-idempotent")
-        if OLD_GUARD in patched or OLD_FILTER in patched or OLD_ERROR in patched:
+        if OLD_ENTITY_PREDICATE in patched or OLD_ADDITIVE_PREDICATE in patched or OLD_FILTER in patched or OLD_ERROR in patched:
             raise SystemExit("Overlay patcher left a stale guard/filter/diagnostic")
 
         conflict = root / "conflict"
         conflict_file = conflict / RELATIVE
         conflict_file.parent.mkdir(parents=True, exist_ok=True)
-        conflict_file.write_text(patched + "\n" + patched.splitlines()[0], encoding="utf-8")
+        new_entity_guard = "frame.entities.iter().any(|vertex| !entity_overlay_supported(vertex.layer))"
+        conflict_file.write_text(patched + "\n" + new_entity_guard, encoding="utf-8")
         run(sys.executable, str(PATCHER), str(conflict), success=False)
 
     print("Entity OverlayTexture/Beacon admission patcher TDD, exact replacements, idempotence and conflict rejection: PASS")

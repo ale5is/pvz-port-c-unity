@@ -4302,6 +4302,22 @@ fn entity_passes_unsupported(entity_span_count: usize, shadow_only_count: usize)
     entity_span_count != 0 || shadow_only_count != 0
 }
 
+/// Vanilla entity overlays accepted by the SDR GLES2 material shader.
+/// Bits 16..23 are HDR tiers and bit 24 is OIT_ENTITY; they are inert here
+/// because Gles2GameBackend rejects HDR/OIT settings before rendering and
+/// gfx.rs disables OIT whenever the native backend is active. Reserved bits
+/// 25..31 and mixed per-quad metadata are rejected separately by the native adapter.
+fn entity_overlay_supported(layer: u32) -> bool {
+    matches!(layer & 0xffff, 0 | 1 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16..=31 | 32 | 33 | 34 | 35 | 36)
+}
+
+/// The classic additive entity batch is the End dragon's eyes/rays. WGPU
+/// routes it through fs_celestial, which is the unlit overlay-2 material path;
+/// HDR/OIT metadata is ignored under the native SDR/OIT-off settings above.
+fn additive_entity_overlay_supported(layer: u32) -> bool {
+    (layer & 0xffff) == 2
+}
+
 impl Runtime {
     pub(crate) fn new(window: &Window) -> Result<Self, String> {
         let egl = EglOwner::new(window)?;
@@ -5521,15 +5537,11 @@ impl Runtime {
             frame.entities, frame_hud.atlas_width, frame_hud.atlas_height,
         ) {
             Some("energy-swirl overlay metadata, packed sprite origin/size, or shared-atlas bounds")
-        } else if frame.entities.iter().any(|vertex| {
-            let overlay = vertex.layer & 0xffff;
-            let tier_or_oit = vertex.layer & 0x01ff_0000;
-            !matches!(overlay, 0 | 1 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16..=31 | 32 | 33 | 34 | 35 | 36) || tier_or_oit != 0
-        }) || frame.additive.iter()
-            .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)
+        } else if frame.entities.iter().any(|vertex| !entity_overlay_supported(vertex.layer))
+            || frame.additive.iter().any(|vertex| !additive_entity_overlay_supported(vertex.layer))
             || !super::gles2_native::see_through_layers_supported(frame.see_through)
         {
-            Some("entity overlays outside vanilla default, hurt-red, TNT-flash, creeper-swell, beacon beam, item-glint, armor-glint, End portal, water-mask, shadow, particle, translucent-item, text, breaking-crack or EnergySwirl materials; HDR tiers or OIT materials")
+            Some("entity overlays outside supported vanilla materials, additive geometry outside the vanilla dragon-eye overlay, or see-through geometry outside the vanilla name-tag overlay")
         } else if !super::gles2_native::celestial_layers_supported(frame.celestial) {
             Some("celestial vertices outside the vanilla sky-body overlay or supported HDR tiers")
         } else if !super::gles2_native::hand_layers_supported(frame.hand) {
@@ -6330,6 +6342,23 @@ mod detail_coverage_tests {
             super::entity_passes_unsupported(1, 1),
             "either unsupported entity pass is sufficient to reject the frame",
         );
+    }
+
+    #[test]
+    fn entity_material_layers_ignore_inert_hdr_oit_metadata_when_native_sdr() {
+        const OIT_ENTITY: u32 = 1 << 24;
+        const BRIGHT_TIER: u32 = 3 << 16;
+        const VERY_BRIGHT_TIER: u32 = 4 << 16;
+
+        assert!(super::entity_overlay_supported(0 | OIT_ENTITY | VERY_BRIGHT_TIER));
+        assert!(super::entity_overlay_supported(6 | OIT_ENTITY | BRIGHT_TIER));
+        assert!(!super::entity_overlay_supported(2 | OIT_ENTITY | BRIGHT_TIER));
+
+        // Dragon eyes (OIT-tagged) and death rays (untagged) share overlay 2.
+        assert!(super::additive_entity_overlay_supported(2 | OIT_ENTITY | BRIGHT_TIER));
+        assert!(super::additive_entity_overlay_supported(2 | VERY_BRIGHT_TIER));
+        assert!(!super::additive_entity_overlay_supported(0 | OIT_ENTITY));
+        assert!(!super::additive_entity_overlay_supported(3 | VERY_BRIGHT_TIER));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the bounded vanilla Frame v1 lightning pass in the GLES2 Game path."""
+"""Verify the bounded vanilla Frame v1 lightning and classic additive passes in GLES2."""
 from __future__ import annotations
 
 import argparse
@@ -98,11 +98,15 @@ def main() -> None:
         "Native GLES2 currently supports SDR only",
     ):
         require(marker in game_backend, "GLES2 must explicitly reject OIT/HDR before frame rendering: " + marker)
+    entity_draw_start = native_entity.find("bool Gles2TerrainRenderer::draw_entity_batch")
+    entity_draw_end = native_entity.find("bool Gles2TerrainRenderer::clear_depth_for_hand()", entity_draw_start)
+    require(min(entity_draw_start, entity_draw_end) >= 0,
+            "native entity draw function must remain available for lightning/additive parity checks")
+    entity_draw = native_entity[entity_draw_start:entity_draw_end]
     for marker in (
         "glDepthFunc((see_through || celestial) ? GL_ALWAYS : GL_GEQUAL);",
         "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling && !has_energy_swirl);",
-        "glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);",
-        "const float celestial_mode = celestial ? 1.0f : (lightning ? 2.0f : 0.0f);",
+        "const float celestial_mode = celestial ? 1.0f : (additive ? 2.0f : 0.0f);",
         "if (!valid_lightning || celestial)", "if (u_celestial > 1.5)",
         "gl_FragColor = texel * v_color * vec4(light, 1.0);",
         "float celestial_mode", "glUniform1f(uniforms.celestial, celestial_mode)",
@@ -110,7 +114,12 @@ def main() -> None:
         "gles2_has_vanilla_lightning_tag(vertices, count)",
         "gles2_is_vanilla_lightning_batch(vertices, count)",
     ):
-        require(marker in native_entity, "native lightning shader/draw no longer matches fs_celestial alpha and additive depth/blend semantics: " + marker)
+        require(marker in entity_draw or marker in native_entity, "native lightning/additive shader/draw no longer matches fs_celestial alpha and depth semantics: " + marker)
+    require("if (additive)" in entity_draw
+            and "glBlendFunc(GL_SRC_ALPHA, GL_ONE);" in entity_draw
+            and "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA," in entity_draw
+            and "GL_ONE, GL_ONE_MINUS_SRC_ALPHA);" in entity_draw,
+            "native additive must use SRC_ALPHA/ONE while ordinary entities match WGPU's separate RGB/alpha factors")
     oit_gate = game_backend.find("if self.improved_transparency")
     hdr_gate = game_backend.find("if self.hdr_enabled", oit_gate)
     runtime_dispatch = game_backend.find("self.runtime\n            .render_game_frame(", hdr_gate)
@@ -158,7 +167,7 @@ def main() -> None:
     ):
         require(marker in native_test, "native lightning classifier regression test missing: " + marker)
 
-    print("PASS: bounded Frame v1 vanilla lightning geometry, decoder, additive blend/depth and Game pass order.")
+    print("PASS: bounded Frame v1 lightning geometry, dragon/additive fs_celestial mode, decoder, blend/depth and Game pass order.")
 
 
 if __name__ == "__main__":

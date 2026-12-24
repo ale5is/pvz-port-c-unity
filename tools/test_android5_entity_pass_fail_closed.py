@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile and run the Frame v1 entity-span/shadow-only fail-closed regression."""
+"""Compile and run Frame v1 entity-pass and inert HDR/OIT metadata regressions."""
 import shutil
 import subprocess
 import tempfile
@@ -24,8 +24,14 @@ def rust_function(marker: str) -> str:
     raise SystemExit(f"Unterminated Rust function: {marker}")
 
 predicate = "fn entity_passes_unsupported(entity_span_count: usize, shadow_only_count: usize) -> bool"
+entity_overlay = "fn entity_overlay_supported(layer: u32) -> bool"
+additive_overlay = "fn additive_entity_overlay_supported(layer: u32) -> bool"
+material_test = "fn entity_material_layers_ignore_inert_hdr_oit_metadata_when_native_sdr()"
 if predicate not in SOURCE:
     raise SystemExit("Frame v1 entity-pass fail-closed predicate is missing")
+for marker in (entity_overlay, additive_overlay, material_test):
+    if marker not in SOURCE:
+        raise SystemExit("Native SDR entity material metadata regression is missing " + marker)
 
 predicate_start = SOURCE.index(predicate)
 predicate_end = SOURCE.index("\n}", predicate_start) + 2
@@ -53,6 +59,12 @@ for marker in (
     "super::entity_passes_unsupported(1, 0)",
     "super::entity_passes_unsupported(0, 1)",
     "super::entity_passes_unsupported(1, 1)",
+    "fn entity_material_layers_ignore_inert_hdr_oit_metadata_when_native_sdr()",
+    "super::entity_overlay_supported(0 | OIT_ENTITY | VERY_BRIGHT_TIER)",
+    "super::entity_overlay_supported(6 | OIT_ENTITY | BRIGHT_TIER)",
+    "super::additive_entity_overlay_supported(2 | OIT_ENTITY | BRIGHT_TIER)",
+    "super::additive_entity_overlay_supported(2 | VERY_BRIGHT_TIER)",
+    "!super::additive_entity_overlay_supported(0 | OIT_ENTITY)",
 ):
     if marker not in tests:
         raise SystemExit(f"Rust entity-pass regression test is missing {marker}")
@@ -62,7 +74,14 @@ if not rustc:
     raise SystemExit("rustc is required to execute the Frame v1 entity-pass truth-table regression")
 predicate_source = rust_function(predicate)
 test_source = rust_function("fn entity_passes_fail_closed_before_frame_clear()")
-fixture = predicate_source + "\n#[cfg(test)] mod regression {\n#[test]\n" + test_source + "\n}\n"
+entity_overlay_source = rust_function(entity_overlay)
+additive_overlay_source = rust_function(additive_overlay)
+material_test_source = rust_function(material_test)
+fixture = (
+    predicate_source + "\n" + entity_overlay_source + "\n" + additive_overlay_source
+    + "\n#[cfg(test)] mod regression {\n#[test]\n" + test_source
+    + "\n#[test]\n" + material_test_source + "\n}\n"
+)
 with tempfile.TemporaryDirectory(prefix="pavo-frame-v1-entity-pass-") as temporary:
     binary = Path(temporary) / "entity-pass-regression.exe"
     compiled = subprocess.run(
@@ -78,4 +97,4 @@ with tempfile.TemporaryDirectory(prefix="pavo-frame-v1-entity-pass-") as tempora
     if executed.returncode:
         raise SystemExit("Frame v1 entity-pass truth table failed:\n" + executed.stdout + executed.stderr)
 
-print("Frame v1 field 41/51 Rust truth table passed; Runtime rejects unsupported passes before begin_frame/frame clear.")
+print("Frame v1 entity-pass fail-closed and native SDR HDR/OIT metadata truth tables passed.")
