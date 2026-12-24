@@ -1,6 +1,6 @@
 # Crash 1 Android 5.1 / ARMv7 runtime audit
 
-Updated 2026-12-23. This is a separate runtime port from Crash 2 and Crash 3; do not assume their PSXRecomp frameworks or SDL major versions are interchangeable.
+Updated 2026-12-24. This is a separate runtime port from Crash 2 and Crash 3; do not assume their PSXRecomp frameworks or SDL major versions are interchangeable.
 
 ## Pinned source and game pipeline
 
@@ -71,3 +71,14 @@ PS1Recomp declares GPLv3. Preserve its notices and review obligations before red
 - APK package run [#51609105945](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51609105945) completed successfully. Artifact `crash1-android5-api22-armv7-touch-controls` (108,768,529-byte ZIP) is available until 2027-01-23; archive SHA-256 `526228498f4924596c6b738202090e805df63dc3a7436b4ee0d0d5fb79c51479`. It is an install-first bootstrap package with on-device tools and touch UI, not a playable Crash 1 APK.
 - Compiler workflow run [#51609106021](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51609106021): `build-tools` and cached compiler assembly/verification jobs passed. `smoke-armv7` job [159517547039](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51609106021) was still queued at the last check, so this run has not yet re-confirmed the API22 emulator compile/link/`dlopen` smoke after the latest patch.
 - The latest public workflows continue to use the stub game build. No private BIN/CUE, boot EXE, generated game C++, or private module was sent to GitHub. This CI result validates the public shell/runtime and diagnostics only; the intro-to-menu transition, N. Sanity Beach entry, gameplay, audio, saves, actual Android 5.1/Mali-450 behavior, memory and frame pacing remain unverified.
+
+
+## CI validation of focused boot diagnostics — 2026-12-24
+
+The Android one-second load-gate telemetry and 120-frame SDL surface-dimension diagnostics were compiled by runtime audit [#51612234947](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51612234947), source commit `c18f821dc200ed6ebc59faf5d5272d102bc66650`. Job `159527100124` completed successfully. The audit applied the PS1Recomp Android GLES2 overlay and all companion patches, built the API22/ARMv7 SDL2 runtime, and passed ELF/dependency, GLES2 renderer, analyzer/recompiler and versioned module ABI checks.
+
+The matching install-first touch-controls APK package [#51612234999](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51612234999) also passed and uploaded artifact ID `17778453697` (108,768,639-byte ZIP; archive SHA-256 `b9c14680921011b6a9fdae670ec21cf1f4b89bda2b4d0da9706022e3383b6646`). The package reuses the previously smoke-validated API22 ARMv7 compiler. The earlier compiler run [#51609106021](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51609106021) completed the Android 5.1 ARMv7 QEMU1 C++ compile/link/run and versioned module-loader smoke: `CLANG_COMPILE_EXIT=0`, `SMOKE_RUN_EXIT=0`, `CRASH1_SMOKE_RESULT=3`, and `MODULE_DLOPEN_OK abi=1 dispatch=ok lookup=ok unload=ok`.
+
+A separate rebuild of the compiler on c18, run [#51612235031](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51612235031), had successful build-tools and compiler-build jobs, but its ARMv7 emulator smoke job remained queued at the last check. This is distinct from the already-passed e468 compiler smoke above.
+
+**Validation boundary:** the successful audit proves the new diagnostics compile and the package assembles; it does not prove that the logged guest addresses/values identify the live stall, that the SurfaceView mismatch is fixed, or that Crash 1 reaches a level. The API22 x86 runtime previously displayed the Sony Presents intro and then stalled/turned black after input. No N. Sanity Beach entry or controllable gameplay is established. Do not alter root-counter timing or callback semantics until a live diagnostic log identifies the failing gate.
