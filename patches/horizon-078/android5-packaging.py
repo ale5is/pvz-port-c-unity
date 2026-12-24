@@ -49,12 +49,18 @@ def apply(root: Path) -> None:
     m2 = replace_exact(m, 'android:glEsVersion="0x00030000"', 'android:glEsVersion="0x00020000"', "required GLES version")
     m2 = replace_exact(m2, 'android:label="Horizon Android"', 'android:label="PavoHorizon"', "application label")
     b2 = replace_exact(b, "min_sdk = 27 if legacy else 28", "min_sdk = 22 if legacy else 28", "legacy NDK compiler API floor")
-    b2 = replace_exact(
-        b2,
-        "    features = ['--no-default-features', '--features', 'audio'] if legacy else []",
-        "    features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if legacy else []",
-        "legacy ARMv7/x86 low-memory feature selection",
-    )
+    feature_old = "    features = ['--no-default-features', '--features', 'audio'] if legacy else []"
+    feature_new = "    features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if legacy else []"
+    feature_old_alt = "    features = ['--no-default-features', '--features', 'audio'] if args.abi in ('armeabi-v7a', 'x86') else []"
+    feature_new_alt = "    features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi in ('armeabi-v7a', 'x86') else []"
+    if feature_old in b2:
+        b2 = replace_exact(b2, feature_old, feature_new, "legacy ARMv7/x86 low-memory feature selection")
+    elif feature_new in b2 or feature_new_alt in b2:
+        pass
+    elif feature_old_alt in b2:
+        b2 = replace_exact(b2, feature_old_alt, feature_new_alt, "legacy ARMv7/x86 low-memory feature selection")
+    else:
+        raise SystemExit("Expected one known legacy ARMv7/x86 feature selection in android_build.py")
 
     runtime_copy = """    cxx_runtime_dir = {
         'armeabi-v7a': 'arm-linux-androideabi',
