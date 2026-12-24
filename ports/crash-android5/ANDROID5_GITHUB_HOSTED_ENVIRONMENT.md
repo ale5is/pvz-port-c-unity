@@ -31,7 +31,7 @@ The QEMU1 emulator is launched with `-no-accel` and installed under `$ANDROID_HO
 The shared cache key is:
 
 ```
-crash1-android22-linux-x64-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r1
+crash1-android22-linux-x64-sdk-cmdline-tools-22.0-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-qemu1-28.0.25-avd-r2
 ```
 
 The key includes OS/architecture, SDK/NDK/CMake/Build Tools versions, API/ABI, QEMU1 emulator version, and AVD configuration revision. A single environment-preparation job warms the cache before parallel build jobs start. The action restores the cache, validates each required executable/package/image, and asks `sdkmanager` to install only missing components. If an exact-key cache is incomplete, it removes only the damaged component, invalidates that exact cache entry through the GitHub Actions cache API, repairs the environment, and saves a replacement. Prefix restore permits a compatible older cache to be used as a starting point when the key is deliberately versioned forward.
