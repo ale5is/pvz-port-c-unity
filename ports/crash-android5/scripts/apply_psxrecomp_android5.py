@@ -68,6 +68,19 @@ source = source.replace(old_link, new_link, 1)
 source = source.replace(old_sdl_libraries, new_sdl_libraries, 1)
 main_cpp = root / "runtime" / "src" / "main.cpp"
 main_source = main_cpp.read_text(encoding="utf-8")
+old_android_log_includes = """#include <cstdio>
+"""
+new_android_log_includes = """#include <cstdio>
+#if defined(__ANDROID__)
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+"""
+if main_source.count(old_android_log_includes) != 1:
+    raise SystemExit(
+        f"expected one cstdio include for Android log redirection, found {main_source.count(old_android_log_includes)}"
+    )
+main_source = main_source.replace(old_android_log_includes, new_android_log_includes, 1)
 dma_cpp = root / "runtime" / "src" / "dma.c"
 dma_source = dma_cpp.read_text(encoding="utf-8")
 
@@ -143,6 +156,38 @@ if main_source.count(old_exe_dir) != 1:
         f"expected one executable-directory resolver, found {main_source.count(old_exe_dir)}"
     )
 main_source = main_source.replace(old_exe_dir, new_exe_dir, 1)
+
+# Preserve native diagnostics across Android process crashes. BootstrapActivity
+# writes RUNTIME-IN-PROGRESS.txt before launching SDLActivity; this redirects
+# the runtime's existing stdout/stderr diagnostics into the same writable
+# preference directory so the next bootstrap can export the failure report.
+old_main_entry = """int main(int argc, char** argv) {
+    psx_disc_warning_set("");
+"""
+new_main_entry = """int main(int argc, char** argv) {
+    psx_disc_warning_set("");
+#ifdef __ANDROID__
+    try {
+        const auto android_log_dir = exe_dir_from_argv(argv[0]);
+        const std::string android_log_path =
+            (android_log_dir / "Crash3-runtime.log").string();
+        const int log_fd = open(android_log_path.c_str(),
+            O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0600);
+        if (log_fd >= 0) {
+            (void)dup2(log_fd, STDOUT_FILENO);
+            (void)dup2(log_fd, STDERR_FILENO);
+            close(log_fd);
+        }
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "Crash3 runtime log setup failed: %s\\n", error.what());
+    }
+#endif
+"""
+if main_source.count(old_main_entry) != 1:
+    raise SystemExit(
+        f"expected one runtime main entry for Android log redirection, found {main_source.count(old_main_entry)}"
+    )
+main_source = main_source.replace(old_main_entry, new_main_entry, 1)
 
 # psxrecomp_add_runtime_target() assigns OUTPUT_NAME from EXE_NAME near the
 # end of the framework helper, after the target block above. Setting OUTPUT_NAME
