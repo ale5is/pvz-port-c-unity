@@ -283,7 +283,7 @@ jobs:
     if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}
     name: Android 5 API-22 source integration and optional ARMv7/x86 library builds
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180
     outputs:
       validation_mode: ${{ steps.report.outputs.validation_mode }}
       source_revision: ${{ steps.report.outputs.source_revision }}
