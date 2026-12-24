@@ -185,6 +185,9 @@ class Crash3AndroidProjectTests(unittest.TestCase):
         self.assertIn("extends SDLActivity", source)
         self.assertIn("protected String[] getArguments()", source)
         self.assertIn("return new String[0]", source)
+        self.assertIn("catch (Exception | LinkageError error)", source)
+        self.assertIn("Crash3-runtime.log", source)
+        self.assertIn("Log.getStackTraceString(error)", source)
 
 
 if __name__ == "__main__":
