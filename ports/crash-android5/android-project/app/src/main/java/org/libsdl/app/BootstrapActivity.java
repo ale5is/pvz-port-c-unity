@@ -38,6 +38,7 @@ public final class BootstrapActivity extends Activity {
     );
 
     private boolean pickerActive;
+    private boolean verificationRunning;
     private File gameRoot;
 
     @Override
@@ -108,21 +109,43 @@ public final class BootstrapActivity extends Activity {
     }
 
     private void continueBootstrap() {
-        File biosFile = new File(gameRoot, BIOS_RELATIVE_PATH);
-        File biosBackup = new File(biosFile.getParentFile(), biosFile.getName() + ".previous");
-        boolean biosReady = validBios(biosFile);
-        if (!biosReady && validBios(biosBackup)) {
-            deleteTree(biosFile);
-            biosReady = biosBackup.renameTo(biosFile) && validBios(biosFile);
-        }
-        if (biosReady && biosBackup.exists()) biosBackup.delete();
-        if (!biosReady) {
-            chooseBios();
-        } else if (!discReady()) {
-            chooseDisc();
-        } else {
-            launchGame();
-        }
+        if (verificationRunning || isFinishing()) return;
+        verificationRunning = true;
+        new AsyncTask<Void, Void, boolean[]>() {
+            private ProgressDialog progress;
+
+            @Override
+            protected void onPreExecute() {
+                progress = new ProgressDialog(BootstrapActivity.this);
+                progress.setMessage("Verifying BIOS and Crash 3 disc…");
+                progress.setCancelable(false);
+                progress.show();
+            }
+
+            @Override
+            protected boolean[] doInBackground(Void... ignored) {
+                File biosFile = new File(gameRoot, BIOS_RELATIVE_PATH);
+                File biosBackup = new File(biosFile.getParentFile(), biosFile.getName() + ".previous");
+                boolean biosReady = validBios(biosFile);
+                if (!biosReady && validBios(biosBackup)) {
+                    deleteTree(biosFile);
+                    biosReady = biosBackup.renameTo(biosFile) && validBios(biosFile);
+                }
+                if (biosReady && biosBackup.exists()) biosBackup.delete();
+                boolean discReady = biosReady && BootstrapActivity.this.discReady();
+                return new boolean[]{biosReady, discReady};
+            }
+
+            @Override
+            protected void onPostExecute(boolean[] result) {
+                if (progress != null) progress.dismiss();
+                verificationRunning = false;
+                if (isFinishing()) return;
+                if (!result[0]) chooseBios();
+                else if (!result[1]) chooseDisc();
+                else launchGame();
+            }
+        }.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
     }
 
     private boolean validBios(File file) {
