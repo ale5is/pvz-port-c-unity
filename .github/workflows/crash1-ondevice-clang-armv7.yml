@@ -624,8 +624,9 @@ jobs:
           echo "$MODULE_OUTPUT" | grep -q '^MODULE_DLOPEN_OK abi=1 dispatch=ok lookup=ok unload=ok$'
           adb -s emulator-5554 pull "$REMOTE/libcrash1game.so" "$RUNNER_TEMP/crash1-api22-module-fixture.so"
           READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf"
-          "$READELF" -h "$RUNNER_TEMP/crash1-api22-module-fixture.so" | grep -q 'Class:.*ELF32'
-          "$READELF" -h "$RUNNER_TEMP/crash1-api22-module-fixture.so" | grep -q 'Machine:.*ARM'
+          "$READELF" -h "$RUNNER_TEMP/crash1-api22-module-fixture.so" > "$RUNNER_TEMP/crash1-api22-module-fixture.header"
+          grep -q 'Class:.*ELF32' "$RUNNER_TEMP/crash1-api22-module-fixture.header"
+          grep -q 'Machine:.*ARM' "$RUNNER_TEMP/crash1-api22-module-fixture.header"
 
       - name: Stop legacy Android emulator
         if: always()
