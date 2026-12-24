@@ -102,9 +102,9 @@ runs:
         if test -x "$EMU2/emulator/emulator"; then
           if file "$EMU2/emulator/emulator" | grep -q 'ELF 64-bit.*x86-64'; then
             EMU2_LIBS="$EMU2/emulator/lib64/qt/lib:$EMU2/emulator/lib64:$EMU2/emulator/lib64/gles_swiftshader:$EMU2/emulator/lib64/vulkan"
-            LD_LIBRARY_PATH="$EMU2_LIBS\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$EMU2/emulator/emulator" > "$RUNNER_TEMP/crash1-qemu2-cache-ldd.txt"
+            LD_LIBRARY_PATH="$EMU2_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$EMU2/emulator/emulator" > "$RUNNER_TEMP/crash1-qemu2-cache-ldd.txt"
             for qemu in "$EMU2"/emulator/qemu/linux-x86_64/qemu-system-*; do
-              if [ -x "$qemu" ]; then LD_LIBRARY_PATH="$EMU2_LIBS\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$qemu" >> "$RUNNER_TEMP/crash1-qemu2-cache-ldd.txt"; fi
+              if [ -x "$qemu" ]; then LD_LIBRARY_PATH="$EMU2_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$qemu" >> "$RUNNER_TEMP/crash1-qemu2-cache-ldd.txt"; fi
             done
             if ! grep -q 'not found' "$RUNNER_TEMP/crash1-qemu2-cache-ldd.txt"; then emulator_ok=true; fi
           fi
@@ -173,9 +173,9 @@ runs:
           sudo apt-get install -y libpulse0
         fi
         EMU2_LIBS="$EMU2/emulator/lib64/qt/lib:$EMU2/emulator/lib64:$EMU2/emulator/lib64/gles_swiftshader:$EMU2/emulator/lib64/vulkan"
-        LD_LIBRARY_PATH="$EMU2_LIBS\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$EMU2/emulator/emulator" | tee "$RUNNER_TEMP/crash1-qemu2-ldd.txt"
+        LD_LIBRARY_PATH="$EMU2_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$EMU2/emulator/emulator" | tee "$RUNNER_TEMP/crash1-qemu2-ldd.txt"
         for qemu in "$EMU2"/emulator/qemu/linux-x86_64/qemu-system-*; do
-          if [ -x "$qemu" ]; then LD_LIBRARY_PATH="$EMU2_LIBS\${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$qemu" | tee -a "$RUNNER_TEMP/crash1-qemu2-ldd.txt"; fi
+          if [ -x "$qemu" ]; then LD_LIBRARY_PATH="$EMU2_LIBS${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$qemu" | tee -a "$RUNNER_TEMP/crash1-qemu2-ldd.txt"; fi
         done
         if grep -q 'not found' "$RUNNER_TEMP/crash1-qemu2-ldd.txt"; then
           echo "Pinned QEMU2 emulator has unresolved Linux dependencies." >&2
