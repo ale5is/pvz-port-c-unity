@@ -44,11 +44,11 @@ runs:
         has_package() {
           case "$1" in
             platform-tools) test -x "$SDK/platform-tools/adb" ;;
-            platforms\\;android-34) test -s "$SDK/platforms/android-34/android.jar" ;;
-            build-tools\\;34.0.0) test -x "$SDK/build-tools/34.0.0/aapt" && test -x "$SDK/build-tools/34.0.0/d8" ;;
-            ndk\\;28.2.13676358) grep -q 'Pkg.Revision = 28.2.13676358' "$SDK/ndk/28.2.13676358/source.properties" 2>/dev/null ;;
-            cmake\\;3.22.1) test -x "$SDK/cmake/3.22.1/bin/cmake" ;;
-            system-images\\;android-22\\;google_apis\\;armeabi-v7a)
+            platforms\;android-34) test -s "$SDK/platforms/android-34/android.jar" ;;
+            build-tools\;34.0.0) test -x "$SDK/build-tools/34.0.0/aapt" && test -x "$SDK/build-tools/34.0.0/d8" ;;
+            ndk\;28.2.13676358) grep -q 'Pkg.Revision = 28.2.13676358' "$SDK/ndk/28.2.13676358/source.properties" 2>/dev/null ;;
+            cmake\;3.22.1) test -x "$SDK/cmake/3.22.1/bin/cmake" ;;
+            system-images\;android-22\;google_apis\;armeabi-v7a)
               test -s "$SDK/system-images/android-22/google_apis/armeabi-v7a/system.img" &&
               test -s "$SDK/system-images/android-22/google_apis/armeabi-v7a/ramdisk.img" &&
               test -s "$SDK/system-images/android-22/google_apis/armeabi-v7a/kernel-qemu" &&
@@ -86,16 +86,16 @@ runs:
             if ! has_package "$package"; then
               case "$package" in
                 platform-tools) rm -rf "$SDK/platform-tools" ;;
-                platforms\\;android-34) rm -rf "$SDK/platforms/android-34" ;;
-                build-tools\\;34.0.0) rm -rf "$SDK/build-tools/34.0.0" ;;
-                ndk\\;28.2.13676358) rm -rf "$SDK/ndk/28.2.13676358" ;;
-                cmake\\;3.22.1) rm -rf "$SDK/cmake/3.22.1" ;;
-                system-images\\;android-22\\;google_apis\\;armeabi-v7a) rm -rf "$SDK/system-images/android-22/google_apis/armeabi-v7a" ;;
+                platforms\;android-34) rm -rf "$SDK/platforms/android-34" ;;
+                build-tools\;34.0.0) rm -rf "$SDK/build-tools/34.0.0" ;;
+                ndk\;28.2.13676358) rm -rf "$SDK/ndk/28.2.13676358" ;;
+                cmake\;3.22.1) rm -rf "$SDK/cmake/3.22.1" ;;
+                system-images\;android-22\;google_apis\;armeabi-v7a) rm -rf "$SDK/system-images/android-22/google_apis/armeabi-v7a" ;;
               esac
             fi
           done
           if [ "$legacy_ok" != true ]; then rm -rf "$LEGACY"; fi
-          gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$CACHE_KEY&ref=$GITHUB_REF" || {
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$CACHE_KEY&ref=$GITHUB_REF_NAME" || {
             echo "Could not invalidate the incomplete exact-key cache." >&2
             exit 1
           }
@@ -109,7 +109,7 @@ runs:
           if ! has_package "$package"; then sdk_packages+=("$package"); fi
         done
         if [ "${#sdk_packages[@]}" -gt 0 ]; then
-          printf 'Installing missing SDK packages: %s\\n' "${sdk_packages[*]}"
+          printf 'Installing missing SDK packages: %s\n' "${sdk_packages[*]}"
           set +o pipefail
           yes | sdkmanager --licenses >/dev/null
           set -o pipefail
@@ -182,7 +182,7 @@ runs:
         test -x "$SDK/cmake/3.22.1/bin/cmake"
         test -x "$SDK/build-tools/34.0.0/aapt"
         grep -q 'Pkg.Revision = 28.2.13676358' "$SDK/ndk/28.2.13676358/source.properties"
-        java -version 2>&1 | grep -q '17\\.'
+        java -version 2>&1 | grep -q '17\.'
         echo "ANDROID_HOME=$SDK"
         echo "CRASH1_LEGACY_EMULATOR=$LEGACY/emulator/emulator" >> "$GITHUB_ENV"
         echo "LD_LIBRARY_PATH=$LEGACY/emulator/lib64/qt/lib:$LEGACY/emulator/lib64:$LEGACY/emulator/lib64/gles_swiftshader:$LEGACY/emulator/lib64/vulkan${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
