@@ -609,8 +609,8 @@ def main() -> None:
     launcher = java / "LauncherActivity.java"
     replace_once(
         launcher,
-        "import android.os.Build;\\n",
-        "import android.Manifest;\\nimport android.content.ClipboardManager;\\nimport android.content.ContentValues;\\nimport android.content.pm.PackageManager;\\nimport android.os.Build;\\nimport android.os.Environment;\\nimport android.provider.MediaStore;\\nimport android.util.Log;\\nimport android.widget.Toast;\\n",
+        "import android.os.Build;\n",
+        "import android.Manifest;\nimport android.content.ClipboardManager;\nimport android.content.ContentValues;\nimport android.content.pm.PackageManager;\nimport android.os.Build;\nimport android.os.Environment;\nimport android.provider.MediaStore;\nimport android.util.Log;\nimport android.widget.Toast;\n",
     )
     replace_once(
         launcher,
