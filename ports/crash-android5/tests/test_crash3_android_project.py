@@ -85,6 +85,9 @@ class Crash3AndroidProjectTests(unittest.TestCase):
         self.assertIn('expectedHash = sha256Asset("game.toml")', source)
         self.assertIn("expectedHash.equals(sha256(temporary))", source)
         self.assertIn("private boolean validBios(File file)", source)
+        self.assertIn("DISC_TRACK_SIZE = 285130608L", source)
+        self.assertIn("DISC_TRACK_SHA1.equals(sha1(dataTrack))", source)
+        self.assertIn("fileCount == 1 && trackCount == 1", source)
         self.assertIn("BIOS_SHA256.equals(sha256(file))", source)
         self.assertIn("if (!biosReady && validBios(biosBackup))", source)
 
