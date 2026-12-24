@@ -58,12 +58,33 @@ print("PASS: workflow runs the EGL lifecycle check after native Runtime ownershi
 
 require(
     entry,
-    "Android diagnostic entry point owns one winit GLES2 probe event loop",
+    "Android entry point selects the native GLES2 launcher by default and keeps the probe opt-in",
     (
+        "let result = android_event_loop()",
+        ".and_then(|events| {",
+        'if home.join(".pavo-gles2-probe").is_file() {',
         "let mut probe = gles2_probe::Probe::default();",
-        ".and_then(|events| events.run_app(&mut probe).map_err(Into::into))",
+        "events.run_app(&mut probe).map_err(Into::into)",
+        "let mut launcher = launcher::Launcher::new(home.clone());",
+        "events.run_app(&mut launcher).map_err(Into::into)",
     ),
 )
+entry_run_start = entry.find("let result = android_event_loop()")
+entry_run = entry[entry_run_start:] if entry_run_start >= 0 else ""
+require_order(
+    entry_run,
+    "Android diagnostic probe remains private and normal startup runs the GLES2 launcher",
+    (
+        'if home.join(".pavo-gles2-probe").is_file() {',
+        "let mut probe = gles2_probe::Probe::default();",
+        "events.run_app(&mut probe).map_err(Into::into)",
+        "} else {",
+        "let mut launcher = launcher::Launcher::new(home.clone());",
+        "events.run_app(&mut launcher).map_err(Into::into)",
+    ),
+)
+if entry_run.count("events.run_app(&mut probe)") != 1 or entry_run.count("events.run_app(&mut launcher)") != 1:
+    raise SystemExit("FAIL: Android entry point must keep exactly one opt-in probe loop and one normal Launcher loop")
 require_order(
     launcher,
     "Launcher constructs its loading renderer before publishing ownership",
