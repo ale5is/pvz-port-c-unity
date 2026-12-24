@@ -129,7 +129,20 @@ def main() -> None:
         if (previous.exists() && !live.exists() && !previous.renameTo(live)) {
             throw new IOException("cannot recover the previous toolchain");
         }
-        if (previous.exists() && live.exists()) deleteTree(previous);
+""",
+    )
+    replace_once(
+        staging,
+        """        if (marker.isFile()
+                && version.equals(new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8).trim())) {
+            return live;
+        }
+""",
+        """        if (marker.isFile()
+                && version.equals(new String(Files.readAllBytes(marker.toPath()), StandardCharsets.UTF_8).trim())) {
+            if (previous.exists()) deleteTree(previous);
+            return live;
+        }
 """,
     )
     replace_once(
