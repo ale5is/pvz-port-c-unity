@@ -361,8 +361,9 @@ jobs:
           test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 22
           test "$(adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r')" = armeabi-v7a
           CPUINFO="$(adb -s emulator-5554 shell cat /proc/cpuinfo | tr -d '\r')"
+          # The QEMU2 virtual ARMv7 CPU does not expose NEON. The on-device
+          # tools target generic armeabi-v7a and must not require optional NEON.
           echo "$CPUINFO" | grep -i -m 1 'Features'
-          echo "$CPUINFO" | grep -qi 'neon'
 
       - name: Run the packaged ARMv7 compiler and C++ link test on Android 5.1
         run: |
