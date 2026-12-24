@@ -25,6 +25,9 @@ def main() -> None:
     require(disc, "Disc import stopped to preserve 3 GB", "unknown-size imports enforce free space while streaming")
     require(disc, "hashedFiles.add(cue);", "CUE metadata participates in the disc identity")
     require(disc, "hash(hashedFiles)", "CUE and track data are hashed together")
+    require(disc, "static String hashImportedDisc(Path entry)", "BuildService can revalidate imported disc bytes")
+    require(build, "DiscImporter.hashImportedDisc(disc.toPath())", "build resume rehashes the imported disc")
+    require(build, "Imported disc contents changed or are corrupt", "changed disc data cannot reuse stale build state")
     require(disc, "Files.exists(backup) && !Files.exists(destination)", "interrupted disc swap recovers its backup")
     require(disc, "AtomicMoveNotSupportedException | UnsupportedOperationException", "API22 filesystem move fallback")
 
