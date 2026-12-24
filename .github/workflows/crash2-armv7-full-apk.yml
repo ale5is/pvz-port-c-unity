@@ -61,8 +61,6 @@ jobs:
             "$GITHUB_WORKSPACE/ports/crash-android5/patches/crash2recomp-android-armv7-api22.patch"
 
           APP_GRADLE=build/crash2-upstream/android/app/build.gradle
-          grep -Fq "version '4.4.3'" "$APP_GRADLE"
-          sed -i "s/version '4.4.3'/version '3.22.1'/" "$APP_GRADLE"
           grep -Fq "version '3.22.1'" "$APP_GRADLE"
 
       - name: Stage TinyCC ARMv7 atomic compatibility patch
