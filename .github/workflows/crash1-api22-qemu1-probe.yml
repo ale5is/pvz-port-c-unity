@@ -14,7 +14,7 @@ permissions:
   actions: write
 
 concurrency:
-  group: crash1-android22-shared-environment-${{ github.ref }}
+  group: crash1-android22-qemu1-probe-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
