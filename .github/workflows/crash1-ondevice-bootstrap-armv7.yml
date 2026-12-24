@@ -279,7 +279,7 @@ jobs:
           "$CRASH1_LEGACY_EMULATOR" -engine classic \
             -kernel "$RUNNER_TEMP/kernel-qemu-armv7" \
             -avd crash1-api22-armv7 \
-            -verbose -no-window -no-audio -no-boot-anim -no-snapshot-load \
+            -verbose -no-window -no-accel -no-audio -no-boot-anim -no-snapshot-load \
             -no-snapshot-save -gpu off \
             > "$RUNNER_TEMP/crash1-apk-api22-emulator.log" 2>&1 &
           EMU_PID=$!
