@@ -513,7 +513,7 @@ new file mode 100644
 index 0000000..2995456
 --- /dev/null
 +++ b/ps1Runtime/src/recomp_game_module.cpp
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,63 @@
 +#include "runtime/cpu_context.h"
 +#include "runtime/pavo_recomp_api.h"
 +
