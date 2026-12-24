@@ -61,6 +61,8 @@ static std::filesystem::path exe_dir_from_argv(const char* argv0) {
 
 int main(int argc, char** argv) {
     psx_disc_warning_set("");
+    psx_lobby_disconnect();
+    SDL_Quit();
     return 0;
 }
 """,
@@ -151,6 +153,8 @@ int main(int argc, char** argv) {
             self.assertIn('RUNTIME-IN-PROGRESS.txt', main_source)
             self.assertIn("std::filesystem::remove(marker, error)", main_source)
             self.assertIn("AndroidRuntimeMarkerCleanup", main_source)
+            self.assertIn("bool clean = false", main_source)
+            self.assertIn("android_marker_cleanup.clean = true", main_source)
 
 
 if __name__ == "__main__":
