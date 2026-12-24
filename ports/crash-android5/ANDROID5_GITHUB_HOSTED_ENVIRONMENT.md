@@ -58,8 +58,12 @@ A passing environment smoke must show:
 
 A build-only pass or successful QEMU process launch is not evidence that Android booted or that the game is playable.
 
-## Current limitation
+## Emulator compatibility results
 
-The previously tested Linux QEMU1 launch reaches the classic QEMU main loop but times out with a detected hanging thread before ADB becomes available. Disabling AVD GPU acceleration is being tested as a narrower configuration change. Until the new run proves a complete Android 5.1 boot and the compiler/module smoke, the environment is not considered validated and no APK is described as runtime-tested.
+- The pinned QEMU1 emulator 28.0.25 starts the API 22 ARMv7 AVD, but its `QEMU1 main loop` hangs and the watchdog terminates the process before ADB becomes available. The API 22 system image and AVD metadata were verified; changing the AVD target, data partition, GPU mode, and disabling acceleration did not fix QEMU1.
+- An isolated compatibility probe with Android Emulator 29.0.11 (build 5598178), using its default QEMU2 engine and the **same** `google_apis;armeabi-v7a` API 22 image, successfully booted on `ubuntu-24.04`. ADB reported `emulator-5554 device`, `sys.boot_completed=1`, `ro.build.version.sdk=22`, and `ro.product.cpu.abi=armeabi-v7a`. Run: https://github.com/ale5is/pvz-port-c-unity/actions/runs/51644695965
+- QEMU2 is only an experimental fallback at present. It does not change the Android version, ABI, or system image, but it does not satisfy the original QEMU1-engine requirement. The main QEMU1 smoke remains a hard gate until that requirement is explicitly relaxed.
+
+The actual bootstrap APK has not yet been installed in the emulator: the main pipeline's package and APK-install jobs are correctly skipped when the required QEMU1 smoke fails. No older APK is substituted or described as current/runtime-tested.
 
 The separate private-input workflow is not called by these public GitHub-hosted workflows. Private disc/generated-game inputs must not be uploaded to a public runner or included in public artifacts.
