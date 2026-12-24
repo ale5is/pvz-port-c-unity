@@ -609,6 +609,173 @@ def main() -> None:
     launcher = java / "LauncherActivity.java"
     replace_once(
         launcher,
+        "import android.os.Build;\\n",
+        "import android.Manifest;\\nimport android.content.ClipboardManager;\\nimport android.content.ContentValues;\\nimport android.content.pm.PackageManager;\\nimport android.os.Build;\\nimport android.os.Environment;\\nimport android.provider.MediaStore;\\nimport android.util.Log;\\nimport android.widget.Toast;\\n",
+    )
+    replace_once(
+        launcher,
+        """            buildSuccess = intent.getBooleanExtra(BuildService.EXTRA_SUCCESS, false);
+            refreshCurrentPage();
+""",
+        """            buildSuccess = intent.getBooleanExtra(BuildService.EXTRA_SUCCESS, false);
+            if (intent.getBooleanExtra(BuildService.EXTRA_DONE, false) && !buildSuccess) {
+                failureLogHandled = false;
+                handlePendingFailureLog();
+            }
+            refreshCurrentPage();
+""",
+    )
+    replace_once(
+        launcher,
+        """    private String buildMessage = "Import your disc, then build the game.";
+""",
+        """    private String buildMessage = "Import your disc, then build the game.";
+    private static final int REQUEST_LOG_STORAGE = 941;
+    private boolean failureLogHandled;
+    private boolean pendingLogAutoExport;
+    private File pendingLogFile;
+    private String pendingLogName;
+""",
+    )
+    replace_once(
+        launcher,
+        """            registerReceiver(buildReceiver, filter);
+        }
+    }
+
+    @Override
+    protected void onStop() {
+""",
+        """            registerReceiver(buildReceiver, filter);
+        }
+        handlePendingFailureLog();
+    }
+
+    @Override
+    protected void onStop() {
+""",
+    )
+    replace_once(
+        launcher,
+        """        unregisterReceiver(buildReceiver);
+        super.onStop();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+""",
+        """        unregisterReceiver(buildReceiver);
+        super.onStop();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == REQUEST_LOG_STORAGE) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                exportPendingLog();
+            } else {
+                Toast.makeText(this, "Storage permission denied. Copy the log or grant access in Settings.",
+                        Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+""",
+    )
+    replace_once(
+        launcher,
+        """        buildRunning = true;
+        buildMessage = "Starting the Android build…";
+""",
+        """        failureLogHandled = false;
+        buildRunning = true;
+        buildMessage = "Starting the Android build…";
+""",
+    )
+    replace_once(
+        launcher,
+        """        content.addView(action("Refresh log", view -> showPage("Log")));
+        content.addView(action("Save log…", view -> createDocument(EXPORT_LOG, "crash2-build.log")));
+""",
+        """        content.addView(action("Refresh log", view -> showPage("Log")));
+        content.addView(action("Copy log", view -> copyBuildLog()));
+        content.addView(action("Save to Downloads", view -> saveBuildLogToDownloads()));
+        content.addView(action("Save log…", view -> createDocument(EXPORT_LOG, "crash2-build.log")));
+""",
+    )
+    replace_once(
+        launcher,
+        """                File external = getExternalFilesDir(null);
+                if (external == null) throw new Exception("App storage is unavailable.");
+""",
+        """                File external = getExternalFilesDir(null);
+                if (external == null) external = getFilesDir();
+""",
+    )
+    replace_once(
+        launcher,
+        """                buildMessage = "Disc import failed: " + error.getMessage() + " Check the selected files and try again.";
+                runOnUiThread(() -> showPage("Setup"));
+""",
+        """                buildMessage = "Disc import failed: " + error.getMessage() + " Check the selected files and try again.";
+                recordOperationFailure("Disc import", error);
+                runOnUiThread(() -> showPage("Setup"));
+""",
+    )
+    replace_once(
+        launcher,
+        """            } catch (Exception error) {
+                buildMessage = "Delete failed: " + error.getMessage();
+            }
+""",
+        """            } catch (Exception error) {
+                buildMessage = "Delete failed: " + error.getMessage();
+                recordOperationFailure("Delete build", error);
+            }
+""",
+    )
+    replace_once(
+        launcher,
+        """            } catch (RuntimeException error) {
+                buildMessage = "This device cannot run the bundled builder: " + error.getMessage();
+            }
+""",
+        """            } catch (RuntimeException error) {
+                buildMessage = "This device cannot run the bundled builder: " + error.getMessage();
+                recordOperationFailure("Native builder probe", error);
+            }
+""",
+    )
+    replace_once(
+        launcher,
+        """            } catch (Exception error) {
+                buildMessage = "Memory card import failed: " + error.getMessage();
+            }
+""",
+        """            } catch (Exception error) {
+                buildMessage = "Memory card import failed: " + error.getMessage();
+                recordOperationFailure("Memory card import", error);
+            }
+""",
+    )
+    replace_once(
+        launcher,
+        """            } catch (Exception error) {
+                buildMessage = "Save failed: " + error.getMessage();
+            }
+""",
+        """            } catch (Exception error) {
+                buildMessage = "Save failed: " + error.getMessage();
+                recordOperationFailure("File export", error);
+            }
+""",
+    )
+
+    replace_once(
+        launcher,
         "import java.io.FileOutputStream;\n",
         "import java.io.FileOutputStream;\nimport java.io.RandomAccessFile;\n",
     )
