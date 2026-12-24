@@ -621,12 +621,7 @@ jobs:
           adb -s emulator-5554 shell "$LOADER_CMD"
           MODULE_OUTPUT="$(adb -s emulator-5554 shell "LD_LIBRARY_PATH='/system/lib' '$REMOTE/module-loader-smoke' '$REMOTE/libcrash1game.so'" 2>&1 | tr -d '\r')"
           printf '%s\n' "$MODULE_OUTPUT"
-          echo "$MODULE_OUTPUT" | grep -q '^MODULE_DLOPEN_OK abi=1 dispatch=ok lookup=ok unload=ok        if: always()
-        run: |
-          if [ -f "$RUNNER_TEMP/crash1-api22-emulator.pid" ]; then
-            kill "$(cat "$RUNNER_TEMP/crash1-api22-emulator.pid")" 2>/dev/null || true
-          fi
-
+          echo "$MODULE_OUTPUT" | grep -q '^MODULE_DLOPEN_OK abi=1 dispatch=ok lookup=ok unload=ok$'
           adb -s emulator-5554 pull "$REMOTE/libcrash1game.so" "$RUNNER_TEMP/crash1-api22-module-fixture.so"
           READELF="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf"
           "$READELF" -h "$RUNNER_TEMP/crash1-api22-module-fixture.so" | grep -q 'Class:.*ELF32'
