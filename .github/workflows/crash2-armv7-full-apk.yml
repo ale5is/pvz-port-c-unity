@@ -10,7 +10,8 @@ on:
       - "ports/crash-android5/patches/tinycc-armv7-atomic-size.patch"
       - "ports/crash-android5/patches/psxrecomp-armv7-force-software-renderer.patch"
       - "ports/crash-android5/patches/psxrecomp-armv7-fiber.patch"
-      - "ports/crash-android5/patches/tinycc-armv7-atomic-size.patch"
+      - "ports/crash-android5/scripts/harden_crash2_android_project.py"
+      - "ports/crash-android5/tests/test_crash2_android_project.py"
       - "ports/crash-android5/tests/test_psx_fiber_armv7.c"
   workflow_dispatch:
 
@@ -62,6 +63,9 @@ jobs:
 
           APP_GRADLE=build/crash2-upstream/android/app/build.gradle
           grep -Fq "version '3.22.1'" "$APP_GRADLE"
+
+          python3 "$GITHUB_WORKSPACE/ports/crash-android5/scripts/harden_crash2_android_project.py" build/crash2-upstream
+          python3 "$GITHUB_WORKSPACE/ports/crash-android5/tests/test_crash2_android_project.py" build/crash2-upstream
 
       - name: Stage TinyCC ARMv7 atomic compatibility patch
         run: |
