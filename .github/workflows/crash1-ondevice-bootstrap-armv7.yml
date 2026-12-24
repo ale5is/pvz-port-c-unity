@@ -40,6 +40,18 @@ jobs:
       - name: Warm and validate shared Android 5.1 environment cache
         uses: ./.github/actions/crash1-android22-env
 
+      - name: Upload Android 5.1 emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: crash1-api22-emulator-diagnostics-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/crash1-api22-avd-warm.log
+            ${{ runner.temp }}/crash1-emulator-ldd.txt
+            ${{ runner.temp }}/crash1-emulator-version.txt
+          if-no-files-found: warn
+          retention-days: 7
+
   build-tools:
     needs: prepare-android-environment
     uses: ./.github/workflows/crash1-ondevice-tools-armv7.yml
