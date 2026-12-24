@@ -1285,7 +1285,7 @@ else:
         for marker in (
             "glDepthMask(!additive && !see_through && !entity_shadow && !translucent_item && !celestial && !crumbling && !has_energy_swirl);",
             "draw_buffer_range(entity_program, entity_uniforms, entity_vbo_, 0,",
-            "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)",
+            "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,\n                                    GL_ONE, GL_ONE_MINUS_SRC_ALPHA);",
             "bool additive, bool see_through, bool polygon_offset, bool water_mask,\n    bool entity_shadow, bool translucent_item, bool nether_lighting, bool celestial,\n    bool crumbling, bool translucent_crumbling, const float crumbling_sprite_size[2]",
             "GLuint item_glint_texture, GLuint armor_glint_texture,\n    float glint_alpha, float glint_ticks",
             "!item_glint_texture || !armor_glint_texture || !std::isfinite(glint_alpha) || !std::isfinite(glint_ticks)",
@@ -1385,7 +1385,7 @@ else:
             blockers.append("GLES2 draw-state guard does not restore cull/polygon-offset state: " + marker)
     for marker in (
         "u_direct_uv",
-        "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)",
+        "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,\n                                    GL_ONE, GL_ONE_MINUS_SRC_ALPHA);",
         "overlay == 2.0 || overlay == 4.0 || overlay == 6.0",
         "float tint_alpha = v_color.a;",
         "if (u_direct_uv > 0.5 && overlay != 6.0) tint_alpha = 1.0;",
@@ -2833,7 +2833,7 @@ else:
         "glDrawArrays(GL_TRIANGLES",
         "glDepthFunc(GL_GEQUAL);",
         "glDepthMask(depth_write ? GL_TRUE : GL_FALSE);",
-        "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);",
+        "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,\n                                    GL_ONE, GL_ONE_MINUS_SRC_ALPHA);;",
         "a_argb.bgra",
         "linear_fog(v_spherical",
         "staging_.reserve(line_count * 54u)",
