@@ -484,8 +484,8 @@ def main() -> None:
     launcher = java / "LauncherActivity.java"
     replace_once(
         launcher,
-        "import java.io.FileOutputStream;\\n",
-        "import java.io.FileOutputStream;\\nimport java.io.RandomAccessFile;\\n",
+        "import java.io.FileOutputStream;\n",
+        "import java.io.FileOutputStream;\nimport java.io.RandomAccessFile;\n",
     )
     replace_once(
         launcher,
