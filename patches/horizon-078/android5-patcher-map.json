@@ -288,9 +288,10 @@
       "file": "android5-sprite-policy.py",
       "status": "active-diagnostic-workflow",
       "depends_on": [
-        "android-opensl-audio.py"
+        "android-opensl-audio.py",
+        "renderer-game-trait-object.py"
       ],
-      "reason": "Installs the explicit API22 ARMv7 per-load sprite policy: 2 MiB finished block array, 2 MiB combined PNG decode scratch, 8 MiB native-frame budget, 4 MiB resampled-frame-copy budget, disabled cache/LabPBR/native and external shader packs, and fail-closed resource-pack reload before staging. Accepts both pristine and tools/android5_patch.py API22 feature-selection anchors, adding android5-low-memory only to armeabi-v7a while preserving the audio-only legacy selection for x86."
+      "reason": "Installs the explicit API22 ARMv7 per-load sprite policy: 2 MiB finished block array, 2 MiB combined PNG decode scratch, 8 MiB native-frame budget, 4 MiB resampled-frame-copy budget, disabled cache/LabPBR/native and external shader packs, fail-closed resource-pack reload before staging, and Android-only suppression of WGPU post-chain/menu-blur requests so the default end_of_frame sentinel cannot reject every live world frame. Desktop WGPU retains its original post effects and menu blur. Accepts both pristine and tools/android5_patch.py API22 feature-selection anchors, adding android5-low-memory only to armeabi-v7a while preserving the audio-only legacy selection for x86."
     },
     {
       "file": "android5-streaming-mailbox-budget.py",

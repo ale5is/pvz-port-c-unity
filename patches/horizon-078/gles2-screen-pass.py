@@ -266,17 +266,31 @@ native_source = once(
     "Frame v1 screen capability and draw backend methods",
 )
 
-# Admit only the now-implemented field-56 pass. Post chains and menu blur stay
-# fail-closed because they need independent render targets and shader stages.
+# Admit only the now-implemented field-56 pass. Positive-radius menu blur and
+# post chains stay fail-closed; Some(0.0) is only the Android stationary-overlay
+# sentinel, and this backend deliberately does not cache menu backgrounds.
 gate_old = '''        } else if !frame.screen.is_empty() || !frame.post_effects.effects.is_empty()
             || frame.menu_blur.is_some()
         {
             Some("screen effects, post-processing, or menu blur")
 '''
-gate_new = '''        } else if !frame.post_effects.effects.is_empty() || frame.menu_blur.is_some() {
+gate_old_screen_pass = '''        } else if !frame.post_effects.effects.is_empty() || frame.menu_blur.is_some() {
             Some("post-processing or menu blur")
 '''
-runtime_source = once(runtime_source, gate_old, gate_new, "Frame v1 unsupported-pass gate")
+gate_new = '''        } else if !frame.post_effects.effects.is_empty()
+            || frame.menu_blur.is_some_and(|radius| radius > 0.0)
+        {
+            Some("post-processing or menu blur")
+'''
+if gate_new in runtime_source:
+    if runtime_source.count(gate_new) != 1:
+        raise SystemExit("Frame v1 unsupported-pass gate: duplicate installed block")
+elif runtime_source.count(gate_old) == 1:
+    runtime_source = runtime_source.replace(gate_old, gate_new, 1)
+elif runtime_source.count(gate_old_screen_pass) == 1:
+    runtime_source = runtime_source.replace(gate_old_screen_pass, gate_new, 1)
+else:
+    raise SystemExit("Frame v1 unsupported-pass gate: expected one original or prior screen-pass gate")
 
 screen_decode = (
     "        let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;\n"
@@ -321,6 +335,7 @@ for marker in (
     "ensure_screen_quads_supported(",
     "if !frame_screen_quads.is_empty()",
     "self.renderer.draw_screen_quads(&frame_screen_quads, framebuffer_size)?;",
+    "frame.menu_blur.is_some_and(|radius| radius > 0.0)",
     "Some(\"post-processing or menu blur\")",
 ):
     if marker not in native_source + runtime_source:

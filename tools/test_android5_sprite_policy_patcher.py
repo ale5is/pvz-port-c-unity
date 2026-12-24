@@ -174,6 +174,27 @@ def test_policy_patcher_is_idempotent_and_profile_scoped() -> None:
         game = (fixture / "crates/horizon-client/src/game.rs").read_text(encoding="utf-8")
         if "picks_native_pack(settings) || force_labpbr" not in game:
             raise AssertionError("modern runtime LabPBR reload override is not part of the per-load policy")
+        if game.count("fn requested_post_effects(&self) -> Vec<String>") != 2:
+            raise AssertionError("Android5 and desktop post-effect request paths must be cfg-separated")
+        if ('#[cfg(all(target_os = "android", feature = "android5-low-memory"))]\n'
+                '    fn requested_post_effects(&self) -> Vec<String> {\n'
+                '        Vec::new()' not in game):
+            raise AssertionError("Android5 must not enqueue the default end_of_frame or server post-effect requests")
+        if ('#[cfg(not(all(target_os = "android", feature = "android5-low-memory")))]\n'
+                '    fn requested_post_effects(&self) -> Vec<String> {\n'
+                '        if self.title.is_some() || self.player.is_none()' not in game
+                or 'std::iter::once("minecraft:end_of_frame".to_owned())' not in game):
+            raise AssertionError("desktop WGPU post-effect request behavior must remain intact")
+        if game.count("fn menu_blur(&self) -> Option<f32>") != 2:
+            raise AssertionError("Android5 and desktop menu-blur paths must be cfg-separated")
+        if ('#[cfg(all(target_os = "android", feature = "android5-low-memory"))]\n'
+                '    fn menu_blur(&self) -> Option<f32> {\n'
+                '        None' not in game):
+            raise AssertionError("Android5 must not request unsupported WGPU menu-blur targets")
+        if ('#[cfg(not(all(target_os = "android", feature = "android5-low-memory")))]\n'
+                '    fn menu_blur(&self) -> Option<f32> {' not in game
+                or '(blurred && radius >= 1.0).then_some(radius)' not in game):
+            raise AssertionError("desktop WGPU menu-blur behavior must remain intact")
 
         shader_packs = (fixture / "crates/horizon-client/src/game/shader_packs.rs").read_text(encoding="utf-8")
         read_options = shader_packs[shader_packs.index("pub(super) fn read_shader_options"):shader_packs.index("pub(super) fn write_shader_options")]

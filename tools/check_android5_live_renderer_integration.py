@@ -30,6 +30,32 @@ game = read("crates/horizon-client/src/game.rs")
 remote_game = read("crates/horizon-client/src/game/remote.rs")
 render_api = read("crates/horizon-render-api/src/lib.rs")
 native_game_backend_source = read("crates/horizon-client/src/android/gles2_game_backend.rs")
+android5_post_effects = (
+    '#[cfg(all(target_os = "android", feature = "android5-low-memory"))]\n'
+    '    fn requested_post_effects(&self) -> Vec<String> {\n'
+    '        Vec::new()\n'
+)
+desktop_post_effects = (
+    '#[cfg(not(all(target_os = "android", feature = "android5-low-memory")))]\n'
+    '    fn requested_post_effects(&self) -> Vec<String> {'
+)
+android5_menu_blur = (
+    '#[cfg(all(target_os = "android", feature = "android5-low-memory"))]\n'
+    '    fn menu_blur(&self) -> Option<f32> {\n'
+    '        None\n'
+)
+desktop_menu_blur = (
+    '#[cfg(not(all(target_os = "android", feature = "android5-low-memory")))]\n'
+    '    fn menu_blur(&self) -> Option<f32> {'
+)
+for marker, description in (
+    (android5_post_effects, "Android5 must omit WGPU end_of_frame/server post-effect requests"),
+    (desktop_post_effects, "desktop WGPU post-effect request behavior must remain compiled"),
+    (android5_menu_blur, "Android5 must not request WGPU menu-blur targets"),
+    (desktop_menu_blur, "desktop WGPU menu-blur behavior must remain compiled"),
+):
+    if marker not in game:
+        blockers.append(description)
 streaming_contract = read_repo("patches/horizon-078/ANDROID5-GAME-STREAMING-MIGRATION.md")
 backend_adapter_audit = read_repo("patches/horizon-078/ANDROID5-GAME-BACKEND-ADAPTER-AUDIT.md")
 
@@ -2701,6 +2727,7 @@ else:
         "frame_v1_field_bytes(field, 56, 200)",
         "decode_frame_v1_screen_quads(native_frame_fields.field(56)?)?;",
         "self.renderer.draw_screen_quads(&frame_screen_quads, framebuffer_size)?;",
+        "frame.menu_blur.is_some_and(|radius| radius > 0.0)",
         "Some(\"post-processing or menu blur\")",
     ):
         if marker not in screen_patcher:
@@ -2708,6 +2735,7 @@ else:
     for marker in (
         "decode_frame_v1_screen_quads(native_frame_fields.field(56)?)?;",
         "self.renderer.draw_screen_quads(&frame_screen_quads, framebuffer_size)?;",
+        "frame.menu_blur.is_some_and(|radius| radius > 0.0)",
         "Some(\"post-processing or menu blur\")",
     ):
         if marker not in runtime_frame:

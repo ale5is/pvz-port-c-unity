@@ -12,7 +12,12 @@ PATCHER = ROOT / "patches/horizon-078/gles2-screen-pass.py"
 CHECKER = runpy.run_path(str(ROOT / "tools/check_android5_screen_pass.py"))
 
 
-def fixture(root: Path, *, existing_decoder: bool = False) -> tuple[Path, Path]:
+def fixture(
+    root: Path,
+    *,
+    existing_decoder: bool = False,
+    existing_screen_gate: bool = False,
+) -> tuple[Path, Path]:
     native = root / "crates/horizon-android/gles2_native.rs"
     runtime = root / "crates/horizon-client/src/android/gles2_egl.rs"
     native.parent.mkdir(parents=True)
@@ -35,12 +40,19 @@ pub(crate) fn decode_frame_v1_screen_quads(
 ) -> Result<Vec<ScreenQuadV1>, String> { Ok(Vec::new()) }
 """
     native.write_text(native_source, encoding="utf-8")
-    runtime.write_text(
-        """        } else if !frame.screen.is_empty() || !frame.post_effects.effects.is_empty()
+    gate = (
+        """        } else if !frame.post_effects.effects.is_empty() || frame.menu_blur.is_some() {
+            Some(\"post-processing or menu blur\")
+        """
+        if existing_screen_gate
+        else """        } else if !frame.screen.is_empty() || !frame.post_effects.effects.is_empty()
             || frame.menu_blur.is_some()
         {
             Some(\"screen effects, post-processing, or menu blur\")
-        let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
+        """
+    )
+    runtime.write_text(
+        gate + """        let native_frame_fields = self.renderer.validate_frame_v1(packet.descriptor(), generation)?;
         self.renderer.ensure_hud_initialized(&frame_hud)?;
         self.begin_frame(generation, frame_clear)?;
         // gfx.rs opens a separate depth-cleared, depth-disabled pass for the
@@ -95,6 +107,8 @@ def main() -> None:
         assert native_text.count("pub(crate) fn decode_frame_v1_screen_quads(") == 1
         assert native_text.count("mod frame_v1_screen_quad_decoder_tests {") == 1
         assert "!frame.screen.is_empty()" not in runtime_text
+        assert "frame.menu_blur.is_some_and(|radius| radius > 0.0)" in runtime_text
+        assert "frame.menu_blur.is_some()" not in runtime_text
         assert "Some(\"post-processing or menu blur\")" in runtime_text
         assert "decode_frame_v1_screen_quads(native_frame_fields.field(56)?)?;" in runtime_text
         assert runtime_text.index("ensure_hud_initialized(&frame_hud)") < runtime_text.index(
@@ -103,6 +117,12 @@ def main() -> None:
         assert runtime_text.index("draw_screen_quads(&frame_screen_quads") < runtime_text.index(
             "gfx.rs opens a separate depth-cleared"
         )
+        # Android's stationary-overlay path uses Some(0.0) even with blur
+        # disabled. Only a positive radius requests the unsupported blur pass.
+        rejects_menu_blur = lambda radius: radius is not None and radius > 0.0
+        assert not rejects_menu_blur(None)
+        assert not rejects_menu_blur(0.0)
+        assert rejects_menu_blur(4.0)
 
     # Partial-state regression: a previously generated decoder with no tests
     # must gain only the test module, never a second decoder definition.
@@ -128,6 +148,22 @@ def main() -> None:
         second = subprocess.run(command, capture_output=True, text=True, check=False)
         assert second.returncode == 0, second.stderr
         assert native.read_bytes() == once_native, "partial-state patcher is not idempotent"
+
+    # Upgrade a runtime that already has the field-56 pass but still rejects
+    # Android's zero-radius stationary-overlay sentinel.
+    with tempfile.TemporaryDirectory(prefix="pavo-screen-pass-prior-gate-") as temporary:
+        root = Path(temporary)
+        native, runtime = fixture(root, existing_screen_gate=True)
+        command = [sys.executable, str(PATCHER), str(root)]
+        first = subprocess.run(command, capture_output=True, text=True, check=False)
+        assert first.returncode == 0, first.stderr
+        upgraded = runtime.read_bytes()
+        upgraded_text = runtime.read_text(encoding="utf-8")
+        assert "frame.menu_blur.is_some_and(|radius| radius > 0.0)" in upgraded_text
+        assert "frame.menu_blur.is_some()" not in upgraded_text
+        second = subprocess.run(command, capture_output=True, text=True, check=False)
+        assert second.returncode == 0, second.stderr
+        assert runtime.read_bytes() == upgraded, "prior screen-pass gate upgrade is not idempotent"
 
     with tempfile.TemporaryDirectory(prefix="pavo-screen-pass-conflict-") as temporary:
         root = Path(temporary)

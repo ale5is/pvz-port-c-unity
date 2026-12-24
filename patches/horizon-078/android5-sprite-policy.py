@@ -1203,6 +1203,89 @@ replace_once(
 game = ROOT / "crates/horizon-client/src/game.rs"
 replace_once(
     game,
+    """    /// `GameRenderer.update`'s `requestedPostEffects`: `end_of_frame` (a resource
+    /// pack's own chain), then the server's `LocalPlayer.postEffects`. Only the
+    /// world is drawn through them.
+    fn requested_post_effects(&self) -> Vec<String> {
+        if self.title.is_some() || self.player.is_none() {
+            return Vec::new();
+        }
+        std::iter::once("minecraft:end_of_frame".to_owned())
+            .chain(self.post_effects.iter().cloned())
+            .chain(self.spectated_post_effect.map(str::to_owned))
+            .collect()
+    }
+""",
+    """    /// Android 5.1 GLES2 has no post-chain render graph; do not enqueue the
+    /// default `minecraft:end_of_frame` sentinel or server post effects.
+    #[cfg(all(target_os = "android", feature = "android5-low-memory"))]
+    fn requested_post_effects(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Desktop WGPU and modern Android retain resource-pack and server chains.
+    #[cfg(not(all(target_os = "android", feature = "android5-low-memory")))]
+    fn requested_post_effects(&self) -> Vec<String> {
+        if self.title.is_some() || self.player.is_none() {
+            return Vec::new();
+        }
+        std::iter::once("minecraft:end_of_frame".to_owned())
+            .chain(self.post_effects.iter().cloned())
+            .chain(self.spectated_post_effect.map(str::to_owned))
+            .collect()
+    }
+""",
+    "Disable WGPU post-chain requests only for the Android5 low-memory GLES2 profile",
+)
+replace_once(
+    game,
+    """    /// `Screen.extractBlurredBackground` over the panorama or the world and
+    /// HUD, when `menuBackgroundBlurriness` is at least 1.
+    fn menu_blur(&self) -> Option<f32> {
+        let loading = self.loading_reason() == Some(horizon_client::level_loading::Reason::Other)
+            || self.remote_loading();
+        let blurred = loading
+            || self.title.as_ref().is_some_and(|t| {
+                matches!(self.screen, Screen::Options | Screen::Mod | Screen::Win)
+                    || !matches!(t.mode, horizon_client::title::Mode::Main)
+            })
+            || (self.title.is_none()
+                && self.player.is_some()
+                && (self.screen.blurs_background(self.pause_menu)
+                    || self.dialog_open()
+                    || (self.screen == Screen::Win && self.win_screen_pauses())));
+        let radius = self.settings.menu_blur as f32;
+        (blurred && radius >= 1.0).then_some(radius)
+    }
+""",
+    """    /// Menu blur requires the WGPU post-process targets; Android5 keeps the
+    /// background sharp and redraws it rather than allocating a cached target.
+    #[cfg(all(target_os = "android", feature = "android5-low-memory"))]
+    fn menu_blur(&self) -> Option<f32> {
+        None
+    }
+    /// Desktop WGPU and modern Android retain the configured menu blur.
+    #[cfg(not(all(target_os = "android", feature = "android5-low-memory")))]
+    fn menu_blur(&self) -> Option<f32> {
+        let loading = self.loading_reason() == Some(horizon_client::level_loading::Reason::Other)
+            || self.remote_loading();
+        let blurred = loading
+            || self.title.as_ref().is_some_and(|t| {
+                matches!(self.screen, Screen::Options | Screen::Mod | Screen::Win)
+                    || !matches!(t.mode, horizon_client::title::Mode::Main)
+            })
+            || (self.title.is_none()
+                && self.player.is_some()
+                && (self.screen.blurs_background(self.pause_menu)
+                    || self.dialog_open()
+                    || (self.screen == Screen::Win && self.win_screen_pauses())));
+        let radius = self.settings.menu_blur as f32;
+        (blurred && radius >= 1.0).then_some(radius)
+    }
+""",
+    "Disable WGPU menu-blur targets only for the Android5 low-memory GLES2 profile",
+)
+replace_once(
+    game,
     """fn load_core(
     root: &std::path::Path,
     headless: bool,
@@ -1580,4 +1663,4 @@ android5-low-memory = ["horizon-client/android5-low-memory"]
 build = ROOT / "tools/android_build.py"
 replace_android_build_features(build)
 
-print("Applied Android5 ARMv7 sprite policy, checked PNG/frame preflight, cache/LabPBR disablement and pre-staging reload rejection.")
+print("Applied Android5 ARMv7 sprite policy, bounded PNG/frame preflight, cache/LabPBR/reload disablement and WGPU post-chain/menu-blur suppression while preserving desktop behavior.")

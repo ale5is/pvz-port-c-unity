@@ -204,6 +204,7 @@ def main() -> None:
         'screen_field = next((field for field in schema.get("fields", []) if field.get("id") == 56), None)',
         'max_screen_quads = screen_field.get("max_count") if screen_field else None',
         "pavo_gles2_draw_screen_quads", "draw_screen_quads(&frame_screen_quads",
+        "frame.menu_blur.is_some_and(|radius| radius > 0.0)",
         "post-processing or menu blur",
     ), "screen pass patcher")
     if "!frame.screen.is_empty()" not in patcher:
@@ -222,6 +223,8 @@ def main() -> None:
     ), "generated Game Runtime")
     if "!frame.screen.is_empty()" in runtime:
         raise SystemExit("Game Runtime still rejects implemented Frame v1 field 56")
+    if "frame.menu_blur.is_some()" in runtime:
+        raise SystemExit("Game Runtime must not reject Android's zero-radius stationary-overlay sentinel")
     hand = runtime.find("if !frame_hand.is_empty()")
     hud_init = runtime.find("self.renderer.ensure_hud_initialized(&frame_hud)?;")
     preflight = runtime.find("ensure_screen_quads_supported(")

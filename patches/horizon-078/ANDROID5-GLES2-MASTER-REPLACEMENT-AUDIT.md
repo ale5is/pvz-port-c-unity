@@ -1884,7 +1884,7 @@ The implemented sprite controls and remaining device-tuning candidates are:
 | External WGPU shader packs | Enforced: disabled | `shader_pack_inputs`, `read_shader_options`, and the options read/write entry points return before `Pack::open`, filesystem probes, CPU/GPU workers or renderer calls. |
 | Resource-pack reload | Enforced: disabled | Rejected before `stage_pack` resolves the new root or starts RenderAssets, HUD-atlas and panorama work; the active pack stays loaded, the rejected selection is not staged, and the reason is shown. |
 | LOD distance | Candidate: 0 | Avoid far-terrain meshes and extra GPU residency until a measured budget permits them. |
-| Menu blur / TAA / HDR / OIT / shader packs | Candidate: off or unsupported | Avoid additional render targets and multi-pass allocations on GLES2. |
+| Post chains / positive-radius menu blur / TAA / HDR / OIT / shader packs | Candidate: off or unsupported | Android5 suppresses WGPU post-chain and menu-blur requests while desktop WGPU retains them. The Android `Some(0.0)` stationary-overlay sentinel is not a blur request; the GLES2 backend redraws the world and does not cache menu backgrounds. |
 | Animated texture compute | Candidate: CPU patch path with a bounded upload budget | GLES2 has no compute stage; do not allocate compute-only resources. |
 | Render scale | Candidate: 50–67% initial test range | Reduce framebuffer and depth/colour target bytes; exact setting depends on device resolution. |
 | Chunk upload | Candidate: 1 MiB / 1 ms under 22 ms frame time; otherwise 2 MiB / 2 ms | Avoid upload spikes; must be tuned by measured frame pacing. |

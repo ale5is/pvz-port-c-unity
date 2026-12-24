@@ -16,6 +16,13 @@
 - This APK is a **private debug diagnostic**, signed with the local debug key; it is not a public/release APK and has not passed the release payload audit. Keep the Loading/Game fail-closed gate and the migration readiness state open until ARMv7 runtime and remaining Frame/pass parity are validated.
 - Temporary build-only inputs/caches (downloaded Minecraft install tree, Mojang JDK, cloned Bedrock source, prepared engine tables, Gradle staging/intermediates, Cargo host cache, downloaded Gradle distribution, temporary Horizon checkout and clean audit worktree) were removed after packaging. The consolidated APK, ARMv7 `.so`, C++ runtime, build metadata, SHA-256 list and test report remain in `Downloads/trabajo/android5-api22-armv7-build-20261223` on the build PC.
 
+## Android5 post-chain and menu-blur request isolation (2026-12-23)
+
+- The Android5 `android5-low-memory` Game build now compiles `requested_post_effects()` to an empty list. This avoids the default `minecraft:end_of_frame` sentinel being added to every in-world Frame even when no resource-pack post chain exists. The original post-effect request implementation remains compiled for desktop WGPU and modern Android.
+- The same profile compiles `menu_blur()` to `None`, while the desktop implementation retains its existing menu/overlay detection and configured radius. GLES2 already reports no cached menu blur, so the Android world is redrawn behind menus rather than requesting an unsupported WGPU render target.
+- The Frame v1 GLES2 preflight now rejects non-empty post-effect chains and only positive menu-blur radii. `Some(0.0)` is accepted because the upstream stationary-overlay path uses it even when blur is disabled. The screen-pass patcher upgrades both the original gate and the previously generated field-56 gate idempotently.
+- Local checks passed: `test_android5_screen_pass_patcher.py`, `test_android5_sprite_policy_patcher.py`, `test_android5_game_menu_blur_capability_patcher.py`, and `git diff --check`. These are patcher/fixture checks only. The complete generated clean-upstream source check, Rust compilation, and fresh ARMv7/API-22 build still require the next GitHub diagnostic run; no APK or device validation is claimed for these changes.
+
 ## Target and pinned source
 
 - Repository: `ale5is/pvz-port-c-unity`
