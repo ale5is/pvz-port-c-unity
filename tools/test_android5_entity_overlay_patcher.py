@@ -42,6 +42,12 @@ def main() -> None:
         generated_shader = root / "crates/horizon-android/gles2-native/gles2_terrain_renderer.cpp"
         generated_shader.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.cpp", generated_shader)
+        build_script = root / "crates/horizon-android/build.rs"
+        build_script.parent.mkdir(parents=True, exist_ok=True)
+        build_script.write_text(
+            'cc::Build::new().file(native.join("gles2_terrain_renderer.cpp"));\n',
+            encoding="utf-8",
+        )
 
         red = run(sys.executable, str(CHECKER), str(root), success=False)
         if "admit the exact vanilla overlay set" not in red.stderr:
