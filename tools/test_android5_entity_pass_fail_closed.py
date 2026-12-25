@@ -23,7 +23,7 @@ def rust_function(marker: str) -> str:
                 return SOURCE[start:index + 1]
     raise SystemExit(f"Unterminated Rust function: {marker}")
 
-predicate = "fn entity_passes_unsupported(entity_span_count: usize, shadow_only_count: usize) -> bool"
+predicate = "fn entity_passes_unsupported(entity_span_count: usize, _shadow_only_count: usize) -> bool"
 entity_overlay = "fn entity_overlay_supported(layer: u32) -> bool"
 additive_overlay = "fn additive_entity_overlay_supported(layer: u32) -> bool"
 material_test = "fn entity_material_layers_ignore_inert_hdr_oit_metadata_when_native_sdr()"
@@ -36,8 +36,8 @@ for marker in (entity_overlay, additive_overlay, material_test):
 predicate_start = SOURCE.index(predicate)
 predicate_end = SOURCE.index("\n}", predicate_start) + 2
 predicate_body = SOURCE[predicate_start:predicate_end]
-if "entity_span_count != 0 || shadow_only_count != 0" not in predicate_body:
-    raise SystemExit("Entity spans and shadow-only geometry must each independently reject the frame")
+if "entity_span_count != 0" not in predicate_body or "shadow_only_count != 0" in predicate_body:
+    raise SystemExit("Only shader-pack entity spans may reject a vanilla GLES2 frame; shadow-only geometry is inert without that pass")
 
 runtime_start = SOURCE.index("pub(crate) fn render_terrain_and_hud(")
 runtime_end = SOURCE.index("self.begin_frame(generation, frame_clear)?;", runtime_start)
@@ -54,11 +54,12 @@ if not runtime.index(guard) < runtime.index(preflight_error) < runtime.index(err
 
 tests = SOURCE[SOURCE.index("mod detail_coverage_tests {"):]
 for marker in (
-    "fn entity_passes_fail_closed_before_frame_clear()",
+    "fn entity_spans_fail_closed_but_vanilla_shadow_only_geometry_is_inert()",
     "!super::entity_passes_unsupported(0, 0)",
     "super::entity_passes_unsupported(1, 0)",
-    "super::entity_passes_unsupported(0, 1)",
+    "!super::entity_passes_unsupported(0, 1)",
     "super::entity_passes_unsupported(1, 1)",
+    "vanilla first-person shadow-only geometry is inert without a shadow pass",
     "fn entity_material_layers_ignore_inert_hdr_oit_metadata_when_native_sdr()",
     "super::entity_overlay_supported(0 | OIT_ENTITY | VERY_BRIGHT_TIER)",
     "super::entity_overlay_supported(6 | OIT_ENTITY | BRIGHT_TIER)",
@@ -73,7 +74,7 @@ rustc = shutil.which("rustc")
 if not rustc:
     raise SystemExit("rustc is required to execute the Frame v1 entity-pass truth-table regression")
 predicate_source = rust_function(predicate)
-test_source = rust_function("fn entity_passes_fail_closed_before_frame_clear()")
+test_source = rust_function("fn entity_spans_fail_closed_but_vanilla_shadow_only_geometry_is_inert()")
 entity_overlay_source = rust_function(entity_overlay)
 additive_overlay_source = rust_function(additive_overlay)
 material_test_source = rust_function(material_test)
