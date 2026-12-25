@@ -213,10 +213,10 @@ runs:
         install -m 0755 "$LEGACY_ROOT/emulator/emulator64-arm" "$EMU/emulator/emulator64-arm"
 
         test -x "$LEGACY_ROOT/emulator/emulator"
-        HEADLESS_EMULATOR="$(find "$LEGACY_ROOT" "$EMU" -name emulator-headless -print -quit)"
-        if [ -z "$HEADLESS_EMULATOR" ] || [ ! -x "$HEADLESS_EMULATOR" ]; then
-          echo "The pinned emulator archives do not contain an executable emulator-headless launcher." >&2
-          find "$LEGACY_ROOT" "$EMU" -maxdepth 4 -type f -name 'emulator*' -printf '%p\\n' >&2
+        HEADLESS_EMULATOR="$EMU/emulator/emulator-headless"
+        if [ ! -x "$HEADLESS_EMULATOR" ]; then
+          echo "The pinned 29.0.11 package is missing its headless launcher." >&2
+          find "$EMU" -maxdepth 4 -type f -name 'emulator*' -printf '%p\\n' >&2
           exit 1
         fi
 
@@ -343,7 +343,7 @@ runs:
         env LD_LIBRARY_PATH="$LEGACY_LIBS" \
           "$HEADLESS_EMULATOR" -version \
           > "$RUNNER_TEMP/crash1-headless-emulator-version.txt" 2>&1
-        grep -Eq '28.0.25|29.0.11' "$RUNNER_TEMP/crash1-headless-emulator-version.txt"
+        grep -Fq '29.0.11' "$RUNNER_TEMP/crash1-headless-emulator-version.txt"
         env LD_LIBRARY_PATH="$LEGACY_LIBS" \
           "$HEADLESS_EMULATOR" -help 2>&1 | grep -q 'classic'
         echo "Crash1 Android 5.1 SDK, ARMv7 image, QEMU1 engine and software GLES2 dependencies validated."
@@ -399,6 +399,11 @@ runs:
         fi
         test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 22
         test "$(adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r')" = armeabi-v7a
+        GLES_VERSION="$(adb -s emulator-5554 shell getprop ro.opengles.version | tr -d '\r')"
+        if ! [[ "$GLES_VERSION" =~ ^[0-9]+$ ]] || [ "$GLES_VERSION" -lt 131072 ]; then
+          echo "Android guest does not advertise OpenGL ES 2.0 or newer: $GLES_VERSION" >&2
+          exit 1
+        fi
         CPUINFO="$(adb -s emulator-5554 shell cat /proc/cpuinfo | tr -d '\r')"
         echo "$CPUINFO" | grep -i -m 1 'Features.*neon'
         adb -s emulator-5554 shell settings put global device_provisioned 1
