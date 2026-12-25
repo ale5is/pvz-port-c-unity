@@ -6,8 +6,8 @@
   "upstream_git_tree": "b7d09a67bb39b52ae14643e753e0982767c293a0",
   "vendored_path": "upstream/horizon-078",
   "vendored_mode": "ordinary-tracked-working-snapshot-with-port-overlays-not-submodule",
-  "vendored_git_tree": "a408e9909cb85b7a6fc972ff09dddfc6307dfc65",
+  "vendored_git_tree": "64d7939195d7f6c57f69377193440eeee9e62b4c",
   "vendored_file_count": 4579,
-  "provenance_note": "The diagnostic workflow verifies a clean horizon-rust/horizon checkout at the pinned commit and upstream root tree. The tracked upstream/horizon-078 directory is a reproducible port working snapshot, not a byte-identical upstream clone: it contains 50 port-only files and 67 modified upstream files. Its own subtree hash and tracked file count are recorded separately.",
+  "provenance_note": "The diagnostic workflow verifies a clean horizon-rust/horizon checkout at the pinned commit and upstream root tree. The tracked upstream/horizon-078 directory is a reproducible port working snapshot, not a byte-identical upstream clone: it contains 50 port-only files and 68 modified upstream files. Its own subtree hash and tracked file count are recorded separately.",
   "version_label": "0.7.8"
 }
