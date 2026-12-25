@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: crash1-android22-qemu1-probe-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   probe-api22-armv7:
@@ -49,7 +49,7 @@ jobs:
             rm -f "$RUNNER_TEMP/crash1-api22-qemu1.pid"
             adb kill-server >/dev/null 2>&1 || true
             adb start-server
-            env LD_LIBRARY_PATH="$CRASH1_EMULATOR_LIBS" \
+            setsid env LD_LIBRARY_PATH="$CRASH1_EMULATOR_LIBS" \
               ANDROID_QT_LIB_PATH="$CRASH1_LEGACY_QT_ROOT" \
               QT_QPA_PLATFORM_PLUGIN_PATH="$CRASH1_LEGACY_QT_ROOT/plugins" \
               QT_QPA_PLATFORM=offscreen \
@@ -63,6 +63,10 @@ jobs:
             for attempt in $(seq 1 60); do
               if adb devices | grep -q 'emulator-5554.*device'; then ready=1; break; fi
               if ! kill -0 "$pid" 2>/dev/null; then break; fi
+              if grep -Fq "hanging thread 'QEMU1 main loop'" "$log" 2>/dev/null; then
+                echo "QEMU1 main loop watchdog fired before ADB became available."
+                break
+              fi
               sleep 5
             done
             if [ "$ready" = 1 ]; then
@@ -72,6 +76,10 @@ jobs:
                   break
                 fi
                 if ! kill -0 "$pid" 2>/dev/null; then break; fi
+                if grep -Fq "hanging thread 'QEMU1 main loop'" "$log" 2>/dev/null; then
+                  echo "QEMU1 main loop watchdog fired before Android completed boot."
+                  break
+                fi
                 sleep 5
               done
             fi
@@ -79,7 +87,10 @@ jobs:
               echo "QEMU1 boot failed with GPU mode: $gpu_mode"
               tail -n 500 "$log" || true
               adb devices -l || true
-              adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$pid" 2>/dev/null || true
+              adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+              kill -TERM -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
+              sleep 2
+              kill -KILL -- "-$pid" 2>/dev/null || true
               wait "$pid" 2>/dev/null || true
               find "$HOME/.android/avd/crash1-api22-armv7.avd" -maxdepth 1 -type f -name '*.lock' -delete || true
               rm -f "$HOME/.android/avd/crash1-api22-armv7.ini.lock"
