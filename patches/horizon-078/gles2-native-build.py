@@ -5503,8 +5503,6 @@ impl Runtime {
         // This partial path must never silently present a world with dropped passes.
         let unsupported = if frame.title {
             Some("title panorama frames")
-        } else if !frame.hud.inline_profiles.is_empty() {
-            Some("HUD inline player-profile resolution")
         } else if frame.hud.blur_at != 0 {
             Some("HUD background blur boundary")
         } else if frame_hud.has_custom_text_shader {

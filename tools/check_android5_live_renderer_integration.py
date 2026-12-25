@@ -2453,9 +2453,10 @@ if partial_start < 0 or partial_end < 0:
     blockers.append("Cannot isolate the partial GLES2 frame transaction")
 else:
     partial_frame = native_build[partial_start:partial_end]
+    if "inline_profiles" in partial_frame or "HUD inline player-profile resolution" in partial_frame:
+        blockers.append("GLES2 must consume Game-resolved inline profile geometry instead of rejecting CPU-only profile metadata")
     rejected_frame_inputs = (
         "let unsupported = if frame.title",
-        "else if !frame.hud.inline_profiles.is_empty()",
         "else if frame.end_sky_sprite.is_some() && !frame.end_sky",
         "else if frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()",
         "else if entity_passes_unsupported(frame.entity_spans.len(), frame.shadow_only.len())",

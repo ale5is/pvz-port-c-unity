@@ -1122,7 +1122,6 @@ fn encode_hud(frame: &crate::gfx::Frame<'_>) -> Result<Vec<u8>, FrameError> {{
 
 #[cfg(test)]
 fn encode_hud_batch(hud: &crate::hud::HudBatch) -> Result<Vec<u8>, FrameError> {{
-    if !hud.inline_profiles.is_empty() {{ return Err(FrameError::InvalidCount); }}
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 84])?;
 
     let vertex_count = checked_wire_count(hud.vertices.len())?;
@@ -2480,7 +2479,6 @@ fn align_wire_offset(total: usize) -> Result<usize, FrameError> {{
 
 #[cfg(any(target_os = "android", test))]
 fn hud_payload_len(hud: &crate::hud::HudBatch) -> Result<usize, FrameError> {{
-    if !hud.inline_profiles.is_empty() {{ return Err(FrameError::InvalidCount); }}
     if !hud.scale.is_finite() || !hud.width.is_finite() || !hud.height.is_finite() ||
         !hud.glint_alpha.is_finite() || !hud.game_time.is_finite() ||
         !hud.end_portal.game_time.is_finite() || hud.end_portal.sprites.iter().flatten().any(|value| !value.is_finite()) {{
@@ -3498,7 +3496,9 @@ mod tests {{
             glint_alpha: 0.625,
             game_time: 123.5,
             blur_at: 18,
-            inline_profiles: Vec::new(),
+            // Game::hud resolves these CPU-only profile requests before Frame encoding.
+            // Field 35 intentionally carries only the resulting vertices/patches.
+            inline_profiles: vec![()],
         }};
         for index in 0..24u32 {{
             batch.vertices.push(HudVertex {{

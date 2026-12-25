@@ -246,7 +246,7 @@ rt = in_method(rt, "    pub(crate) fn draw_pages_at(\n", "    pub(crate) fn pres
 # Game title: preflight resource/matrix before clear, then draw panorama before
 # any world pass and the HUD. All non-title Frame families keep their existing order.
 def patch_game_frame(method: str) -> str:
-    method = once(method, '        let unsupported = if frame.title {\n            Some("title panorama frames")\n        } else if !frame.hud.inline_profiles.is_empty() {\n', '        let unsupported = if !frame.hud.inline_profiles.is_empty() {\n', "Frame.title fail-closed gate")
+    method = once(method, '        let unsupported = if frame.title {\n            Some("title panorama frames")\n        } else if frame.hud.blur_at != 0 {\n', '        let unsupported = if frame.hud.blur_at != 0 {\n', "Frame.title fail-closed gate")
     method = once(method, "        let drawable_size = self.egl.resize()?;\n", "        let drawable_size = self.egl.resize()?;\n        let title_view_proj = if frame.title {\n            self.ensure_title_panorama_current()?;\n            Some(title_panorama_view_proj(drawable_size[0], drawable_size[1], frame.yaw, frame.pitch)?)\n        } else { None };\n", "Game title panorama pre-clear validation")
     method = once(method, "        let framebuffer_size = self.begin_frame(generation, frame_clear)?;\n", "        let framebuffer_size = self.begin_frame(generation, frame_clear)?;\n        if let Some(view_proj) = title_view_proj.as_ref() {\n            self.renderer.draw_title_panorama(view_proj)?;\n        }\n", "Game title panorama draw")
     return method

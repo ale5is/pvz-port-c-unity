@@ -306,9 +306,6 @@ pub fn rebind_frame_v1<'a, 'b>(
 where
     'b: 'a,
 {
-    if !batch.inline_profiles.is_empty() {
-        return Err("Frame v1 HUD cannot resolve inline player profiles".to_owned());
-    }
     let (width, height, scale) = (batch.width, batch.height, batch.scale);
     if !width.is_finite() || !height.is_finite() || !scale.is_finite()
         || width <= 0.0 || height <= 0.0 || scale <= 0.0
@@ -492,6 +489,20 @@ mod tests {
         assert_eq!(frame.vertices[0].glint_uv, [0.125, 0.875]);
         assert_eq!(frame.vertices[0].text, 1.0);
         assert_eq!(frame.has_custom_text_shader, atlas.text_shader.is_some());
+    }
+
+    #[test]
+    fn frame_v1_rebind_keeps_resolved_inline_profile_geometry() {
+        let atlas = HudAtlas::boot();
+        let template = prepare_frame_v1_template(&atlas, 7, &[], 0).unwrap();
+        let mut decoded = HudBatch::new([320, 240]);
+        decoded.vertices.push(vertex(u32::MAX));
+        // Game::hud resolves this metadata against HudAtlas before the Frame is encoded.
+        // It is not part of the Frame v1 wire payload; its generated geometry is.
+        decoded.inline_profiles.push(serde_json::json!({"id": "00000000000000000000000000000001"}));
+        let rebound = rebind_frame_v1(decoded, &template).unwrap();
+        assert_eq!(rebound.vertices.len(), 1);
+        assert_eq!(rebound.vertices[0].position, [12.0, 24.0]);
     }
 
     #[test]
