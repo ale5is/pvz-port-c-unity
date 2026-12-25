@@ -816,6 +816,7 @@ else:
         "let frame_crumbling_sprite = super::gles2_native::decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)?;",
         "crumbling_sprite_supported(frame_crumbling_sprite)",
         "entity_passes_unsupported(frame.entity_spans.len(), frame.shadow_only.len())",
+        "entity_spans_fail_closed_but_vanilla_shadow_only_geometry_is_inert",
         "entity_quad_metadata_is_valid",
         "beacon_layers_supported(frame.entities)",
         "entity_vertices_are_finite",
@@ -849,6 +850,16 @@ else:
     ):
         if marker not in native_build:
             blockers.append("GLES2 entity overlay policy helper is missing: " + marker)
+    for marker in (
+        "fn entity_passes_unsupported(entity_span_count: usize, _shadow_only_count: usize) -> bool",
+        "entity_span_count != 0",
+        "!super::entity_passes_unsupported(0, 1)",
+        "the optional native shader-pack shadow map",
+        "ordinary first-person local-player shadow geometry is intentionally inert",
+        "entity_spans_fail_closed_but_vanilla_shadow_only_geometry_is_inert",
+    ):
+        if marker not in native_build:
+            blockers.append("GLES2 must ignore vanilla shadow-only geometry without a native shadow map: " + marker)
     metadata_validation = supported_frame.find("if !super::gles2_native::entity_quad_metadata_is_valid(frame.entities)")
     inert_metadata_gate = supported_frame.find("frame.entities.iter().any(|vertex| !entity_overlay_supported(vertex.layer))")
     if metadata_validation < 0 or inert_metadata_gate < 0 or metadata_validation > inert_metadata_gate:

@@ -4298,8 +4298,12 @@ fn shader_pack_inputs_unsupported(pack: &horizon_client_render::frame::PackInput
     pack.biome != 0 || pack.biome_known
 }
 
-fn entity_passes_unsupported(entity_span_count: usize, shadow_only_count: usize) -> bool {
-    entity_span_count != 0 || shadow_only_count != 0
+/// Entity spans require shader-pack programs. `shadow_only` is only consumed by
+/// the optional native shader-pack shadow map; vanilla WGPU also skips it when
+/// that pass is absent. The GLES2 backend has no native shadow map, so its
+/// ordinary first-person local-player shadow geometry is intentionally inert.
+fn entity_passes_unsupported(entity_span_count: usize, _shadow_only_count: usize) -> bool {
+    entity_span_count != 0
 }
 
 /// Vanilla entity overlays accepted by the SDR GLES2 material shader.
@@ -5516,7 +5520,7 @@ impl Runtime {
         } else if frame.dark_disc {
             Some("the dark disc")
         } else if entity_passes_unsupported(frame.entity_spans.len(), frame.shadow_only.len()) {
-            Some("shader-pack entity spans or shadow-only geometry")
+            Some("shader-pack entity spans")
         } else if !super::gles2_native::entity_quad_metadata_is_valid(frame.entities)
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.additive)
             || !super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)
@@ -6325,23 +6329,24 @@ mod detail_coverage_tests {
     use std::collections::{HashMap, HashSet};
 
     #[test]
-    fn entity_passes_fail_closed_before_frame_clear() {
+    fn entity_spans_fail_closed_but_vanilla_shadow_only_geometry_is_inert() {
         assert!(
             !super::entity_passes_unsupported(0, 0),
-            "empty entity spans and no shadow-only geometry are accepted",
+            "vanilla frames without shader-pack entity spans are accepted",
         );
         assert!(
             super::entity_passes_unsupported(1, 0),
             "nonempty entity spans must be rejected",
         );
+        // Game::entity_geometry sends the first-person local player to
+        // Frame::shadow_only. WGPU only draws that buffer in the optional
+        // native shader-pack shadow map; GLES2 advertises no such pass.
+        // It must not block the ordinary vanilla world frame.
         assert!(
-            super::entity_passes_unsupported(0, 1),
-            "shadow-only geometry must be rejected",
+            !super::entity_passes_unsupported(0, 1),
+            "vanilla first-person shadow-only geometry is inert without a shadow pass",
         );
-        assert!(
-            super::entity_passes_unsupported(1, 1),
-            "either unsupported entity pass is sufficient to reject the frame",
-        );
+        assert!(super::entity_passes_unsupported(1, 1));
     }
 
     #[test]
