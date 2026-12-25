@@ -3301,11 +3301,21 @@ mod tests {{
         // light contract (integer level 1..=15), not merely finite on the wire.
         let dynamic_lights = [[-1.5f32, 2.25, 3.75, 12.0]];
         let emissive_layers = [[3u32, 9u32, 0u32, 0u32]];
-        let record_vertices: [crate::mesher::Vertex; 4] = std::array::from_fn(|_| crate::mesher::Vertex {{
-            pos: [1.25, -2.5, 3.75], uv: [0.125, 0.875], layer: 7,
-            color: 0x1234_5678, light: 0x000f_00e0, normal: [-127, -1, 0, 127],
-            glint_uv: [0.25, 0.5],
-        }});
+        let make_entity_vertices = |layer, color, light, normal, uv, glint_uv| -> [crate::mesher::Vertex; 4] {{
+            std::array::from_fn(|_| crate::mesher::Vertex {{
+                pos: [1.25, -2.5, 3.75], uv, layer, color, light, normal, glint_uv,
+            }})
+        }};
+        let record_vertices = make_entity_vertices(
+            7, 0x1234_5678, 0x000f_00e0, [-127, -1, 0, 127], [0.125, 0.875], [0.25, 0.5]);
+        let additive_vertices = make_entity_vertices(
+            2, 0x1234_5678, 0x000f_00e0, [-127, -1, 0, 127], [0.125, 0.875], [0.25, 0.5]);
+        let see_through_vertices = make_entity_vertices(
+            2, 0x1234_5678, 0x000f_00e0, [-127, -1, 0, 127], [0.125, 0.875], [0.25, 0.5]);
+        let celestial_vertices = make_entity_vertices(
+            2, 0x1234_5678, 0, [0, 0, 0, 0], [0.125, 0.875], [0.0, 0.0]);
+        let hand_vertices = make_entity_vertices(
+            7, 0x1234_5678, 0x000f_00e0, [-127, -1, 0, 127], [0.125, 0.875], [0.25, 0.5]);
         let debug_records = [[1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]];
         let entity_spans = [crate::gfx::pack_draw::EntitySpan {{
             start: 0, stage: 5, id: 42, translucent: true, hidden: false, player: true, emissive: true,
@@ -3383,9 +3393,9 @@ mod tests {{
             entities: &record_vertices, glowing: &record_vertices, entity_spans: &entity_spans, weather: &weather_records,
             weather_time: crate::weather::Time {{ values: [11.0, 12.0, 13.0, 14.0] }},
             dynamic_lights: &dynamic_lights, colored_lights: &colored_lights, emissive_layers: &emissive_layers,
-            clouds: Some(clouds), lightning, additive: &record_vertices, see_through: &record_vertices,
-            shadow_only: &record_vertices, celestial: &record_vertices,
-            stars: Some((Mat4::from_cols_array(&bob), 0.875)), hand: &record_vertices, hand_fov_degrees: 0.0,
+            clouds: Some(clouds), lightning, additive: &additive_vertices, see_through: &see_through_vertices,
+            shadow_only: &record_vertices, celestial: &celestial_vertices,
+            stars: Some((Mat4::from_cols_array(&bob), 0.875)), hand: &hand_vertices, hand_fov_degrees: 0.0,
             screen: &screen_records, pack: crate::gfx::pack_uniforms::PackInputs::default(), border: Some(border),
             game_time: 0.0, shader_game_time: 0.0, end_portal_sprites: [[0.0; 4]; 2],
             crumbling_sprite: [0.0; 4], ticks: 0, darkness: (0.0, 0.0), night_vision: 0.0,

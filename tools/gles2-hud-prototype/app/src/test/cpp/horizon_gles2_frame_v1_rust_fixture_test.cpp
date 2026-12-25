@@ -171,32 +171,119 @@ int main(int argc, char** argv) {
                  entity_context.bound_to_frame && entity_context.frame_id == frame_id &&
                  entity_context.window_generation == generation,
                  "FrameViewV1 dynamic-light context did not preserve field 44 and frame identity")) return 1;
+    if (!require(validate_frame_entity_spans_empty_v1(view) == FrameEntityDecodeError::UnsupportedMaterialBatch,
+                 "non-empty shader-pack entity spans must fail closed before the frame is cleared")) return 1;
+    if (!require(validate_frame_entity_dispatch_v1(view, &entity_context, 1024u, 1024u) ==
+                     FrameEntityDecodeError::UnsupportedMaterialBatch,
+                 "the full vanilla entity preflight must reject shader-pack span routing")) return 1;
+
+    // Shadow-only field 51 is validated structurally but remains inert in the
+    // vanilla path. With shader-pack spans removed, all five vanilla batches
+    // plus glowing must preflight successfully even though field 51 is nonempty.
+    std::array<PavoFrameFieldV1, kFieldCount> fields_without_spans{};
+    std::memcpy(fields_without_spans.data(), descriptor.fields,
+                fields_without_spans.size() * sizeof(PavoFrameFieldV1));
+    auto& empty_spans = fields_without_spans[40u].payload;
+    empty_spans.data = nullptr;
+    empty_spans.element_count = 0u;
+    empty_spans.element_stride = 28u;
+    empty_spans.payload_bytes = 0u;
+    PavoGles2FrameV1 descriptor_without_spans = descriptor;
+    descriptor_without_spans.fields = fields_without_spans.data();
+    FrameViewV1 view_without_spans;
+    if (!require(static_cast<bool>(view_without_spans.bind(&descriptor_without_spans, generation)),
+                 "FrameViewV1 no-span descriptor fixture failed validation")) return 1;
+    FrameEntityDecodeContextV1 no_spans_context{};
+    if (!require(prepare_frame_entity_decode_context_v1(view_without_spans, &no_spans_context) ==
+                     FrameEntityDecodeError::Ok,
+                 "FrameViewV1 no-span dynamic-light context preparation failed")) return 1;
     std::array<FrameEntityVertexV1Native, 6> native_entity_quad{};
     bool native_entity_included = false;
     const FrameEntityDecodeContextV1 unbound_entity_context{};
     if (!require(decode_frame_entity_quad_v1(
-            view, unbound_entity_context, 39u, 0u, entity_overlay_filter, 1u,
+            view_without_spans, unbound_entity_context, 39u, 0u, entity_overlay_filter, 1u,
             &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::InvalidDynamicLights &&
             !native_entity_included,
             "an unbound or stale dynamic-light context must not be used with a FrameView")) return 1;
-    auto stale_entity_context = entity_context;
+    if (!require(decode_frame_entity_quad_v1(
+            view_without_spans, no_spans_context, 39u, 0u, entity_overlay_filter, 1u,
+            &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::InvalidPayload &&
+            !native_entity_included,
+            "entity batches must not decode before the complete pre-clear dispatch preflight")) return 1;
+    auto stale_entity_context = no_spans_context;
     ++stale_entity_context.frame_id;
     if (!require(decode_frame_entity_quad_v1(
-            view, stale_entity_context, 39u, 0u, entity_overlay_filter, 1u,
+            view_without_spans, stale_entity_context, 39u, 0u, entity_overlay_filter, 1u,
             &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::InvalidDynamicLights &&
             !native_entity_included,
             "a dynamic-light context from another frame must be rejected")) return 1;
-    PavoGles2FrameV1 descriptor_copy = descriptor;
-    FrameViewV1 copied_view;
-    if (!require(static_cast<bool>(copied_view.bind(&descriptor_copy, generation)),
-                 "copied FrameView descriptor fixture failed validation")) return 1;
     if (!require(decode_frame_entity_quad_v1(
-            copied_view, entity_context, 39u, 0u, entity_overlay_filter, 1u,
+            view, no_spans_context, 39u, 0u, entity_overlay_filter, 1u,
             &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::InvalidDynamicLights &&
             !native_entity_included,
             "a dynamic-light context must be bound to the exact descriptor, not only matching IDs")) return 1;
+    if (!require(validate_frame_entity_dispatch_v1(view_without_spans, &no_spans_context, 1024u, 1024u) ==
+                     FrameEntityDecodeError::Ok && no_spans_context.dispatch_validated,
+                 "vanilla entity preflight must ignore shadow-only field 51 when shader spans are empty")) return 1;
+
+    const auto validate_modified_field = [&](std::uint32_t field_id,
+                                              const std::array<std::uint8_t, 176>& payload) {
+        std::array<PavoFrameFieldV1, kFieldCount> modified_fields{};
+        std::memcpy(modified_fields.data(), descriptor_without_spans.fields,
+                    modified_fields.size() * sizeof(PavoFrameFieldV1));
+        modified_fields[field_id - 1u].payload.data = payload.data();
+        PavoGles2FrameV1 modified_descriptor = descriptor_without_spans;
+        modified_descriptor.fields = modified_fields.data();
+        FrameViewV1 modified_view;
+        if (!modified_view.bind(&modified_descriptor, generation))
+            return FrameEntityDecodeError::InvalidPayload;
+        FrameEntityDecodeContextV1 modified_context{};
+        const auto context_result = prepare_frame_entity_decode_context_v1(modified_view, &modified_context);
+        if (context_result != FrameEntityDecodeError::Ok) return context_result;
+        return validate_frame_entity_dispatch_v1(modified_view, &modified_context, 1024u, 1024u);
+    };
+    const auto with_layer = [&](std::uint32_t layer) {
+        std::array<std::uint8_t, 176> bytes{};
+        std::memcpy(bytes.data(), descriptor_without_spans.fields[38].payload.data, bytes.size());
+        for (std::size_t vertex = 0; vertex < 4u; ++vertex)
+            std::memcpy(bytes.data() + vertex * 44u + 20u, &layer, sizeof(layer));
+        return bytes;
+    };
+    auto unsupported_overlay = with_layer(4u);
+    if (!require(validate_modified_field(39u, unsupported_overlay) ==
+                     FrameEntityDecodeError::UnsupportedMaterialBatch,
+                 "default entity preflight must reject unsupported overlay IDs")) return 1;
+    auto invalid_beacon = with_layer(6u);
+    if (!require(validate_modified_field(39u, invalid_beacon) ==
+                     FrameEntityDecodeError::InvalidBeaconMetadata,
+                 "Beacon preflight must reject nonzero normal metadata")) return 1;
+    auto invalid_end_portal = with_layer(9u);
+    if (!require(validate_modified_field(39u, invalid_end_portal) ==
+                     FrameEntityDecodeError::InvalidEndPortalMetadata,
+                 "End portal preflight must reject nonzero packed UV/color/light metadata")) return 1;
+    auto invalid_crumbling = with_layer(11u);
+    if (!require(validate_modified_field(39u, invalid_crumbling) ==
+                     FrameEntityDecodeError::InvalidCrumblingMetadata,
+                 "crumbling preflight must reject non-white tint")) return 1;
+    auto invalid_energy_swirl = with_layer(34u);
+    if (!require(validate_modified_field(39u, invalid_energy_swirl) ==
+                     FrameEntityDecodeError::InvalidEnergySwirlMetadata,
+                 "Energy Swirl preflight must reject invalid normal/glint atlas metadata")) return 1;
+    auto invalid_see_through = with_layer(0x00010002u);
+    if (!require(validate_modified_field(50u, invalid_see_through) ==
+                     FrameEntityDecodeError::UnsupportedMaterialBatch,
+                 "see-through pass must reject nonzero tier bits")) return 1;
+    auto invalid_celestial = with_layer(0x00050002u);
+    if (!require(validate_modified_field(52u, invalid_celestial) ==
+                     FrameEntityDecodeError::InvalidCelestialMetadata,
+                 "celestial pass must reject tiers above four")) return 1;
+    auto invalid_hand = with_layer(0x00010007u);
+    if (!require(validate_modified_field(54u, invalid_hand) ==
+                     FrameEntityDecodeError::InvalidHandMetadata,
+                 "hand pass must reject tier and OIT bits")) return 1;
+
     if (!require(decode_frame_entity_quad_v1(
-            view, entity_context, 39u, 0u, entity_overlay_filter, 1u,
+            view_without_spans, no_spans_context, 39u, 0u, entity_overlay_filter, 1u,
             &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::Ok &&
             native_entity_included,
             "FrameViewV1 direct entity quad decode failed")) return 1;
@@ -215,18 +302,18 @@ int main(int argc, char** argv) {
                  "FrameViewV1 direct entity quad conversion changed wire values or triangle order")) return 1;
     for (const std::uint32_t field_id : {49u, 50u, 52u, 54u}) {
         if (!require(decode_frame_entity_quad_v1(
-                view, entity_context, field_id, 0u, entity_overlay_filter, 1u,
+                view_without_spans, no_spans_context, field_id, 0u, entity_overlay_filter, 1u,
                 &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::Ok &&
                 native_entity_included,
                 "FrameViewV1 direct decode failed for an additional vanilla entity family")) return 1;
     }
     if (!require(decode_frame_entity_quad_v1(
-            view, entity_context, 40u, 0u, entity_overlay_filter, 1u,
+            view_without_spans, no_spans_context, 40u, 0u, entity_overlay_filter, 1u,
             &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::InvalidArguments &&
             !native_entity_included,
             "glowing outline field 40 must remain on its dedicated decoder")) return 1;
     if (!require(decode_frame_entity_quad_v1(
-            view, entity_context, 51u, 0u, entity_overlay_filter, 1u,
+            view_without_spans, no_spans_context, 51u, 0u, entity_overlay_filter, 1u,
             &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::InvalidArguments &&
             !native_entity_included,
             "shadow-only field 51 must remain outside the vanilla entity draw family")) return 1;
