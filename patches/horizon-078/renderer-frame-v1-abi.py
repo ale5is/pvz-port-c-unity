@@ -105,6 +105,73 @@ pub struct PavoGles2FrameV1 {{
     pub fields: *const PavoFrameFieldV1,
 }}
 
+pub const FRAME_V1_DERIVED_ABI_VERSION: u32 = 1;
+pub const FRAME_V1_DERIVED_HAS_TITLE_MVP: u32 = 1 << 0;
+pub const FRAME_V1_DERIVED_HUD_ATLAS_CHANGED: u32 = 1 << 1;
+pub const FRAME_V1_DERIVED_HUD_GLINT_CHANGED: u32 = 1 << 2;
+pub const FRAME_V1_DERIVED_HUD_ARMOR_CHANGED: u32 = 1 << 3;
+pub const FRAME_V1_DERIVED_KNOWN_FLAGS: u32 =
+    FRAME_V1_DERIVED_HAS_TITLE_MVP
+    | FRAME_V1_DERIVED_HUD_ATLAS_CHANGED
+    | FRAME_V1_DERIVED_HUD_GLINT_CHANGED
+    | FRAME_V1_DERIVED_HUD_ARMOR_CHANGED;
+
+#[repr(C, align(8))]
+#[derive(Clone, Copy)]
+pub struct PavoGles2FrameV1Derived {{
+    pub struct_size: u32,
+    pub abi_version: u32,
+    pub window_generation: u32,
+    pub flags: u32,
+    pub frame_id: u64,
+    pub clear_color: [f32; 4],
+    pub world_mvp: [f32; 16],
+    pub hand_mvp: [f32; 16],
+    pub crosshair_mvp: [f32; 16],
+    pub title_mvp: [f32; 16],
+    pub sky_inverse_view: [f32; 16],
+    pub fog_color: [f32; 4],
+    pub fog_range: [f32; 2],
+    pub sunrise_fan: [f32; 4],
+    pub aspect: f32,
+    pub tan_half_fov: f32,
+    pub sky_fog_end: f32,
+    pub cloud_fog_end: f32,
+    pub section_distance: f32,
+    pub chunk_fade_ms: u64,
+    pub world_min_y: i32,
+    pub apply_visibility: u32,
+    pub visible_keys: PavoSliceV1,
+    pub lightmap_rgba: PavoSliceV1,
+    pub weather_vertices: PavoSliceV1,
+    pub cloud_vertices: PavoSliceV1,
+    pub cloud_offset: [f32; 3],
+    pub cloud_colors: [f32; 16],
+    pub white_uv: [f32; 2],
+    pub lightning_vertices: PavoSliceV1,
+    pub outline_primary: PavoSliceV1,
+    pub outline_secondary: PavoSliceV1,
+    pub outline_width: f32,
+    pub end_sky_vertices: PavoSliceV1,
+    pub hud_atlas_rgba: PavoSliceV1,
+    pub hud_atlas_width: u32,
+    pub hud_atlas_height: u32,
+    pub hud_glint_rgba: PavoSliceV1,
+    pub hud_glint_width: u32,
+    pub hud_glint_height: u32,
+    pub hud_armor_rgba: PavoSliceV1,
+    pub hud_armor_width: u32,
+    pub hud_armor_height: u32,
+    pub animated_hud_patches: PavoSliceV1,
+    pub hud_atlas_revision: u64,
+    pub hud_glint_revision: u64,
+    pub hud_armor_revision: u64,
+}}
+
+const _: () = assert!(std::mem::align_of::<PavoGles2FrameV1Derived>() == 8);
+const _: () = assert!(std::mem::offset_of!(PavoGles2FrameV1Derived, frame_id) == 16);
+const _: () = assert!(std::mem::size_of::<PavoSliceV1>() == if usize::BITS == 64 { 24 } else { 20 });
+
 pub const FIELD_VALUE_TYPES: [u32; FIELD_COUNT] = [{types}];
 pub const FIELD_STRIDES: [u32; FIELD_COUNT] = [{strides}];
 pub const FIELD_OPTIONAL: [bool; FIELD_COUNT] = [{optional}];
