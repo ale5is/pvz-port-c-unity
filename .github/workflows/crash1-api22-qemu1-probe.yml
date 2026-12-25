@@ -7,6 +7,8 @@ on:
     paths:
       - '.github/actions/crash1-android22-env/action.yml'
       - '.github/workflows/crash1-api22-qemu1-probe.yml'
+      - 'ports/crash-android5/tests/android_gles2_egl_smoke.c'
+      - 'ports/crash-android5/scripts/run_android_gles2_smoke.sh'
   workflow_dispatch:
 
 permissions:
@@ -98,6 +100,7 @@ jobs:
               return 1
             fi
             echo "$CPUINFO" | grep -i -m 1 'Features.*neon'
+            bash "$GITHUB_WORKSPACE/ports/crash-android5/scripts/run_android_gles2_smoke.sh"
             echo "CRASH1_API22_ARMV7_QEMU1_BOOT_OK gpu=$gpu_mode"
             return 0
           }
@@ -123,5 +126,6 @@ jobs:
             ${{ runner.temp }}/crash1-headless-emulator-version.txt
             ${{ runner.temp }}/crash1-legacy-gpu-modes.txt
             ${{ runner.temp }}/crash1-emulator-ldd.txt
+            ${{ runner.temp }}/crash1-android22-gles2-smoke.log
           if-no-files-found: ignore
           retention-days: 7
