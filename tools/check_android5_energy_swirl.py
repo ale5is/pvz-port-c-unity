@@ -8,6 +8,7 @@ CPP = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer
 HEADER = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_energy_swirl_contract.h").read_text(encoding="utf-8")
 BRIDGE_H = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h").read_text(encoding="utf-8")
 BRIDGE_CPP = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp").read_text(encoding="utf-8")
+FRAME_HEADER = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h").read_text(encoding="utf-8")
 TEST = (ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_energy_swirl_contract_test.cpp").read_text(encoding="utf-8")
 WGSL = (ROOT / "upstream/horizon-078/crates/horizon-client-render/src/entity.wgsl").read_text(encoding="utf-8")
 GFX = (ROOT / "upstream/horizon-078/crates/horizon-client-render/src/gfx.rs").read_text(encoding="utf-8")
@@ -87,20 +88,26 @@ if "v_glint_uv = a_material;" in CPP:
 
 require(PATCHER, (
     "pub(crate) fn energy_swirl_layers_supported(",
-    "let packed_uv_metadata = crumbling || energy_swirl || beacon;",
-    "if energy_swirl && overlay_filter.is_empty()",
     "vertex.color != quad[0].color || vertex.light != quad[0].light",
-    "pavo_gles2_supports_energy_swirl(handle, width, height)",
-    "if has_energy_swirl && !self.renderer.supports_energy_swirl(",
-    "&frame_entities, &[], &mut self.entity_scratch, &[34]",
+    "NativeFrameEntityPassV1::EnergySwirl",
     "EnergySwirlLayer is a separate unlit ONE/ONE pass",
 ), "Frame v1 preflight, packed metadata conversion and dedicated pass")
+require(FRAME_HEADER, (
+    "const bool energy_swirl = overlay == 34u;",
+    "const bool packed_uv_metadata = beacon || end_portal || crumbling || energy_swirl;",
+    "frame_entity_energy_axis_fits(origin_u, size_u, atlas_width)",
+    "frame_entity_energy_axis_fits(origin_v, size_v, atlas_height)",
+), "native Frame v1 packed EnergySwirl metadata and atlas bounds")
+require(BRIDGE_CPP, (
+    "const bool energy_supported = atlas_ready &&",
+    "handle->renderer.supports_energy_swirl(atlas_width, atlas_height)",
+), "native pre-clear EnergySwirl highp/atlas capability gate")
 
 render = PATCHER[PATCHER.find("pub(crate) fn render_terrain_and_hud("):]
 preflight = render.find("energy_swirl_layers_supported(")
-native_precision = render.find("if has_energy_swirl && !self.renderer.supports_energy_swirl(")
+native_validation = render.find("self.renderer.validate_frame_v1(packet.descriptor(), generation)?;")
 clear = render.find("self.begin_frame(generation, frame_clear)?")
-if min(preflight, native_precision, clear) < 0 or not preflight < native_precision < clear:
+if min(preflight, native_validation, clear) < 0 or not preflight < native_validation < clear:
     raise SystemExit("FAIL: energy-swirl metadata and precision must be rejected before GLES2 frame clear")
 
 lightning = PATCHER.find("if !self.lightning_scratch.is_empty()")
