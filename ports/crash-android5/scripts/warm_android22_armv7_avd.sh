@@ -144,4 +144,13 @@ stop_emulator
 
 test -s "$AVD_DIR/userdata-qemu.img"
 test "$(cat "$GPU_MODE_FILE")" = "$BOOTED_MODE"
+
+if [ "$CACHE_HIT" = "true" ] && [ "$CACHE_REPAIRED" != "true" ] \
+  && [ "$PREFERRED_GPU" != "$BOOTED_MODE" ]; then
+  gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches?key=$CACHE_KEY&ref=$GITHUB_REF"
+  echo "cache-repaired=true" >> "$GITHUB_OUTPUT"
+else
+  echo "cache-repaired=false" >> "$GITHUB_OUTPUT"
+fi
+echo "gpu-mode=$BOOTED_MODE" >> "$GITHUB_OUTPUT"
 echo "CRASH1_API22_ARMV7_QEMU1_GLES2_AVD_WARMED gpu=$BOOTED_MODE"
