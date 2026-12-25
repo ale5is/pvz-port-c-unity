@@ -346,12 +346,25 @@ def main() -> None:
         raise SystemExit("FrameArena offsets must remain a fixed stack array, not another heap allocation")
     for marker in (
         "#[cfg(test)]\n    offsets: [usize; FIELD_COUNT]",
+        "#[cfg(test)]\n    wire_offsets: [usize; FIELD_COUNT]",
+        "pub struct FrameArena<'frame>",
+        "borrowed_vertices: [Option<&'frame [crate::mesher::Vertex]>; FIELD_COUNT]",
+        "pub fn encode_frame<'frame, 'data: 'frame>(",
+        "fn write_borrowed_vertices(",
+        "size_of::<crate::mesher::Vertex>() == 44 && align_of::<crate::mesher::Vertex>() == 4",
+        "fn finish_frame_layout(",
+        "logical_payload_bytes.checked_add(descriptor_bytes)",
+        "fn borrowed_entity_fields_keep_original_pointers_without_payload_storage()",
+        "fn borrowed_entity_fields_reject_mismatched_lengths_and_invalid_quad_counts()",
+        "fn borrowed_entity_payloads_still_consume_the_logical_aggregate_budget()",
+        "fn encode_frame_return_type_keeps_borrowed_slices_inside_the_frame_borrow()",
         "fn write_test_fixture(&self, path: &std::path::Path)",
         "output.write_all(b\"PAVOFV1\\\\0\")?;",
         "output.write_all(&self.descriptor.struct_size.to_le_bytes())?;",
         "output.write_all(&self.descriptor.abi_version.to_le_bytes())?;",
         "output.write_all(&self.descriptor.frame_flags.to_le_bytes())?;",
-        "for chunk in &self._storage {{ output.write_all(&chunk.0)?; }}",
+        "output.write_all(&fixture_storage)?;",
+        "self.borrowed_vertices[index]",
         "let Ok(path) = std::env::var(\"PAVO_FRAME_V1_FIXTURE\") else {{ return; }};",
         "use crate::frame::Frame;",
         "fn preflight_colored_light_count(count: usize) -> Result<(), FrameError>",
@@ -403,6 +416,11 @@ def main() -> None:
         "storage_size > kMaxFrameBytes || (storage_size & 7u) != 0u",
         "std::vector<std::uint64_t> storage_words((storage_size + 7u) / 8u)",
         "record.offset < previous_end",
+        "four-byte but not eight-byte aligned",
+        "the seven borrowed entity vertex fields must accept Vertex alignof(4)",
+        "non-entity Frame v1 payloads must retain eight-byte alignment",
+        "fixed atlas arrays 61/62 must remain readable with exact schema extents",
+        "fixed atlas arrays must reject wrong type/count/stride/length and null payloads",
         "FrameFieldId::Camera, 12u", "FrameFieldId::Yaw, 1u",
         "FrameFieldId::Pitch, 1u", "FrameFieldId::FovDegrees, 1u",
         "FrameFieldId::Eye, 12u", "FrameFieldId::EyeRotation, 7u",
@@ -426,6 +444,7 @@ def main() -> None:
         "validate_resource_case(9u, 0u, 0u, valid_portal_rects",
         "End Portal preflight must reject atlas rectangles extending beyond normalized bounds",
         "crumbling preflight must reject a missing destroy-stage sprite rectangle",
+        "crumbling preflight must reject atlas rectangles extending beyond normalized bounds",
         "Energy Swirl preflight must fail closed when the live atlas cannot be sampled exactly",
         "Energy Swirl preflight must accept valid packed atlas metadata when capability is available",
         "malformed_descriptor.field_count = kFieldCount - 1u",
@@ -434,6 +453,15 @@ def main() -> None:
     ):
         if marker not in cpp_fixture:
             raise SystemExit(f"C++ FrameViewV1 Rust fixture test is missing {marker}")
+    for marker in (
+        "inline bool is_borrowed_entity_vertex_field(std::uint32_t field_id) noexcept",
+        "is_borrowed_entity_vertex_field(expected_id) ? 3u : 7u",
+        "const bool fixed_array_field = numeric_id == 61u || numeric_id == 62u;",
+        "value->payload.element_type != expected_value_type",
+        "value->payload.payload_bytes != value->payload.element_stride",
+    ):
+        if marker not in header:
+            raise SystemExit(f"Native Frame v1 selective entity alignment rule is missing {marker}")
     frame_workflow = FRAME_V1_WORKFLOW.read_text(encoding="utf-8")
     for marker in (
         "PAVO_FRAME_V1_FIXTURE: ${{ runner.temp }}/pavo-frame-v1-rust.bin",
@@ -596,9 +624,6 @@ def main() -> None:
     for marker in (
         "pub(crate) fn decode_frame_v1_entity_vertices(",
         "pub(crate) fn decode_frame_v1_dynamic_lights(",
-        "decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)",
-        "decode_frame_v1_entity_vertices(native_frame_fields.field(49)?, 49)",
-        "decode_frame_v1_entity_vertices(native_frame_fields.field(50)?, 50)",
         "decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)",
         "horizon_client_render::gles2_frame_v1::decode_entity_vertices(bytes, field.element_count)",
         "horizon_client_render::gles2_frame_v1::decode_dynamic_lights(bytes, field.element_count)",
@@ -617,7 +642,7 @@ def main() -> None:
         "player_camera: Option<super::gles2_native::FrameV1PlayerCamera>",
         "#[allow(dead_code)]\n    player_camera: Option<super::gles2_native::FrameV1PlayerCamera>",
         "self.player_camera = Some(frame_player_camera)",
-        "if !frame_hand.is_empty() {",
+        "if native_frame_fields.field(54)?.element_count > 0 {",
         "decode_frame_v1_f64x3(native_frame_fields.field(1)?, 1)",
         "decode_frame_v1_f32(native_frame_fields.field(2)?, 2)",
         "decode_frame_v1_f32(native_frame_fields.field(3)?, 3)",
@@ -949,7 +974,6 @@ def main() -> None:
         "preflight_wire_records(accumulated_payload_bytes, emissive_layer_count, 16)?;",
         "let mut emissive_layer_bytes = [0u8; 512];",
         "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 46, emissive_layer_count as u32, &emissive_layer_bytes[..emissive_layer_offset])?;",
-        "push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 54, frame.hand.len(), 44, |out| {{",
         "push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 56, frame.screen.len(), 200, |out| {{",
         "encode_screen_quad_into(&mut destination, quad)?;",
         "fn push_frame_generated<S: FrameFieldSink, F>(",
@@ -1011,156 +1035,114 @@ def main() -> None:
     ):
         if marker not in frame_abi_source:
             raise SystemExit(f"Safe tested Frame v1 wire decoder is missing {marker}")
+    native_bridge_cpp = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp").read_text(encoding="utf-8")
+    native_bridge_header = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h").read_text(encoding="utf-8")
     for marker in (
-        "pub(crate) fn entity_quad_metadata_is_valid(",
-        "pub(crate) fn see_through_layers_supported(",
-        "pub(crate) fn hand_layers_supported(",
-        "pub(crate) fn celestial_layers_supported(",
-        "pub(crate) fn crumbling_sprite_supported(",
-        "pub(crate) fn crumbling_layers_supported(",
-        "pub(crate) fn end_sky_uv_supported(",
-        "see_through_accepts_only_the_name_tag_overlay_without_hdr_or_oit",
-        "hand_materials_accept_vanilla_hurt_white_flash_and_glint_overlays",
-        "celestial_materials_accept_only_sky_body_overlay_and_known_tiers",
-        "&& vertex.light == 0",
-        "let invalid_light = horizon_client_render::mesher::Vertex { light: 0x0f0f, ..valid };",
-        "end_sky_atlas_uv_must_be_a_finite_normalized_rectangle",
-        "crumbling_converter_preserves_stage_light_origin_and_drops_block_light_semantics",
-        "normal: [1, -1, 64, -64]",
-        "source[2].normal[0] = 1;",
-        "assert_eq!(vertex.atlas_origin, [0.0; 2]);",
-        "crumbling_metadata_rejects_mixed_stage_origins_and_non_vanilla_payloads",
-        "layer & 0xfe00_0000 == 0",
-        "entity_quad_metadata_requires_complete_uniform_quads_and_known_bits",
-        "entity_scratch_capacity_for_batches(",
-        "counts: [usize; 6]",
-        "entity_scratch_capacity_is_checked_before_frame_clear",
-        "partial entity/celestial/glowing quads, mixed per-quad material metadata, or reserved entity layer bits",
-        "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
-        "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
-
-
-        "else if frame.hud.blur_at != 0",
-        'Some("HUD background blur boundary")',
-        "else if frame_hud.has_custom_text_shader",
-        'Some("resource-pack core/text shader")',
-        "fn shader_pack_inputs_unsupported(pack: &horizon_client_render::frame::PackInputs) -> bool",
-        "else if shader_pack_inputs_unsupported(&frame.pack)",
-        "fn shader_pack_inputs_fail_closed_before_frame_clear()",
-        'Some("active shader-pack uniforms and custom render stages")',
-        "!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)",
-        "!super::gles2_native::entity_quad_metadata_is_valid(frame.additive)",
-        "!super::gles2_native::entity_quad_metadata_is_valid(frame.see_through)",
-        "!super::gles2_native::entity_quad_metadata_is_valid(frame.hand)",
-        "!super::gles2_native::entity_quad_metadata_is_valid(frame.celestial)",
-        "!super::gles2_native::entity_quad_metadata_is_valid(frame.glowing)",
-        "frame.glowing.len() > super::gles2_native::MAX_GLOWING_OUTLINE_VERTICES",
-        "|| !super::gles2_native::see_through_layers_supported(frame.see_through)",
-        "!super::gles2_native::hand_layers_supported(frame.hand)",
-        "frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()",
-        "if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty()",
-        "!super::gles2_native::celestial_layers_supported(frame.celestial)",
-        "!super::gles2_native::crumbling_layers_supported(frame.entities)",
-        "decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)",
-        "crumbling_sprite_supported(frame_crumbling_sprite)",
-        "self.renderer.prepare_crumbling_atlas(\n                &self.entity_scratch, &frame_crumbling_sprite_size,",
-        "if has_opaque_crumbling {",
-        "if has_translucent_crumbling {",
-        "self.renderer.draw_crumbling_batch(",
-        "decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)",
-        "decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)",
-        "let hand_mvp = (hand_projection * frame_bob * frame_view.view).to_cols_array();",
-        "self.prepare_end_sky(uv)?;",
-        "vertex.layer != 2 || vertex.light != 0 || vertex.normal != [0; 4]",
-        "self.end_sky_cache = None;",
-        "end_sky_source_vertices,",
-        "frame_entities.len(), frame_additive.len(), frame_see_through.len(), frame_hand.len(),",
-        "frame_celestial.len(), end_sky_source_vertices,",
-        "self.renderer.draw_celestial_batch(",
-        "self.renderer.draw_celestial_batch(vertices, mvp, &[0.0; 3], false)",
-        "self.renderer.clear_depth_for_hand()?;",
+        "pub(crate) enum NativeFrameEntityPassV1",
+        "pavo_gles2_draw_frame_entity_pass_v1(",
+        "pavo_gles2_prepare_frame_crumbling_atlas_v1(",
+        "pub(crate) fn draw_frame_entity_pass_v1(",
+        "pub(crate) fn prepare_frame_crumbling_atlas_v1(",
+        "self.renderer.prepare_frame_crumbling_atlas_v1(&native_frame_fields)?;",
+        "NativeFrameEntityPassV1::Default",
+        "NativeFrameEntityPassV1::Text",
+        "NativeFrameEntityPassV1::TranslucentItem",
+        "NativeFrameEntityPassV1::CrumblingOpaque",
+        "NativeFrameEntityPassV1::Shadow",
+        "NativeFrameEntityPassV1::WaterMask",
+        "NativeFrameEntityPassV1::EnergySwirl",
+        "NativeFrameEntityPassV1::TranslucentParticle",
+        "NativeFrameEntityPassV1::CrumblingTranslucent",
+        "NativeFrameEntityPassV1::Additive",
+        "NativeFrameEntityPassV1::SeeThrough",
+        "NativeFrameEntityPassV1::Celestial",
+        "NativeFrameEntityPassV1::Hand",
+        "native_frame_fields.field(52)?.element_count > 0",
+        "native_frame_fields.field(54)?.element_count > 0",
+        "&hand_mvp, &relative_origin, &native_fog_color, &native_fog_range,",
+        "let origin_px = (f32::from(origin) * scale * dimension as f32).round();",
     ):
         if marker not in native_build:
-            raise SystemExit(f"GLES2 entity quad preflight is missing {marker}")
-    unsupported_at = native_build.find("let unsupported = if frame.title")
-    entity_preflight_at = native_build.find("!super::gles2_native::entity_quad_metadata_is_valid(frame.entities)")
-    portal_layers_preflight_at = native_build.find(
-        "!super::gles2_native::end_portal_layers_supported(&frame_entities)", unsupported_at
-    )
-    finite_vertices_preflight_at = native_build.find(
-        "!super::gles2_native::entity_vertices_are_finite(vertices)", portal_layers_preflight_at
-    )
-    clear_at = native_build.find("self.begin_frame(generation, frame_clear)?", unsupported_at)
-    if (
-        unsupported_at < 0
-        or entity_preflight_at < unsupported_at
-        or portal_layers_preflight_at < entity_preflight_at
-        or finite_vertices_preflight_at < portal_layers_preflight_at
-        or clear_at < 0
-        or finite_vertices_preflight_at > clear_at
-    ):
-        raise SystemExit("GLES2 entity metadata, End portal layers and finite vertex payloads must be validated before the first framebuffer clear")
-    finite_helper_at = native_build.find("pub(crate) fn entity_vertices_are_finite(")
-    finite_helper_end = native_build.find("\npub(crate) fn dynamic_lights_are_finite(", finite_helper_at)
-    if finite_helper_at < 0 or finite_helper_end < 0:
-        raise SystemExit("GLES2 finite entity vertex validator is missing")
-    finite_helper = native_build[finite_helper_at:finite_helper_end]
+            raise SystemExit("GLES2 native Frame v1 entity consumer is missing " + marker)
     for marker in (
-        "vertex.pos.iter()",
-        "vertex.uv.iter()",
-        "vertex.glint_uv.iter()",
-        ".all(|value| value.is_finite())",
+        "PAVO_FRAME_ENTITY_PASS_DEFAULT",
+        "PAVO_FRAME_ENTITY_PASS_HAND",
+        "pavo_gles2_draw_frame_entity_pass_v1",
+        "pavo_gles2_prepare_frame_crumbling_atlas_v1",
     ):
-        if marker not in finite_helper:
-            raise SystemExit(f"GLES2 finite entity vertex validator is missing {marker}")
-    portal_sprite_at = native_build.find("pub(crate) fn end_portal_sprites_supported(")
-    portal_layers_at = native_build.find("pub(crate) fn end_portal_layers_supported(", portal_sprite_at)
-    if portal_sprite_at < 0 or portal_layers_at < 0:
-        raise SystemExit("GLES2 End portal sprite/layer validators are missing")
-    portal_sprite_helper = native_build[portal_sprite_at:portal_layers_at]
+        if marker not in native_bridge_header:
+            raise SystemExit("GLES2 C ABI is missing " + marker)
     for marker in (
-        "rect[2] * (atlas_width as f32) < 1.0",
-        "rect[3] * (atlas_height as f32) < 1.0",
+        "kFrameEntityScratchVertices = 16380u",
+        "frame_entity_scratch{}",
+        "kDefaultOverlays[]",
+        "const auto& quad_context = (pass_id == PAVO_FRAME_ENTITY_PASS_DEFAULT &&\n                                    (overlay == 9u || overlay == 10u))\n            ? no_dynamic_lights : context;",
+        "case PAVO_FRAME_ENTITY_PASS_ENERGY_SWIRL:\n            overlay_filter = kEnergySwirlOverlay;\n            overlay_filter_count = std::size(kEnergySwirlOverlay);\n            use_dynamic_lights = false;",
+        "case PAVO_FRAME_ENTITY_PASS_HAND:\n            entity_field_id = 54u;\n            use_dynamic_lights = true;",
+        "decode_frame_entity_quad_v1(",
+        "handle->renderer.draw_entity_batch(",
+        "handle->renderer.prepare_crumbling_atlas(",
+        "unique_stage_count >= unique_origins.size()",
     ):
-        if marker not in portal_sprite_helper:
-            raise SystemExit(f"GLES2 End portal sprite validator is missing {marker}")
-    portal_layers_end = native_build.find("\npub(crate) fn shader_game_time_supported(", portal_layers_at)
-    if portal_layers_end < 0 or "vertex.pos.iter().all(|value| value.is_finite())" not in native_build[portal_layers_at:portal_layers_end]:
-        raise SystemExit("GLES2 End portal layer validation must reject non-finite vertex positions")
-    capacity_helper_at = native_build.find("pub(crate) fn entity_scratch_capacity_for_batches(")
-    capacity_test_at = native_build.find("fn entity_scratch_capacity_is_checked_before_frame_clear()")
-    capacity_reserve_at = native_build.find("let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([")
-    hud_init_at = native_build.find("self.renderer.ensure_hud_initialized(&frame_hud)?", unsupported_at)
-    if min(capacity_helper_at, capacity_test_at, capacity_reserve_at, hud_init_at, clear_at) < 0:
-        raise SystemExit("GLES2 entity staging capacity helper, test, reservation or frame boundary is missing")
-    if not capacity_helper_at < capacity_reserve_at < hud_init_at < clear_at:
-        raise SystemExit("GLES2 entity CPU staging must be reserved before HUD GL initialization and framebuffer clear")
-    end_sky_prepare_at = native_build.find("self.prepare_end_sky(uv)?")
-    end_sky_draw_at = native_build.find("self.draw_end_sky(uv, &native_mvp)?")
-    celestial_draw_at = native_build.find("self.renderer.draw_celestial_batch(", end_sky_draw_at)
+        if marker not in native_bridge_cpp:
+            raise SystemExit("GLES2 native bounded Frame v1 draw path is missing " + marker)
+    for marker in (
+        "frame_entity_energy_axis_fits",
+        "std::lround(origin_px)",
+        "const bool end_portal = overlay == 9u || overlay == 10u;",
+        "const bool packed_uv_metadata = beacon || end_portal || crumbling || energy_swirl;",
+    ):
+        if marker not in header:
+            raise SystemExit("GLES2 Frame v1 entity decoder is missing " + marker)
+    for marker in (
+        "test_energy_swirl_axis_matches_float_renderer_rounding",
+        "test_end_portal_default_batch_suppresses_dynamic_and_packed_light",
+    ):
+        if marker not in (ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_frame_v1_entity_decode_test.cpp").read_text(encoding="utf-8"):
+            raise SystemExit("GLES2 Frame v1 entity decoder regression test is missing " + marker)
+    for stale in (
+        "entity_scratch_capacity_for_batches(",
+        "entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>",
+        "frame_entities, &frame_dynamic_lights, &mut self.entity_scratch",
+        "frame_additive, &frame_dynamic_lights, &mut self.entity_scratch",
+        "frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
+    ):
+        if stale in native_build:
+            raise SystemExit("Rust must not allocate converted entity Vecs after native Frame v1 adoption: " + stale)
+    crumbling_prepare_at = native_build.find("self.renderer.prepare_frame_crumbling_atlas_v1(&native_frame_fields)?;")
+    clear_at = native_build.find("self.begin_frame(generation, frame_clear)?", crumbling_prepare_at)
+    if crumbling_prepare_at < 0 or clear_at < 0 or crumbling_prepare_at > clear_at:
+        raise SystemExit("Native crumbling atlas preparation must complete before the first framebuffer clear")
+    end_sky_draw_at = native_build.find("self.draw_end_sky(uv, &native_mvp)?", clear_at)
+    celestial_draw_at = native_build.find("NativeFrameEntityPassV1::Celestial", end_sky_draw_at)
     terrain_draw_at = native_build.find("self.draw_sections(generation, &native_mvp", celestial_draw_at)
-    if min(end_sky_prepare_at, end_sky_draw_at, celestial_draw_at, terrain_draw_at) < 0 or not end_sky_prepare_at < capacity_reserve_at < clear_at < end_sky_draw_at < celestial_draw_at < terrain_draw_at:
-        raise SystemExit("End sky cache must be prepared/reserved before clear and draw before End flash and terrain")
-    opaque_items_at = native_build.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]")
-    opaque_crumbling_at = native_build.find("if has_opaque_crumbling {")
-    entity_shadow_at = native_build.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]")
-    water_mask_at = native_build.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]")
-    if min(opaque_items_at, opaque_crumbling_at, entity_shadow_at, water_mask_at) < 0 or not opaque_items_at < opaque_crumbling_at < entity_shadow_at < water_mask_at:
-        raise SystemExit("Opaque crumbling must draw after translucent items and before entity shadows/water mask")
-    translucent_terrain_at = native_build.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;")
+    default_draw_at = native_build.find("NativeFrameEntityPassV1::Default", terrain_draw_at)
+    text_draw_at = native_build.find("NativeFrameEntityPassV1::Text", default_draw_at)
+    item_draw_at = native_build.find("NativeFrameEntityPassV1::TranslucentItem", text_draw_at)
+    opaque_crumbling_at = native_build.find("NativeFrameEntityPassV1::CrumblingOpaque", item_draw_at)
+    shadow_draw_at = native_build.find("NativeFrameEntityPassV1::Shadow", opaque_crumbling_at)
+    water_mask_at = native_build.find("NativeFrameEntityPassV1::WaterMask", shadow_draw_at)
+    energy_swirl_at = native_build.find("NativeFrameEntityPassV1::EnergySwirl", water_mask_at)
+    additive_at = native_build.find("NativeFrameEntityPassV1::Additive", energy_swirl_at)
+    if min(end_sky_draw_at, celestial_draw_at, terrain_draw_at, default_draw_at, text_draw_at,
+           item_draw_at, opaque_crumbling_at, shadow_draw_at, water_mask_at, energy_swirl_at,
+           additive_at) < 0 or not (end_sky_draw_at < celestial_draw_at < terrain_draw_at < default_draw_at <
+           text_draw_at < item_draw_at < opaque_crumbling_at < shadow_draw_at < water_mask_at <
+           energy_swirl_at < additive_at):
+        raise SystemExit("Native Frame v1 entity material passes are not in vanilla opaque/additive order")
+    translucent_terrain_at = native_build.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;", additive_at)
+    particle_at = native_build.find("NativeFrameEntityPassV1::TranslucentParticle", translucent_terrain_at)
     deferred_outline_at = native_build.find("if frame_outline_after_terrain && !outline_primary.is_empty()", translucent_terrain_at)
-    translucent_crumbling_at = native_build.find("if has_translucent_crumbling {", deferred_outline_at)
-    weather_at = native_build.find("if !self.weather_scratch.is_empty()", translucent_crumbling_at)
-    if min(translucent_terrain_at, deferred_outline_at, translucent_crumbling_at, weather_at) < 0 or not translucent_terrain_at < deferred_outline_at < translucent_crumbling_at < weather_at:
-        raise SystemExit("Translucent crumbling must draw after translucent terrain/outlines and before weather")
-    see_through_copy_at = native_build.find("&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch")
-    see_through_draw_at = native_build.find("frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,", see_through_copy_at)
-    hand_draw_at = native_build.find("if !frame_hand.is_empty()", see_through_draw_at)
-    hand_clear_at = native_build.find("self.renderer.clear_depth_for_hand()?;", hand_draw_at)
-    hand_mvp_at = native_build.find("&self.entity_scratch, &hand_mvp", hand_clear_at)
-    hud_draw_at = native_build.find("self.draw_hud(generation, &frame_hud, framebuffer_size)?", hand_mvp_at)
-    if min(see_through_copy_at, see_through_draw_at, hand_draw_at, hand_clear_at, hand_mvp_at, hud_draw_at) < 0 or not see_through_copy_at < see_through_draw_at < hand_draw_at < hand_clear_at < hand_mvp_at < hud_draw_at:
-        raise SystemExit("GLES2 must draw validated see-through text, the supported hand pass, and HUD in vanilla order")
+    translucent_crumbling_at = native_build.find("NativeFrameEntityPassV1::CrumblingTranslucent", deferred_outline_at)
+    see_through_at = native_build.find("NativeFrameEntityPassV1::SeeThrough", translucent_crumbling_at)
+    hand_clear_at = native_build.find("self.renderer.clear_depth_for_hand()?;", see_through_at)
+    hand_draw_at = native_build.find("NativeFrameEntityPassV1::Hand", hand_clear_at)
+    hud_draw_at = native_build.find("self.draw_hud(generation, &frame_hud, framebuffer_size)?", hand_draw_at)
+    if min(particle_at, translucent_terrain_at, deferred_outline_at, translucent_crumbling_at,
+           see_through_at, hand_clear_at, hand_draw_at, hud_draw_at) < 0 or not (
+           translucent_terrain_at < particle_at < deferred_outline_at < translucent_crumbling_at <
+           see_through_at < hand_clear_at < hand_draw_at < hud_draw_at):
+        raise SystemExit("Native Frame v1 translucent, see-through, hand and HUD pass order is invalid")
 
     print("PASS: Frame v1 native ABI metadata matches all 71 schema fields and ARMv7/i686 descriptor assertions.")
 

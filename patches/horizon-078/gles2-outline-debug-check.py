@@ -218,7 +218,8 @@ require(native_build, "self.renderer.draw_entity_outline(&native_mvp)?;", "post-
 require(native_build, "!super::gles2_native::entity_quad_metadata_is_valid(frame.hand)", "hand quad metadata preflight")
 require(native_build, "!super::gles2_native::hand_layers_supported(frame.hand)", "unsupported hand material preflight")
 require(native_build, "hand_materials_accept_vanilla_hurt_white_flash_and_glint_overlays", "hand material regression tests")
-require(native_build, "decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)", "Frame v1 hand vertex decode")
+require(native_build, "native_frame_fields.field(54)?.element_count > 0", "Frame v1 native hand field dispatch")
+require(native_build, "NativeFrameEntityPassV1::Hand", "Frame v1 native hand material pass")
 require(native_build, "let hand_mvp = (hand_projection * frame_bob * frame_view.view).to_cols_array();", "vanilla hand projection with bob")
 require(native_build, "self.renderer.clear_depth_for_hand()?;", "reversed-Z hand depth clear")
 require(native_build, "pub(crate) fn celestial_layers_supported(", "End flash layer preflight")
@@ -227,7 +228,7 @@ require(native_build, "let invalid_light = horizon_client_render::mesher::Vertex
 require(native_build, "pub(crate) fn end_sky_uv_supported(", "End sky atlas UV preflight")
 require(native_build, "celestial_materials_accept_only_sky_body_overlay_and_known_tiers", "End flash tier/OIT/normal regression tests")
 require(native_build, "end_sky_atlas_uv_must_be_a_finite_normalized_rectangle", "End sky UV regression tests")
-require(native_build, "decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)", "End flash Frame v1 field 52 decode")
+require(native_build, "native_frame_fields.field(52)?.element_count > 0", "End flash Frame v1 field 52 presence gate")
 require(native_build, "self.prepare_end_sky(uv)?;", "pre-clear End sky mesh preparation")
 require(native_build, "vertex.layer != 2 || vertex.light != 0 || vertex.normal != [0; 4]", "End sky source mesh material preflight")
 require(native_build, "frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()", "End flash requires a resident End sky sprite")
@@ -239,9 +240,10 @@ if preflight_start < 0 or preflight_end < 0:
 preflight = native_build[preflight_start:preflight_end]
 if "frame_end_sky" in preflight:
     raise SystemExit("Frame preflight references a decoded local before its declaration")
-require(native_build, "self.renderer.draw_celestial_batch(", "End flash celestial pass")
+require(native_build, "NativeFrameEntityPassV1::Celestial", "native End flash celestial pass")
 require(native_build, "self.renderer.draw_celestial_batch(vertices, mvp, &[0.0; 3], false)", "End sky dome celestial pass")
-require(native_build, "counts: [usize; 6]", "End sky/celestial pre-clear capacity reservation")
+require(native_build, "if let Some(uv) = frame_end_sky_sprite", "optional End sky sprite gate")
+require(native_build, "self.prepare_end_sky(uv)?;", "End sky pre-clear mesh preparation")
 require(native_build, "frame.dark_disc", "dark-disc fail-closed gate")
 stars_patcher = read(PATCHES / "gles2-stars.py")
 require(stars_patcher,
@@ -256,16 +258,30 @@ for stale in ("frame.skybox", "frame.underwater", "frame.sky_blocked", "frame.en
     if stale in stars_patcher:
         raise SystemExit(f"Stars patcher must not use pre-bind Frame visibility field {stale}")
 require(stars_patcher, "self.renderer.draw_stars(&matrix, brightness)?", "vanilla stars pass draw")
-require(native_build, "if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty()", "underwater and sky-blocked frames suppress celestial bodies")
+require(native_build, "if !frame_underwater && !frame_sky_blocked\n            && native_frame_fields.field(52)?.element_count > 0", "underwater and sky-blocked frames suppress celestial bodies")
 require(native_build, "if frame_end_sky && !frame_underwater && !frame_sky_blocked", "underwater and sky-blocked frames suppress the End sky dome")
 ordered(native_build, [
     "self.prepare_end_sky(uv)?;",
-    "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
+    "self.renderer.prepare_frame_crumbling_atlas_v1(&native_frame_fields)?;",
     "self.begin_frame(generation, frame_clear)?;",
     "self.draw_end_sky(uv, &native_mvp)?;",
-    "self.renderer.draw_celestial_batch(",
+    "NativeFrameEntityPassV1::Celestial",
     "self.draw_sections(generation, &native_mvp",
 ], "End sky/flash pass order")
+ordered(native_build, [
+    "NativeFrameEntityPassV1::Default",
+    "NativeFrameEntityPassV1::Text",
+    "NativeFrameEntityPassV1::TranslucentItem",
+    "NativeFrameEntityPassV1::CrumblingOpaque",
+    "NativeFrameEntityPassV1::Shadow",
+    "NativeFrameEntityPassV1::WaterMask",
+    "NativeFrameEntityPassV1::EnergySwirl",
+    "NativeFrameEntityPassV1::Additive",
+    "NativeFrameEntityPassV1::TranslucentParticle",
+    "NativeFrameEntityPassV1::CrumblingTranslucent",
+    "NativeFrameEntityPassV1::SeeThrough",
+    "NativeFrameEntityPassV1::Hand",
+], "Native Frame entity material pass order")
 require(native_build, "pub(crate) fn clear_depth_for_hand(", "Rust first-person depth-clear FFI")
 require(native_build, "!frame.screen.is_empty() || !frame.post_effects.effects.is_empty()", "screen/post fail-closed guard")
 require(native_build, "horizon_client_render::gfx::outline_vertices(\n            &frame_outline[..outline_edges], glam::DVec3::from_array(frame_camera)", "camera-relative outline conversion")
@@ -295,12 +311,12 @@ ordered(native_build, [
 ], "Runtime pass order")
 ordered(native_build, [
     "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;",
-    "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]",
+    "NativeFrameEntityPassV1::TranslucentParticle",
     "if frame_outline_after_terrain && !outline_primary.is_empty()",
     "// Match LevelRenderer.executeSeeThrough",
-    "if !frame_hand.is_empty()",
+    "if native_frame_fields.field(54)?.element_count > 0",
     "self.renderer.clear_depth_for_hand()?;",
-    "&self.entity_scratch, &hand_mvp",
+    "NativeFrameEntityPassV1::Hand",
     "self.renderer.draw_entity_outline(&native_mvp)?;",
     "&frame_debug_crosshair, &crosshair_mvp",
 ], "Runtime deferred outline after translucent particles")

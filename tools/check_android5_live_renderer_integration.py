@@ -481,6 +481,41 @@ fog_cpp = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_re
 fog_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/gles2_terrain_renderer.h")
 fog_bridge = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp")
 fog_bridge_header = read_repo("tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h")
+for marker in (
+    "pavo_gles2_draw_frame_entity_pass_v1(",
+    "pavo_gles2_prepare_frame_crumbling_atlas_v1(",
+    "kFrameEntityScratchVertices = 16380u",
+    "frame_entity_scratch{}",
+    "kDefaultOverlays[]",
+    "0u, 1u, 5u, 6u, 7u, 8u, 9u, 10u,",
+    "const auto& quad_context = (pass_id == PAVO_FRAME_ENTITY_PASS_DEFAULT &&\n                                    (overlay == 9u || overlay == 10u))\n            ? no_dynamic_lights : context;",
+    "case PAVO_FRAME_ENTITY_PASS_HAND:\n            entity_field_id = 54u;\n            use_dynamic_lights = true;",
+    "case PAVO_FRAME_ENTITY_PASS_ENERGY_SWIRL:\n            overlay_filter = kEnergySwirlOverlay;\n            overlay_filter_count = std::size(kEnergySwirlOverlay);\n            use_dynamic_lights = false;",
+    "decode_frame_entity_quad_v1(",
+    "handle->renderer.draw_entity_batch(",
+    "handle->renderer.prepare_crumbling_atlas(",
+    "unique_stage_count >= unique_origins.size()",
+):
+    if marker not in fog_bridge:
+        blockers.append("Native C++ Frame v1 pass consumer is missing " + marker)
+for marker in (
+    "frame_entity_energy_axis_fits",
+    "std::lround(origin_px)",
+    "const bool end_portal = overlay == 9u || overlay == 10u;",
+    "const bool packed_uv_metadata = beacon || end_portal || crumbling || energy_swirl;",
+    "test_end_portal_default_batch_suppresses_dynamic_and_packed_light",
+    "test_energy_swirl_axis_matches_float_renderer_rounding",
+):
+    if marker not in native_frame_header and marker not in read_repo("tools/gles2-hud-prototype/app/src/test/cpp/gles2_frame_v1_entity_decode_test.cpp"):
+        blockers.append("Native Frame v1 entity decoder contract is missing " + marker)
+for marker in (
+    "PAVO_FRAME_ENTITY_PASS_DEFAULT",
+    "PAVO_FRAME_ENTITY_PASS_HAND",
+    "pavo_gles2_draw_frame_entity_pass_v1",
+    "pavo_gles2_prepare_frame_crumbling_atlas_v1",
+):
+    if marker not in fog_bridge_header:
+        blockers.append("Native C++ Frame v1 pass ABI is missing " + marker)
 for source_name, source in (
     ("terrain renderer", fog_cpp),
     ("terrain header", fog_header),
@@ -513,6 +548,9 @@ else:
         "pub(crate) struct NativeFrameFieldViews<'frame>",
         "std::marker::PhantomData<&'frame horizon_client_render::gles2_frame_v1::PavoGles2FrameV1>",
         "pub(crate) fn field(&self, field_id: u32)",
+        "pub(crate) enum NativeFrameEntityPassV1",
+        "pub(crate) fn draw_frame_entity_pass_v1(",
+        "pub(crate) fn prepare_frame_crumbling_atlas_v1(",
     ):
         if marker not in rust_frame_view:
             blockers.append("Rust Frame v1 field-view lifetime guard is missing: " + marker)
@@ -524,6 +562,9 @@ else:
     render_consumer = native_build[render_consumer_start:render_consumer_end]
     if re.search(r"\bframe\.[A-Za-z_][A-Za-z0-9_]*", render_consumer):
         blockers.append("Native render transaction still reads fields directly from the original Frame instead of Frame v1 views")
+    for stale in ("frame_entities", "frame_additive", "frame_see_through", "frame_celestial", "frame_hand", "entity_scratch"):
+        if stale in render_consumer:
+            blockers.append("Native Frame v1 entity passes must not materialize Rust vertex Vecs: " + stale)
     cave_decode = "let frame_cave_culling = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(19)?, 19)?;"
     cave_prepare = "self.prepare_visible_sections(frame_cave_culling)?;"
     if (render_consumer.count(cave_decode) != 1 or render_consumer.count(cave_prepare) != 1
@@ -554,7 +595,8 @@ else:
         "self.renderer.validate_frame_v1(packet.descriptor(), generation)?;",
         "decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)",
         "decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)",
-        "let frame_hand = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)?;",
+        "native_frame_fields.field(54)?.element_count > 0",
+        "NativeFrameEntityPassV1::Hand",
         "if !super::gles2_native::entity_vertices_are_finite(vertices)",
         "Frame v1 {pass} contain non-finite position, UV, or glint data before GLES2 frame clear",
         "decode_frame_v1_dynamic_lights(native_frame_fields.field(44)?)",
@@ -566,25 +608,29 @@ else:
         "self.cloud_vbo.prepare_if_needed(self.context_generation, rebuilt, || {",
         "self.renderer.prepare_clouds(&self.cloud_mesh.vertices)",
         "Some((uniform, clouds.uv))",
+        "self.renderer.prepare_frame_crumbling_atlas_v1(&native_frame_fields)?;",
         "self.renderer.prepare_weather(&self.weather_scratch)?",
         "self.update_lightmap(generation, &frame_lightmap)?;",
         "let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked { [0.0, 0.0, 0.0, 1.0] } else { clear };",
         "self.begin_frame(generation, frame_clear)?",
         "self.draw_end_sky(uv, &native_mvp)?;",
-        "self.renderer.draw_celestial_batch(",
+        "NativeFrameEntityPassV1::Celestial",
         "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, true, false)?",
-        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36]",
-        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35]",
-        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]",
-        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]",
-        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]",
-        "&frame_additive, &frame_dynamic_lights",
+        "NativeFrameEntityPassV1::Default",
+        "NativeFrameEntityPassV1::Text",
+        "NativeFrameEntityPassV1::TranslucentItem",
+        "NativeFrameEntityPassV1::CrumblingOpaque",
+        "NativeFrameEntityPassV1::Shadow",
+        "NativeFrameEntityPassV1::WaterMask",
+        "NativeFrameEntityPassV1::EnergySwirl",
+        "NativeFrameEntityPassV1::Additive",
         "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?",
-        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]",
+        "NativeFrameEntityPassV1::TranslucentParticle",
+        "NativeFrameEntityPassV1::CrumblingTranslucent",
         "self.renderer.draw_clouds(",
         "self.renderer.draw_weather(&native_mvp, &native_fog_color, &native_fog_range)?;",
-        "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
-        "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
+        "NativeFrameEntityPassV1::SeeThrough",
+        "NativeFrameEntityPassV1::Hand",
         "self.draw_hud(generation, &frame_hud, framebuffer_size)?",
         "self.present(generation)",
     )
@@ -778,19 +824,22 @@ else:
         blockers.append("Beacon overlay 6 packed V-range must be validated in the native converter and before frame clear")
     if '"gles2_hud_runs.h"' not in native_build or "Could not uniquely add the HUD run header to the Cargo rerun list" not in native_build:
         blockers.append("Android native build must copy and rerun-track the HUD draw-run coverage header")
-    if "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36]" not in supported_frame:
-        blockers.append("Default entity batch must retain armour-glint overlay 36")
+    if ("NativeFrameEntityPassV1::Default" not in supported_frame
+            or "kDefaultOverlays[]" not in native_bridge_cpp
+            or "0u, 1u, 5u, 6u, 7u, 8u, 9u, 10u," not in native_bridge_cpp
+            or "no_dynamic_lights : context" not in native_bridge_cpp):
+        blockers.append("Native default batch must preserve End Portal ordering while suppressing dynamic light per portal quad")
     if "copy_entity_vertices_filtered_into(&source, &[], &mut output, &[0, 7, 8, 9, 10, 36, 6]).unwrap();" not in native_build:
         blockers.append("Entity converter regression fixture must cover default armour-glint and Beacon overlays 36/6")
     unsupported_guard = supported_frame.find("let unsupported = if")
     begin_frame_call = supported_frame.find("self.begin_frame(generation, frame_clear)?")
     if unsupported_guard < 0 or begin_frame_call < 0 or unsupported_guard > begin_frame_call:
         blockers.append("Unsupported GLES2 frame content must be rejected before begin_frame clears the surface")
-    capacity_reserve = runtime_frame.find("let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([")
+    crumbling_prepare = runtime_frame.find("self.renderer.prepare_frame_crumbling_atlas_v1(&native_frame_fields)?;")
     hud_initialize = runtime_frame.find("self.renderer.ensure_hud_initialized(&frame_hud)?")
     runtime_begin_frame_call = runtime_frame.find("self.begin_frame(generation, frame_clear)?")
-    if capacity_reserve < 0 or hud_initialize < 0 or runtime_begin_frame_call < 0 or not capacity_reserve < hud_initialize < runtime_begin_frame_call:
-        blockers.append("Entity CPU staging must be reserved before HUD GL initialization and framebuffer clear")
+    if crumbling_prepare < 0 or hud_initialize < 0 or runtime_begin_frame_call < 0 or not hud_initialize < crumbling_prepare < runtime_begin_frame_call:
+        blockers.append("Native crumbling atlas staging must finish after HUD initialization and before framebuffer clear")
     dynamic_light_upload = runtime_frame.find("self.renderer.set_dynamic_lights(&frame_dynamic_lights)?;")
     if dynamic_light_upload < 0 or runtime_begin_frame_call < 0 or dynamic_light_upload > runtime_begin_frame_call:
         blockers.append("Frame v1 field 44 dynamic block lights must reach the native terrain shader before framebuffer clear")
@@ -808,8 +857,8 @@ else:
         blockers.append("HUD-owned item-glint texture must be initialized before the world/entity frame begins")
     if "frame_glint_alpha" not in runtime_frame:
         blockers.append("Entity draws must use the current frame's glint alpha")
-    if runtime_frame.count("self.renderer.draw_entity_batch(") != runtime_frame.count("frame_glint_alpha, frame_glint_ticks"):
-        blockers.append("Every entity material pass must receive the current frame's glint strength and armour scroll clock")
+    if runtime_frame.count("self.renderer.draw_frame_entity_pass_v1(") != runtime_frame.count("frame_glint_alpha, frame_glint_ticks"):
+        blockers.append("Every native entity material pass must receive the current frame's glint strength and armour scroll clock")
     if "self.renderer.ensure_hud_initialized(&frame_hud)?" not in runtime_frame:
         blockers.append("Entity glint must use the already initialized HUD-owned item-glint texture")
     for marker in (
@@ -836,39 +885,29 @@ else:
         "frame_section_distance, chunk_fade_ms, false, true",
         "Some(\"title panorama frames\")",
         "Some(\"an End sky sprite without the End sky flag\")",
-        "!super::gles2_native::end_portal_layers_supported(frame.entities)",
         "let frame_end_portal_sprites = super::gles2_native::decode_frame_v1_atlas_rects::<8>(native_frame_fields.field(61)?, 61)?;",
         "let frame_shader_game_time = super::gles2_native::decode_frame_v1_f32(native_frame_fields.field(60)?, 60)?;",
         "shader_game_time_supported(frame_shader_game_time)",
-        "end_portal_layers_supported(&frame_entities)",
-        "let has_end_portal = frame_entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9 | 10));",
-        "end_portal_sprites_supported(",
-        "frame_end_portal_sprites, frame_hud.atlas_width, frame_hud.atlas_height,",
-        "Frame v1 End portal requires two non-empty normalized sprites in the live shared atlas",
-        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36]",
+        "NativeFrameEntityPassV1::Default",
         "&frame_end_portal_sprites, frame_shader_game_time",
         "!super::gles2_native::crumbling_layers_supported(frame.entities)",
         "let frame_crumbling_sprite = super::gles2_native::decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)?;",
-        "crumbling_sprite_supported(frame_crumbling_sprite)",
+        "self.renderer.prepare_frame_crumbling_atlas_v1(&native_frame_fields)?;",
         "entity_passes_unsupported(frame.entity_spans.len(), frame.shadow_only.len())",
         "entity_quad_metadata_is_valid",
         "beacon_layers_supported(frame.entities)",
-        "entity_vertices_are_finite",
-        "Frame v1 {pass} contain non-finite position, UV, or glint data before GLES2 frame clear",
         "|| !super::gles2_native::see_through_layers_supported(frame.see_through)",
-        "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
-        "frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,",
+        "NativeFrameEntityPassV1::SeeThrough",
         "partial entity/celestial/glowing quads, mixed per-quad material metadata, or reserved entity layer bits",
         "frame.entities.iter().any(|vertex| !entity_overlay_supported(vertex.layer))",
         "frame.additive.iter().any(|vertex| !additive_entity_overlay_supported(vertex.layer))",
         "entity_quad_metadata_is_valid",
-        "entity_scratch_capacity_for_batches",
-        "let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([",
-        "Not enough memory to reserve GLES2 entity staging before frame clear",
         "Some(\"entity overlays outside supported vanilla materials, additive geometry outside the vanilla dragon-eye overlay, or see-through geometry outside the vanilla name-tag overlay\")",
         "energy_swirl_layers_supported(",
-        "if has_energy_swirl && !self.renderer.supports_energy_swirl(",
-        "&frame_entities, &[], &mut self.entity_scratch, &[34]",
+        "NativeFrameEntityPassV1::EnergySwirl",
+        "NativeFrameEntityPassV1::CrumblingOpaque",
+        "NativeFrameEntityPassV1::CrumblingTranslucent",
+        "NativeFrameEntityPassV1::Hand",
         "EnergySwirlLayer is a separate unlit ONE/ONE pass",
         "Some(\"first-person hand materials outside vanilla hurt/white-flash/ordinary/glint overlays or using HDR/OIT tiers\")",
         "Some(\"screen effects, post-processing, or menu blur\")",
@@ -912,54 +951,67 @@ else:
     for marker in (
         "entity_quad_metadata_requires_complete_uniform_quads_and_known_bits",
         "see_through_accepts_only_the_name_tag_overlay_without_hdr_or_oit",
-        "entity_scratch_capacity_is_checked_before_frame_clear",
         "end_portal_sprites_supported",
         "end_portal_layers_supported",
         "shader_game_time_supported",
         "end_portal_sprites: &[f32; 8]",
         "end_portal_sprites.as_ptr(),",
         "end_portal_sprites: *const f32",
+        "pavo_gles2_draw_frame_entity_pass_v1(",
+        "pavo_gles2_prepare_frame_crumbling_atlas_v1(",
+        "let origin_px = (f32::from(origin) * scale * dimension as f32).round();",
     ):
         if marker not in native_build:
             blockers.append("GLES2 entity preflight regression coverage is missing: " + marker)
-    opaque_terrain_stage = runtime_frame.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, true, false)?;")
-    entity_stage = runtime_frame.find("self.renderer.draw_entity_batch(", opaque_terrain_stage)
-    text_stage = runtime_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35]")
-    text_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, true, false, false,\n            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time")
-    translucent_item_stage = runtime_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]")
-    translucent_item_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, false, true,")
-    shadow_stage = runtime_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]")
-    shadow_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, true,\n            false, frame_nether_lighting")
-    water_stage = runtime_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]")
-    water_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, true, false,\n            false, frame_nether_lighting")
-    additive_stage = runtime_frame.find("&frame_additive, &frame_dynamic_lights")
-    translucent_terrain_stage = runtime_frame.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;")
-    particle_stage = runtime_frame.find("&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]")
-    particle_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,\n            false, frame_nether_lighting", water_draw + 1)
-    see_through_stage = runtime_frame.find("&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch")
-    see_through_draw = runtime_frame.find("frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,\n            false, frame_nether_lighting")
-    hud_stage = runtime_frame.find("self.draw_hud(generation, &frame_hud, framebuffer_size)?")
-    if (opaque_terrain_stage < 0 or entity_stage < 0 or text_stage < 0 or text_draw < 0 or
-        translucent_item_stage < 0 or translucent_item_draw < 0 or shadow_stage < 0 or
-        shadow_draw < 0 or water_stage < 0 or water_draw < 0 or additive_stage < 0 or
-        translucent_terrain_stage < 0 or particle_stage < 0 or particle_draw < 0 or
-        see_through_stage < 0 or see_through_draw < 0 or hud_stage < 0 or
-        not opaque_terrain_stage < entity_stage < text_stage < text_draw <
-        translucent_item_stage < translucent_item_draw < shadow_stage < shadow_draw <
-        water_stage < water_draw < additive_stage < translucent_terrain_stage <
-        particle_stage < particle_draw < see_through_stage < see_through_draw < hud_stage):
-        blockers.append("GLES2 frame must follow Horizon order: opaque terrain, default entities, text, translucent items, shadows, water mask, additive entities, translucent terrain, late particles, see-through and HUD")
+    end_sky_stage = runtime_frame.find("self.draw_end_sky(uv, &native_mvp)?;")
+    celestial_stage = runtime_frame.find("NativeFrameEntityPassV1::Celestial", end_sky_stage)
+    opaque_terrain_stage = runtime_frame.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, true, false)?;", celestial_stage)
+    entity_stage = runtime_frame.find("NativeFrameEntityPassV1::Default", opaque_terrain_stage)
+    text_stage = runtime_frame.find("NativeFrameEntityPassV1::Text", entity_stage)
+    translucent_item_stage = runtime_frame.find("NativeFrameEntityPassV1::TranslucentItem", text_stage)
+    opaque_crumbling_stage = runtime_frame.find("NativeFrameEntityPassV1::CrumblingOpaque", translucent_item_stage)
+    shadow_stage = runtime_frame.find("NativeFrameEntityPassV1::Shadow", opaque_crumbling_stage)
+    water_stage = runtime_frame.find("NativeFrameEntityPassV1::WaterMask", shadow_stage)
+    energy_swirl_stage = runtime_frame.find("NativeFrameEntityPassV1::EnergySwirl", water_stage)
+    additive_stage = runtime_frame.find("NativeFrameEntityPassV1::Additive", energy_swirl_stage)
+    translucent_terrain_stage = runtime_frame.find("self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;", additive_stage)
+    particle_stage = runtime_frame.find("NativeFrameEntityPassV1::TranslucentParticle", translucent_terrain_stage)
+    deferred_outline_stage = runtime_frame.find("if frame_outline_after_terrain && !outline_primary.is_empty()", particle_stage)
+    translucent_crumbling_stage = runtime_frame.find("NativeFrameEntityPassV1::CrumblingTranslucent", deferred_outline_stage)
+    weather_stage = runtime_frame.find("self.renderer.draw_weather(&native_mvp, &native_fog_color, &native_fog_range)?;", translucent_crumbling_stage)
+    see_through_stage = runtime_frame.find("NativeFrameEntityPassV1::SeeThrough", weather_stage)
+    hand_clear_stage = runtime_frame.find("self.renderer.clear_depth_for_hand()?;", see_through_stage)
+    hand_stage = runtime_frame.find("NativeFrameEntityPassV1::Hand", hand_clear_stage)
+    hud_stage = runtime_frame.find("self.draw_hud(generation, &frame_hud, framebuffer_size)?", hand_stage)
+    pass_positions = [end_sky_stage, celestial_stage, opaque_terrain_stage, entity_stage, text_stage,
+                      translucent_item_stage, opaque_crumbling_stage, shadow_stage, water_stage,
+                      energy_swirl_stage, additive_stage, translucent_terrain_stage, particle_stage,
+                      deferred_outline_stage, translucent_crumbling_stage, weather_stage,
+                      see_through_stage, hand_clear_stage, hand_stage, hud_stage]
+    if min(pass_positions) < 0 or pass_positions != sorted(pass_positions):
+        blockers.append("GLES2 native Frame v1 entity passes must retain Horizon opaque, additive, translucent, see-through, hand and HUD order")
     entity_draw_calls = re.findall(
-        r"self\.renderer\.draw_entity_batch\((.*?)\)\?;",
+        r"self\.renderer\.draw_frame_entity_pass_v1\((.*?)\)\?;",
         runtime_frame,
         flags=re.S,
     )
-    if (
-        "let relative_origin = [0.0f32; 3]" not in runtime_frame
-        or len(entity_draw_calls) < 8
-        or any("&relative_origin" not in call for call in entity_draw_calls)
+    if ("let relative_origin = [0.0f32; 3]" not in runtime_frame or len(entity_draw_calls) != 13
+            or any("&relative_origin" not in call for call in entity_draw_calls)):
+        blockers.append("All 13 native Frame v1 entity material passes must use bounded C++ conversion and the shared camera-relative origin")
+    for marker in (
+        "NativeFrameEntityPassV1::Default",
+        "NativeFrameEntityPassV1::CrumblingOpaque",
+        "NativeFrameEntityPassV1::EnergySwirl",
+        "NativeFrameEntityPassV1::Additive",
+        "NativeFrameEntityPassV1::SeeThrough",
+        "NativeFrameEntityPassV1::Celestial",
+        "NativeFrameEntityPassV1::Hand",
+        "self.renderer.prepare_frame_crumbling_atlas_v1(&native_frame_fields)?;",
+        "native_frame_fields.field(52)?.element_count > 0",
+        "native_frame_fields.field(54)?.element_count > 0",
     ):
-        blockers.append("Every GLES2 entity-family draw must use camera-relative vertices and the shared relative fog origin")
+        if marker not in runtime_frame:
+            blockers.append("Native Frame v1 direct entity dispatch is missing " + marker)
     for marker in (
         "pub(crate) fn copy_entity_vertices_into(",
         "pub(crate) fn copy_entity_vertices_filtered_into(",
@@ -973,14 +1025,9 @@ else:
         "output.clear();",
         "output.try_reserve_exact(capacity)",
         "fn entity_converter_reuses_existing_output_allocation()",
-        "entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>",
-        "entity_scratch: Vec::new()",
-        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch",
-        "&[0, 7, 8, 9, 10, 36, 6]",
-        "&[35]",
-        "&frame_additive, &frame_dynamic_lights, &mut self.entity_scratch",
-        "frame_glint_alpha, frame_glint_ticks, true, false, false, false, false,",
-        "&frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch",
+        "pub(crate) enum NativeFrameEntityPassV1",
+        "pub(crate) fn draw_frame_entity_pass_v1(",
+        "pub(crate) fn prepare_frame_crumbling_atlas_v1(",
         "see_through: bool,",
         "polygon_offset: bool,",
         "water_mask: bool,",
@@ -2530,8 +2577,8 @@ else:
     if missing_lightning:
         blockers.append("Frame v1 lightning field 48 is not connected to the bounded GLES2 additive pass: " + ", ".join(missing_lightning))
     lightning_draw = partial_frame.find("if !self.lightning_scratch.is_empty()")
-    energy_swirl_draw = partial_frame.find("if has_energy_swirl", lightning_draw)
-    ordinary_additive = partial_frame.find("&frame_additive, &frame_dynamic_lights, &mut self.entity_scratch", energy_swirl_draw)
+    energy_swirl_draw = partial_frame.find("NativeFrameEntityPassV1::EnergySwirl", lightning_draw)
+    ordinary_additive = partial_frame.find("NativeFrameEntityPassV1::Additive", energy_swirl_draw)
     lightning_outline = partial_frame.find("if !frame_outline_after_terrain && !outline_primary.is_empty()")
     lightning_translucent = partial_frame.find("chunk_fade_ms, false, true)?", ordinary_additive)
     if (
@@ -2619,7 +2666,7 @@ else:
         "&frame_debug_lines, &native_mvp",
         "&frame_debug_lines_on_top, &native_mvp",
         "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;",
-        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15]",
+        "NativeFrameEntityPassV1::TranslucentParticle",
         "if frame_outline_after_terrain && !outline_primary.is_empty()",
         "// Match LevelRenderer.executeSeeThrough",
         "&frame_debug_crosshair, &crosshair_mvp",
@@ -2630,7 +2677,7 @@ else:
         blockers.append("Frame v1 outline/debug draws must follow gfx.rs opaque/debug/translucent/deferred-outline/crosshair/HUD order")
     glowing_prepare = partial_frame.find("self.renderer.prepare_entity_outline(&self.glowing_scratch, drawable_size, &native_mvp)?;")
     glowing_clear = partial_frame.find("let framebuffer_size = self.begin_frame(generation, frame_clear)?;")
-    hand_draw = partial_frame.find("&self.entity_scratch, &hand_mvp")
+    hand_draw = partial_frame.find("NativeFrameEntityPassV1::Hand")
     glowing_draw = partial_frame.find("self.renderer.draw_entity_outline(&native_mvp)?;")
     crosshair_draw = partial_frame.find("&frame_debug_crosshair, &crosshair_mvp")
     if min(glowing_prepare, glowing_clear, hand_draw, glowing_draw, crosshair_draw) < 0 or not (
@@ -2749,8 +2796,9 @@ else:
         "let frame_crumbling_sprite_size = [frame_crumbling_sprite[2], frame_crumbling_sprite[3]];",
         "pavo_gles2_draw_crumbling_batch",
         "pavo_gles2_prepare_crumbling_atlas",
-        "self.renderer.prepare_crumbling_atlas(\n                &self.entity_scratch, &frame_crumbling_sprite_size,",
-        "self.renderer.draw_crumbling_batch(",
+        "self.renderer.prepare_frame_crumbling_atlas_v1(&native_frame_fields)?;",
+        "NativeFrameEntityPassV1::CrumblingOpaque",
+        "NativeFrameEntityPassV1::CrumblingTranslucent",
         "counts: [usize; 6]",
     )
     missing_hand_helpers = [marker for marker in hand_helpers if marker not in native_build]
@@ -2761,16 +2809,17 @@ else:
         "!super::gles2_native::hand_layers_supported(frame.hand)",
         "!super::gles2_native::entity_quad_metadata_is_valid(frame.celestial)",
         "frame.end_sky && frame.end_sky_sprite.is_none() && !frame.celestial.is_empty()",
-        "if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty()",
+        "if !frame_underwater && !frame_sky_blocked\n            && native_frame_fields.field(52)?.element_count > 0",
         "!super::gles2_native::celestial_layers_supported(frame.celestial)",
-        "decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)",
-        "decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)",
+        "native_frame_fields.field(54)?.element_count > 0",
+        "native_frame_fields.field(52)?.element_count > 0",
         "let hand_mvp = (hand_projection * frame_bob * frame_view.view).to_cols_array();",
         "self.prepare_end_sky(uv)?;",
         "self.end_sky_cache = None;",
-        "frame_celestial.len(), end_sky_source_vertices,",
+        "NativeFrameEntityPassV1::Celestial",
         "self.renderer.clear_depth_for_hand()?;",
-        "&self.entity_scratch, &hand_mvp, &relative_origin, &[0.0; 4], &[0.0; 4],",
+        "NativeFrameEntityPassV1::Hand",
+        "&hand_mvp, &relative_origin, &native_fog_color, &native_fog_range,",
     )
     missing_hand = [marker for marker in hand_contract if marker not in partial_frame]
     if missing_hand:
@@ -2797,9 +2846,9 @@ else:
             blockers.append("Generated Game Runtime lacks the field-56 screen pass: " + marker)
     hand_order = (
         "// Match LevelRenderer.executeSeeThrough",
-        "if !frame_hand.is_empty()",
+        "if native_frame_fields.field(54)?.element_count > 0",
         "self.renderer.clear_depth_for_hand()?;",
-        "&self.entity_scratch, &hand_mvp, &relative_origin",
+        "NativeFrameEntityPassV1::Hand",
         "self.renderer.draw_screen_quads(&frame_screen_quads, framebuffer_size)?;",
         "&frame_debug_crosshair, &crosshair_mvp",
     )
@@ -2807,13 +2856,12 @@ else:
     if any(position < 0 for position in hand_positions) or hand_positions != sorted(hand_positions):
         blockers.append("First-person hand must draw after see-through text and before the crosshair")
     end_sky_prepare_at = runtime_frame.find("self.prepare_end_sky(uv)?")
-    end_sky_capacity_at = runtime_frame.find("let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([")
     end_sky_clear_at = runtime_frame.find("self.begin_frame(generation, frame_clear)?")
     end_sky_draw_at = runtime_frame.find("self.draw_end_sky(uv, &native_mvp)?")
-    end_flash_draw_at = runtime_frame.find("self.renderer.draw_celestial_batch(", end_sky_draw_at)
+    end_flash_draw_at = runtime_frame.find("NativeFrameEntityPassV1::Celestial", end_sky_draw_at)
     end_sky_terrain_at = runtime_frame.find("self.draw_sections(generation, &native_mvp", end_flash_draw_at)
-    if min(end_sky_prepare_at, end_sky_capacity_at, end_sky_clear_at, end_sky_draw_at, end_flash_draw_at, end_sky_terrain_at) < 0 or not end_sky_prepare_at < end_sky_capacity_at < end_sky_clear_at < end_sky_draw_at < end_flash_draw_at < end_sky_terrain_at:
-        blockers.append("End sky cache must be prepared/reserved before clear, then End sky and flash must draw before terrain")
+    if min(end_sky_prepare_at, end_sky_clear_at, end_sky_draw_at, end_flash_draw_at, end_sky_terrain_at) < 0 or not end_sky_prepare_at < end_sky_clear_at < end_sky_draw_at < end_flash_draw_at < end_sky_terrain_at:
+        blockers.append("End sky cache must be prepared before clear, then End sky and native celestial pass must draw before terrain")
     if "self.renderer.draw_celestial_batch(vertices, mvp, &[0.0; 3], false)" not in native_build:
         blockers.append("End sky dome must use the exact celestial blend/depth pipeline, not the ordinary entity shader")
     hud_patch_upload_order = (
@@ -2826,7 +2874,7 @@ else:
         blockers.append("HUD Frame v1 patcher must upload patches before clearing the CPU patch list")
     crumbling_preclear_order = (
         "self.renderer.ensure_hud_initialized(&frame_hud)?;",
-        "self.renderer.prepare_crumbling_atlas(\n                &self.entity_scratch, &frame_crumbling_sprite_size,",
+        "self.renderer.prepare_frame_crumbling_atlas_v1(&native_frame_fields)?;",
         "self.renderer.prepare_weather(&self.weather_scratch)?;",
         "let framebuffer_size = self.begin_frame(generation, frame_clear)?;",
     )
@@ -2834,10 +2882,10 @@ else:
     if any(position < 0 for position in crumbling_preclear_positions) or crumbling_preclear_positions != sorted(crumbling_preclear_positions):
         blockers.append("Destroy-stage atlas copies must use the fully patched HUD atlas and finish before begin_frame clears")
     opaque_crumbling_order = (
-        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]",
-        "if has_opaque_crumbling {",
-        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]",
-        "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]",
+        "NativeFrameEntityPassV1::TranslucentItem",
+        "NativeFrameEntityPassV1::CrumblingOpaque",
+        "NativeFrameEntityPassV1::Shadow",
+        "NativeFrameEntityPassV1::WaterMask",
     )
     opaque_crumbling_positions = [runtime_frame.find(marker) for marker in opaque_crumbling_order]
     if any(position < 0 for position in opaque_crumbling_positions) or opaque_crumbling_positions != sorted(opaque_crumbling_positions):
@@ -2845,7 +2893,7 @@ else:
     translucent_crumbling_order = (
         "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;",
         "if frame_outline_after_terrain && !outline_primary.is_empty()",
-        "if has_translucent_crumbling {",
+        "NativeFrameEntityPassV1::CrumblingTranslucent",
         "if !self.weather_scratch.is_empty()",
     )
     translucent_crumbling_positions = [runtime_frame.find(marker) for marker in translucent_crumbling_order]
@@ -2951,7 +2999,7 @@ else:
         "let draw_dark_disc = frame_dark_disc;",
         "let frame_clear = if frame_end_sky && !frame_underwater && !frame_sky_blocked",
         "if frame_end_sky && !frame_underwater && !frame_sky_blocked",
-        "if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty()",
+        "if !frame_underwater && !frame_sky_blocked\n            && native_frame_fields.field(52)?.element_count > 0",
         "self.renderer.ensure_sky_initialized()?",
         "self.renderer.draw_sky_background(",
     )
@@ -2981,7 +3029,7 @@ else:
     sky_clear_at = egl.find("self.begin_frame(generation, frame_clear)?")
     sky_draw_at = egl.find("self.renderer.draw_sky_background(")
     sky_end_at = egl.find("self.draw_end_sky(", sky_draw_at + len("self.renderer.draw_sky_background("))
-    sky_celestial_at = egl.find("self.renderer.draw_celestial_batch(", sky_draw_at + len("self.renderer.draw_sky_background("))
+    sky_celestial_at = egl.find("NativeFrameEntityPassV1::Celestial", sky_end_at)
     sky_terrain_at = egl.find("self.draw_sections(generation, &native_mvp")
     if not (0 <= sky_init_at < sky_clear_at < sky_draw_at < sky_end_at < sky_celestial_at < sky_terrain_at):
         blockers.append("Sky background, End dome and celestial bodies must draw after clear and before opaque terrain")
@@ -3011,8 +3059,8 @@ else:
         blockers.append("Diagnostic workflow must apply and validate the sky pass before the live-renderer gate")
     if "frame.dark_disc" not in native_build or "dark_disc_gate" not in sky_patcher or 'Some("the dark disc")' in egl:
         blockers.append("Frame dark-disc must be enabled only through the ordered sky patcher pass")
-    if "if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty()" not in native_build or "self.renderer.draw_celestial_batch(" not in native_build:
-        blockers.append("Frame v1 celestial field 52 must draw supported Overworld sun/moon and End flash geometry")
+    if "native_frame_fields.field(52)?.element_count > 0" not in native_build or "NativeFrameEntityPassV1::Celestial" not in native_build:
+        blockers.append("Frame v1 celestial field 52 must draw supported Overworld sun/moon and End flash geometry through the native pass")
     if "if frame_end_sky && !frame_underwater && !frame_sky_blocked" not in native_build:
         blockers.append("Sky-blocked frames must suppress the End sky dome")
     stars_patcher = read_repo("patches/horizon-078/gles2-stars.py")
@@ -3044,7 +3092,7 @@ else:
     stars_prepare_at = egl.find("self.renderer.prepare_stars(&self.star_vertices)?")
     stars_clear_at = egl.find("self.begin_frame(generation, frame_clear)?")
     stars_draw_at = egl.find("self.renderer.draw_stars(&matrix, brightness)?")
-    stars_celestial_at = egl.find("self.renderer.draw_celestial_batch(", stars_clear_at + len("self.begin_frame(generation, frame_clear)?"))
+    stars_celestial_at = egl.find("NativeFrameEntityPassV1::Celestial", stars_clear_at + len("self.begin_frame(generation, frame_clear)?"))
     dark_disc_draw_at = egl.find("if draw_dark_disc {", stars_draw_at + len("self.renderer.draw_stars(&matrix, brightness)?"))
     stars_terrain_at = egl.find("self.draw_sections(generation, &native_mvp")
     if not (0 <= stars_prepare_at < stars_clear_at < stars_celestial_at < stars_draw_at < dark_disc_draw_at < stars_terrain_at):
@@ -3436,7 +3484,7 @@ border_prepare_at = border_runtime.find("self.renderer.prepare_border(")
 border_clear_at = border_runtime.find("self.begin_frame(generation, frame_clear)?")
 border_weather_at = border_runtime.find("self.renderer.draw_weather(")
 border_draw_at = border_runtime.find("self.renderer.draw_border(")
-border_see_through_at = border_runtime.find("&frame_see_through", border_draw_at)
+border_see_through_at = border_runtime.find("NativeFrameEntityPassV1::SeeThrough", border_draw_at)
 if not (0 <= border_prepare_at < border_clear_at < border_weather_at < border_draw_at < border_see_through_at):
     blockers.append("World border must upload before clear and draw after weather but before see-through text")
 if '.file(native.join("gles2_border_renderer.cpp"))' not in build_rs:

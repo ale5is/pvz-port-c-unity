@@ -1579,9 +1579,12 @@ inline FrameEntityDecodeError decode_frame_entity_quad_v1(
 
         const std::uint32_t overlay = layer & 0xffffu;
         const bool beacon = overlay == 6u;
+        // End Portal uses the vanilla default material batch, but its shader
+        // contract requires both packed and dynamic block light to stay zero.
+        const bool end_portal = overlay == 9u || overlay == 10u;
         const bool crumbling = overlay == 11u || overlay == 12u;
         const bool energy_swirl = overlay == 34u;
-        const bool packed_uv_metadata = beacon || crumbling || energy_swirl;
+        const bool packed_uv_metadata = beacon || end_portal || crumbling || energy_swirl;
         if (beacon && (normal[0] != 0 || normal[1] != 0 || normal[2] != 0 || normal[3] != 0 ||
                        color != quad_color || packed_light != quad_light))
             return FrameEntityDecodeError::InvalidBeaconMetadata;
@@ -1603,11 +1606,11 @@ inline FrameEntityDecodeError decode_frame_entity_quad_v1(
         float dynamic_block_light = 0.0f;
         if (!packed_uv_metadata) {
             for (std::size_t light = 0; light < context.dynamic_light_count; ++light) {
-                const auto& record = context.dynamic_lights[light];
-                const float dx = position[0] - record[0];
-                const float dy = position[1] - record[1];
-                const float dz = position[2] - record[2];
-                const float level = record[3] - std::sqrt(dx * dx + dy * dy + dz * dz);
+                const auto& light_record = context.dynamic_lights[light];
+                const float dx = position[0] - light_record[0];
+                const float dy = position[1] - light_record[1];
+                const float dz = position[2] - light_record[2];
+                const float level = light_record[3] - std::sqrt(dx * dx + dy * dy + dz * dz);
                 dynamic_block_light = std::max(dynamic_block_light, level);
             }
         }

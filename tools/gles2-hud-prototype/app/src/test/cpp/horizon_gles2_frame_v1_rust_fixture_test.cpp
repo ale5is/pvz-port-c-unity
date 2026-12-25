@@ -4,9 +4,11 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <initializer_list>
 #include <iostream>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace pavo::gles2::abi_v1;
@@ -133,6 +135,36 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    alignas(8) std::array<std::uint8_t, 184> entity_borrow_storage{};
+    auto* four_byte_aligned_entity = entity_borrow_storage.data() + 4;
+    if (!require((reinterpret_cast<std::uintptr_t>(four_byte_aligned_entity) & 7u) == 4u &&
+                 (reinterpret_cast<std::uintptr_t>(four_byte_aligned_entity) & 3u) == 0u,
+                 "entity alignment fixture must be four-byte but not eight-byte aligned")) return 1;
+    std::memcpy(four_byte_aligned_entity, fields[38].payload.data, 176u);
+    for (const std::uint32_t field_id : {39u, 40u, 49u, 50u, 51u, 52u, 54u}) {
+        auto borrowed_entity_fields = fields;
+        borrowed_entity_fields[field_id - 1u].payload.data = four_byte_aligned_entity;
+        auto borrowed_entity_descriptor = descriptor;
+        borrowed_entity_descriptor.fields = borrowed_entity_fields.data();
+        FrameViewV1 borrowed_entity_view;
+        if (!require(static_cast<bool>(borrowed_entity_view.bind(&borrowed_entity_descriptor, generation)),
+                     "the seven borrowed entity vertex fields must accept Vertex alignof(4)")) return 1;
+        if (!require(is_borrowed_entity_vertex_field(field_id),
+                     "the seven entity vertex field IDs must be the only four-byte-aligned exceptions")) return 1;
+    }
+    if (!require(!is_borrowed_entity_vertex_field(41u) && !is_borrowed_entity_vertex_field(42u) &&
+                 !is_borrowed_entity_vertex_field(53u),
+                 "non-entity fields must not enter the four-byte-alignment exception")) return 1;
+
+    auto misaligned_wire_fields = fields;
+    misaligned_wire_fields[40].payload.data = four_byte_aligned_entity;
+    auto misaligned_wire_descriptor = descriptor;
+    misaligned_wire_descriptor.fields = misaligned_wire_fields.data();
+    FrameViewV1 misaligned_wire_view;
+    const auto misaligned_wire = misaligned_wire_view.bind(&misaligned_wire_descriptor, generation);
+    if (!require(misaligned_wire.error == FrameError::MisalignedPayload && misaligned_wire.field_id == 41u,
+                 "non-entity Frame v1 payloads must retain eight-byte alignment")) return 1;
+
     const std::array<double, 3> camera{{1'600'000'000.125, -64.5, -1'600'000'000.875}};
     const std::array<double, 3> eye{{1'600'000'000.375, 70.25, -1'600'000'000.625}};
     const std::array<float, 1> yaw{{123.25f}}, pitch{{-47.5f}}, fov{{73.125f}};
@@ -180,9 +212,71 @@ int main(int argc, char** argv) {
     // Shadow-only field 51 is validated structurally but remains inert in the
     // vanilla path. With shader-pack spans removed, all five vanilla batches
     // plus glowing must preflight successfully even though field 51 is nonempty.
+    const auto make_entity_quad = [](std::uint32_t layer, std::uint32_t color,
+                                     std::uint32_t packed_light,
+                                     const std::array<std::int8_t, 4>& normal,
+                                     const std::array<float, 2>& uv,
+                                     const std::array<float, 2>& glint_uv) {
+        std::array<std::uint8_t, 176> bytes{};
+        const std::array<float, 3> position{{1.25f, -2.5f, 3.75f}};
+        for (std::size_t vertex = 0; vertex < 4u; ++vertex) {
+            auto* record = bytes.data() + vertex * 44u;
+            std::memcpy(record, position.data(), sizeof(position));
+            std::memcpy(record + 12u, uv.data(), sizeof(uv));
+            std::memcpy(record + 20u, &layer, sizeof(layer));
+            std::memcpy(record + 24u, &color, sizeof(color));
+            std::memcpy(record + 28u, &packed_light, sizeof(packed_light));
+            std::memcpy(record + 32u, normal.data(), normal.size());
+            std::memcpy(record + 36u, glint_uv.data(), sizeof(glint_uv));
+        }
+        return bytes;
+    };
+    const std::array<std::int8_t, 4> ordinary_normal{{-127, -1, 0, 127}};
+    const std::array<std::int8_t, 4> zero_normal{{0, 0, 0, 0}};
+    const std::array<float, 2> ordinary_uv{{0.125f, 0.875f}};
+    const std::array<float, 2> ordinary_glint_uv{{0.25f, 0.5f}};
+    const std::array<float, 2> zero_uv{};
+    const auto make_valid_entity_batches = [&]() {
+        std::array<std::array<std::uint8_t, 176>, 5> batches{};
+        // Keep field 39 bit-identical to the original Rust fixture. The other
+        // pass fields use their own valid material contracts so a failure in
+        // one batch cannot be masked by an earlier, unrelated batch.
+        batches[0] = make_entity_quad(7u, 0x12345678u, 0x000f00e0u,
+                                      ordinary_normal, ordinary_uv, ordinary_glint_uv);
+        batches[1] = make_entity_quad(2u, 0x12345678u, 0x000f00e0u,
+                                      ordinary_normal, ordinary_uv, ordinary_glint_uv);
+        batches[2] = make_entity_quad(2u, 0x12345678u, 0x000f00e0u,
+                                      ordinary_normal, ordinary_uv, ordinary_glint_uv);
+        batches[3] = make_entity_quad(0x00040002u, 0x12345678u, 0u,
+                                      zero_normal, ordinary_uv, ordinary_glint_uv);
+        batches[4] = make_entity_quad(7u, 0x12345678u, 0x000f00e0u,
+                                      ordinary_normal, ordinary_uv, ordinary_glint_uv);
+        return batches;
+    };
+    const auto install_valid_entity_batches = [](auto& field_records, const auto& batches) {
+        constexpr std::uint32_t kEntityFields[] = {39u, 49u, 50u, 52u, 54u};
+        for (std::size_t i = 0; i < 5u; ++i)
+            field_records[kEntityFields[i] - 1u].payload.data = batches[i].data();
+    };
+    alignas(8) std::array<std::array<std::uint8_t, 176>, 5> valid_entity_batches =
+        make_valid_entity_batches();
+    alignas(8) const std::array<float, 8> valid_portal_rects{{
+        0.25f, 0.25f, 0.25f, 0.25f, 0.5f, 0.5f, 0.25f, 0.25f,
+    }};
+    alignas(8) const std::array<float, 4> valid_crumble_rect{{0.25f, 0.25f, 0.125f, 0.125f}};
+
     std::array<PavoFrameFieldV1, kFieldCount> fields_without_spans{};
     std::memcpy(fields_without_spans.data(), descriptor.fields,
                 fields_without_spans.size() * sizeof(PavoFrameFieldV1));
+    install_valid_entity_batches(fields_without_spans, valid_entity_batches);
+    fields_without_spans[60u].payload.data =
+        reinterpret_cast<const std::uint8_t*>(valid_portal_rects.data());
+    fields_without_spans[60u].payload.element_count = 1u;
+    fields_without_spans[60u].payload.payload_bytes = 32u;
+    fields_without_spans[61u].payload.data =
+        reinterpret_cast<const std::uint8_t*>(valid_crumble_rect.data());
+    fields_without_spans[61u].payload.element_count = 1u;
+    fields_without_spans[61u].payload.payload_bytes = 16u;
     auto& empty_spans = fields_without_spans[40u].payload;
     empty_spans.data = nullptr;
     empty_spans.element_count = 0u;
@@ -193,6 +287,43 @@ int main(int argc, char** argv) {
     FrameViewV1 view_without_spans;
     if (!require(static_cast<bool>(view_without_spans.bind(&descriptor_without_spans, generation)),
                  "FrameViewV1 no-span descriptor fixture failed validation")) return 1;
+    for (const auto& [field_id, expected_stride] : {std::pair<std::uint32_t, std::uint32_t>{61u, 32u}, {62u, 16u}}) {
+        const std::uint8_t* optional_bytes = nullptr;
+        std::uint32_t optional_count = 0u, optional_stride = 0u;
+        if (!require(view_without_spans.read_array_bytes(
+                static_cast<FrameFieldId>(field_id), kExpectedValueTypes[field_id],
+                &optional_bytes, &optional_count, &optional_stride) &&
+                optional_bytes != nullptr && optional_count == 1u && optional_stride == expected_stride,
+                "fixed atlas arrays 61/62 must remain readable with exact schema extents")) return 1;
+    }
+    const auto optional_array_rejects = [&](std::uint32_t field_id, auto mutate) {
+        auto mutated_fields = fields_without_spans;
+        auto mutated_descriptor = descriptor_without_spans;
+        mutated_descriptor.fields = mutated_fields.data();
+        FrameViewV1 mutated_view;
+        if (!mutated_view.bind(&mutated_descriptor, generation)) return false;
+        mutate(mutated_fields[field_id - 1u]);
+        const std::uint8_t* bytes = nullptr;
+        std::uint32_t count = 0u, stride = 0u;
+        return !mutated_view.read_array_bytes(
+            static_cast<FrameFieldId>(field_id), kExpectedValueTypes[field_id],
+            &bytes, &count, &stride);
+    };
+    if (!require(optional_array_rejects(61u, [](auto& field) { field.value_type = 0u; }) &&
+                 optional_array_rejects(61u, [](auto& field) { field.payload.element_type = 0u; }) &&
+                 optional_array_rejects(61u, [](auto& field) {
+                     field.payload.element_count = 2u; field.payload.payload_bytes = 64u;
+                 }) &&
+                 optional_array_rejects(61u, [](auto& field) {
+                     field.payload.element_count = 0u; field.payload.payload_bytes = 0u;
+                     field.payload.data = nullptr;
+                 }) &&
+                 optional_array_rejects(61u, [](auto& field) {
+                     field.payload.element_stride = 16u; field.payload.payload_bytes = 16u;
+                 }) &&
+                 optional_array_rejects(61u, [](auto& field) { field.payload.payload_bytes = 16u; }) &&
+                 optional_array_rejects(61u, [](auto& field) { field.payload.data = nullptr; }),
+                 "fixed atlas arrays must reject wrong type/count/stride/length and null payloads")) return 1;
     FrameEntityDecodeContextV1 no_spans_context{};
     if (!require(prepare_frame_entity_decode_context_v1(view_without_spans, &no_spans_context) ==
                      FrameEntityDecodeError::Ok,
@@ -222,16 +353,30 @@ int main(int argc, char** argv) {
             &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::InvalidDynamicLights &&
             !native_entity_included,
             "a dynamic-light context must be bound to the exact descriptor, not only matching IDs")) return 1;
-    if (!require(validate_frame_entity_dispatch_v1(view_without_spans, &no_spans_context, 1024u, 1024u) ==
-                     FrameEntityDecodeError::Ok && no_spans_context.dispatch_validated,
-                 "vanilla entity preflight must ignore shadow-only field 51 when shader spans are empty")) return 1;
+    const auto no_spans_dispatch = validate_frame_entity_dispatch_v1(
+        view_without_spans, &no_spans_context, 1024u, 1024u);
+    if (!require(no_spans_dispatch == FrameEntityDecodeError::Ok && no_spans_context.dispatch_validated,
+                 "vanilla entity preflight must ignore shadow-only field 51 when shader spans are empty")) {
+        std::cerr << "dispatch_error=" << static_cast<std::uint32_t>(no_spans_dispatch)
+                  << " failed_field=" << no_spans_context.failed_field_id
+                  << " has_end_portal=" << no_spans_context.has_end_portal
+                  << " portal_count=" << fields_without_spans[60u].payload.element_count
+                  << " portal_stride=" << fields_without_spans[60u].payload.element_stride
+                  << " portal_bytes=" << fields_without_spans[60u].payload.payload_bytes
+                  << " rect0=" << frame_entity_normalized_rect(
+                      reinterpret_cast<const std::uint8_t*>(valid_portal_rects.data()), 0u)
+                  << " rect1=" << frame_entity_normalized_rect(
+                      reinterpret_cast<const std::uint8_t*>(valid_portal_rects.data()), 16u) << '\n';
+        return 1;
+    }
 
     const auto validate_modified_field = [&](std::uint32_t field_id,
                                               const std::array<std::uint8_t, 176>& payload) {
+        alignas(8) std::array<std::uint8_t, 176> aligned_payload = payload;
         std::array<PavoFrameFieldV1, kFieldCount> modified_fields{};
-        std::memcpy(modified_fields.data(), descriptor_without_spans.fields,
+        std::memcpy(modified_fields.data(), fields_without_spans.data(),
                     modified_fields.size() * sizeof(PavoFrameFieldV1));
-        modified_fields[field_id - 1u].payload.data = payload.data();
+        modified_fields[field_id - 1u].payload.data = aligned_payload.data();
         PavoGles2FrameV1 modified_descriptor = descriptor_without_spans;
         modified_descriptor.fields = modified_fields.data();
         FrameViewV1 modified_view;
@@ -240,67 +385,66 @@ int main(int argc, char** argv) {
         FrameEntityDecodeContextV1 modified_context{};
         const auto context_result = prepare_frame_entity_decode_context_v1(modified_view, &modified_context);
         if (context_result != FrameEntityDecodeError::Ok) return context_result;
-        return validate_frame_entity_dispatch_v1(modified_view, &modified_context, 1024u, 1024u);
+        return validate_frame_entity_dispatch_v1(
+            modified_view, &modified_context, 1024u, 1024u, true, true);
     };
-    const auto with_layer = [&](std::uint32_t layer) {
+    const auto with_layer = [&](std::uint32_t field_id, std::uint32_t layer) {
         std::array<std::uint8_t, 176> bytes{};
-        std::memcpy(bytes.data(), descriptor_without_spans.fields[38].payload.data, bytes.size());
+        std::memcpy(bytes.data(), fields_without_spans[field_id - 1u].payload.data, bytes.size());
         for (std::size_t vertex = 0; vertex < 4u; ++vertex)
             std::memcpy(bytes.data() + vertex * 44u + 20u, &layer, sizeof(layer));
         return bytes;
     };
-    auto unsupported_overlay = with_layer(4u);
+    auto unsupported_overlay = with_layer(39u, 4u);
     if (!require(validate_modified_field(39u, unsupported_overlay) ==
                      FrameEntityDecodeError::UnsupportedMaterialBatch,
                  "default entity preflight must reject unsupported overlay IDs")) return 1;
-    auto invalid_beacon = with_layer(6u);
+    auto invalid_beacon = with_layer(39u, 6u);
+    for (std::size_t vertex = 0; vertex < 4u; ++vertex)
+        invalid_beacon[vertex * 44u + 32u] = 1u;
     if (!require(validate_modified_field(39u, invalid_beacon) ==
                      FrameEntityDecodeError::InvalidBeaconMetadata,
                  "Beacon preflight must reject nonzero normal metadata")) return 1;
-    auto invalid_end_portal = with_layer(9u);
+    auto invalid_end_portal = with_layer(39u, 9u);
     if (!require(validate_modified_field(39u, invalid_end_portal) ==
                      FrameEntityDecodeError::InvalidEndPortalMetadata,
                  "End portal preflight must reject nonzero packed UV/color/light metadata")) return 1;
-    auto invalid_crumbling = with_layer(11u);
+    auto invalid_crumbling = with_layer(39u, 11u);
+    constexpr std::uint32_t non_white_crumble_color = 0x12345678u;
+    for (std::size_t vertex = 0; vertex < 4u; ++vertex)
+        std::memcpy(invalid_crumbling.data() + vertex * 44u + 24u,
+                    &non_white_crumble_color, sizeof(non_white_crumble_color));
     if (!require(validate_modified_field(39u, invalid_crumbling) ==
                      FrameEntityDecodeError::InvalidCrumblingMetadata,
                  "crumbling preflight must reject non-white tint")) return 1;
-    auto invalid_energy_swirl = with_layer(34u);
+    auto invalid_energy_swirl = with_layer(39u, 34u);
     if (!require(validate_modified_field(39u, invalid_energy_swirl) ==
                      FrameEntityDecodeError::InvalidEnergySwirlMetadata,
                  "Energy Swirl preflight must reject invalid normal/glint atlas metadata")) return 1;
-    auto invalid_see_through = with_layer(0x00010002u);
+    auto invalid_see_through = with_layer(50u, 0x00010002u);
     if (!require(validate_modified_field(50u, invalid_see_through) ==
                      FrameEntityDecodeError::UnsupportedMaterialBatch,
                  "see-through pass must reject nonzero tier bits")) return 1;
-    auto invalid_celestial = with_layer(0x00050002u);
+    auto invalid_celestial = with_layer(52u, 0x00050002u);
     if (!require(validate_modified_field(52u, invalid_celestial) ==
                      FrameEntityDecodeError::InvalidCelestialMetadata,
                  "celestial pass must reject tiers above four")) return 1;
-    auto invalid_hand = with_layer(0x00010007u);
+    auto invalid_hand = with_layer(54u, 0x00010007u);
     if (!require(validate_modified_field(54u, invalid_hand) ==
                      FrameEntityDecodeError::InvalidHandMetadata,
                  "hand pass must reject tier and OIT bits")) return 1;
 
-    const auto validate_resource_case = [&](std::uint32_t layer, std::uint32_t color,
-                                             std::uint32_t packed_light,
-                                             const std::array<float, 8>& portal_rects,
-                                             const std::array<float, 4>& crumble_rect,
-                                             bool energy_supported) {
-        alignas(8) std::array<std::uint8_t, 176> entity_bytes{};
-        for (std::size_t vertex = 0u; vertex < 4u; ++vertex) {
-            const float x = static_cast<float>(vertex);
-            std::memcpy(entity_bytes.data() + vertex * 44u, &x, sizeof(x));
-            std::memcpy(entity_bytes.data() + vertex * 44u + 20u, &layer, sizeof(layer));
-            std::memcpy(entity_bytes.data() + vertex * 44u + 24u, &color, sizeof(color));
-            std::memcpy(entity_bytes.data() + vertex * 44u + 28u, &packed_light, sizeof(packed_light));
-        }
+    const auto validate_resource_quad_case = [&](const std::array<std::uint8_t, 176>& entity_quad,
+                                                  const std::array<float, 8>& portal_rects,
+                                                  const std::array<float, 4>& crumble_rect,
+                                                  bool energy_supported) {
+        alignas(8) std::array<std::uint8_t, 176> entity_bytes = entity_quad;
         alignas(8) std::array<std::uint8_t, 32> portal_bytes{};
         alignas(8) std::array<std::uint8_t, 16> crumble_bytes{};
         std::memcpy(portal_bytes.data(), portal_rects.data(), portal_bytes.size());
         std::memcpy(crumble_bytes.data(), crumble_rect.data(), crumble_bytes.size());
         std::array<PavoFrameFieldV1, kFieldCount> resource_fields{};
-        std::memcpy(resource_fields.data(), descriptor_without_spans.fields,
+        std::memcpy(resource_fields.data(), fields_without_spans.data(),
                     resource_fields.size() * sizeof(PavoFrameFieldV1));
         resource_fields[38].payload.data = entity_bytes.data();
         resource_fields[60].payload.data = portal_bytes.data();
@@ -316,10 +460,16 @@ int main(int argc, char** argv) {
         return validate_frame_entity_dispatch_v1(
             resource_view, &resource_context, 1024u, 1024u, true, energy_supported);
     };
-    const std::array<float, 8> valid_portal_rects{{
-        0.25f, 0.25f, 0.25f, 0.25f, 0.5f, 0.5f, 0.25f, 0.25f,
-    }};
-    const std::array<float, 4> valid_crumble_rect{{0.25f, 0.25f, 0.125f, 0.125f}};
+    const auto validate_resource_case = [&](std::uint32_t layer, std::uint32_t color,
+                                             std::uint32_t packed_light,
+                                             const std::array<float, 8>& portal_rects,
+                                             const std::array<float, 4>& crumble_rect,
+                                             bool energy_supported) {
+        const auto entity_quad = make_entity_quad(
+            layer, color, packed_light, zero_normal, zero_uv, zero_uv);
+        return validate_resource_quad_case(
+            entity_quad, portal_rects, crumble_rect, energy_supported);
+    };
     const std::array<float, 8> empty_portal_rects{};
     const std::array<float, 4> empty_crumble_rect{};
     if (!require(validate_resource_case(9u, 0u, 0u, valid_portal_rects,
@@ -331,12 +481,199 @@ int main(int argc, char** argv) {
     if (!require(validate_resource_case(9u, 0u, 0u, invalid_portal_rects,
                                        empty_crumble_rect, true) == FrameEntityDecodeError::InvalidAtlasMetadata,
                  "End Portal preflight must reject atlas rectangles extending beyond normalized bounds")) return 1;
+
+    if (!require(validate_resource_case(10u, 0u, 0u, valid_portal_rects,
+                                       valid_crumble_rect, true) == FrameEntityDecodeError::Ok,
+                 "End Portal overlay 10 must accept zero vertex metadata and two valid live-atlas sprites")) return 1;
+    auto invalid_portal_color = make_entity_quad(9u, 0u, 0u, zero_normal, zero_uv, zero_uv);
+    const std::uint32_t nonzero_portal_word = 1u;
+    std::memcpy(invalid_portal_color.data() + 24u, &nonzero_portal_word, sizeof(nonzero_portal_word));
+    if (!require(validate_resource_quad_case(invalid_portal_color, valid_portal_rects,
+                                             valid_crumble_rect, true) ==
+                     FrameEntityDecodeError::InvalidEndPortalMetadata,
+                 "End Portal must reject a nonzero packed color independently")) return 1;
+    auto invalid_portal_light = make_entity_quad(9u, 0u, 0u, zero_normal, zero_uv, zero_uv);
+    std::memcpy(invalid_portal_light.data() + 28u, &nonzero_portal_word, sizeof(nonzero_portal_word));
+    if (!require(validate_resource_quad_case(invalid_portal_light, valid_portal_rects,
+                                             valid_crumble_rect, true) ==
+                     FrameEntityDecodeError::InvalidEndPortalMetadata,
+                 "End Portal must reject nonzero packed light independently")) return 1;
+    auto invalid_portal_normal = make_entity_quad(9u, 0u, 0u, zero_normal, zero_uv, zero_uv);
+    invalid_portal_normal[32u] = 1u;
+    if (!require(validate_resource_quad_case(invalid_portal_normal, valid_portal_rects,
+                                             valid_crumble_rect, true) ==
+                     FrameEntityDecodeError::InvalidEndPortalMetadata,
+                 "End Portal must reject a nonzero normal component independently")) return 1;
+    auto invalid_portal_uv = make_entity_quad(9u, 0u, 0u, zero_normal, zero_uv, zero_uv);
+    const float nonzero_uv = 0.25f;
+    std::memcpy(invalid_portal_uv.data() + 12u, &nonzero_uv, sizeof(nonzero_uv));
+    if (!require(validate_resource_quad_case(invalid_portal_uv, valid_portal_rects,
+                                             valid_crumble_rect, true) ==
+                     FrameEntityDecodeError::InvalidEndPortalMetadata,
+                 "End Portal must reject nonzero vertex UV independently")) return 1;
+    auto invalid_portal_glint = make_entity_quad(9u, 0u, 0u, zero_normal, zero_uv, zero_uv);
+    std::memcpy(invalid_portal_glint.data() + 36u, &nonzero_uv, sizeof(nonzero_uv));
+    if (!require(validate_resource_quad_case(invalid_portal_glint, valid_portal_rects,
+                                             valid_crumble_rect, true) ==
+                     FrameEntityDecodeError::InvalidEndPortalMetadata,
+                 "End Portal must reject nonzero glint UV independently")) return 1;
+    auto invalid_portal_tier = make_entity_quad(0x00010009u, 0u, 0u, zero_normal, zero_uv, zero_uv);
+    if (!require(validate_resource_quad_case(invalid_portal_tier, valid_portal_rects,
+                                             valid_crumble_rect, true) ==
+                     FrameEntityDecodeError::InvalidEndPortalMetadata,
+                 "End Portal must reject nonzero tier metadata independently")) return 1;
+
+    // Beacon's packed light word is an atlas V origin/range pair. Each bad
+    // record below differs in only the targeted Beacon invariant.
+    constexpr std::uint32_t beacon_color = 0xff765432u;
+    constexpr std::uint32_t beacon_light = (2000u << 16u) | 1000u;
+    const auto valid_beacon = make_entity_quad(
+        6u, beacon_color, beacon_light, zero_normal, ordinary_uv, ordinary_glint_uv);
+    if (!require(validate_modified_field(39u, valid_beacon) == FrameEntityDecodeError::Ok,
+                 "Beacon must accept a non-empty in-bounds packed atlas V range")) return 1;
+    const auto invalid_beacon_zero_range = make_entity_quad(
+        6u, beacon_color, 1000u, zero_normal, ordinary_uv, ordinary_glint_uv);
+    if (!require(validate_modified_field(39u, invalid_beacon_zero_range) ==
+                     FrameEntityDecodeError::InvalidBeaconMetadata,
+                 "Beacon must reject a zero packed atlas V range")) return 1;
+    const auto invalid_beacon_overflow = make_entity_quad(
+        6u, beacon_color, (100u << 16u) | 65500u, zero_normal, ordinary_uv, ordinary_glint_uv);
+    if (!require(validate_modified_field(39u, invalid_beacon_overflow) ==
+                     FrameEntityDecodeError::InvalidBeaconMetadata,
+                 "Beacon must reject packed atlas V origin plus range beyond 65536")) return 1;
+    auto invalid_beacon_mixed_light = valid_beacon;
+    const std::uint32_t different_beacon_light = beacon_light + 1u;
+    std::memcpy(invalid_beacon_mixed_light.data() + 44u + 28u,
+                &different_beacon_light, sizeof(different_beacon_light));
+    if (!require(validate_modified_field(39u, invalid_beacon_mixed_light) ==
+                     FrameEntityDecodeError::InvalidBeaconMetadata,
+                 "Beacon must reject per-vertex packed light disagreement")) return 1;
+    auto invalid_beacon_mixed_color = valid_beacon;
+    const std::uint32_t different_beacon_color = beacon_color ^ 1u;
+    std::memcpy(invalid_beacon_mixed_color.data() + 44u + 24u,
+                &different_beacon_color, sizeof(different_beacon_color));
+    if (!require(validate_modified_field(39u, invalid_beacon_mixed_color) ==
+                     FrameEntityDecodeError::InvalidBeaconMetadata,
+                 "Beacon must reject per-vertex packed color disagreement")) return 1;
+    auto invalid_beacon_normal = valid_beacon;
+    invalid_beacon_normal[32u] = 1u;
+    if (!require(validate_modified_field(39u, invalid_beacon_normal) ==
+                     FrameEntityDecodeError::InvalidBeaconMetadata,
+                 "Beacon must reject nonzero normal metadata without changing cull consistency")) return 1;
+
+    // Additive deliberately accepts the complete HDR-tier/OIT metadata byte;
+    // this native SDR path ignores those bits after its global HDR/OIT gate.
+    const auto valid_additive = make_entity_quad(
+        0x01ff0002u, 0x12345678u, 0x000f00e0u,
+        ordinary_normal, ordinary_uv, ordinary_glint_uv);
+    if (!require(validate_modified_field(49u, valid_additive) == FrameEntityDecodeError::Ok,
+                 "additive pass must accept overlay 2 with all HDR tier and OIT bits set")) return 1;
+    const auto invalid_additive_overlay = with_layer(49u, 3u);
+    if (!require(validate_modified_field(49u, invalid_additive_overlay) ==
+                     FrameEntityDecodeError::UnsupportedMaterialBatch,
+                 "additive pass must reject overlays other than 2")) return 1;
+    const auto invalid_additive_reserved = with_layer(49u, (1u << 25u) | 2u);
+    if (!require(validate_modified_field(49u, invalid_additive_reserved) ==
+                     FrameEntityDecodeError::ReservedLayerBits,
+                 "additive pass must reject reserved bits above the OIT flag")) return 1;
+
+    const auto valid_see_through = make_entity_quad(
+        2u, 0x12345678u, 0x000f00e0u, ordinary_normal, ordinary_uv, ordinary_glint_uv);
+    if (!require(validate_modified_field(50u, valid_see_through) == FrameEntityDecodeError::Ok,
+                 "see-through pass must accept overlay 2 with zero tier/OIT metadata")) return 1;
+    const auto invalid_see_through_oit = with_layer(50u, 0x01000002u);
+    if (!require(validate_modified_field(50u, invalid_see_through_oit) ==
+                     FrameEntityDecodeError::UnsupportedMaterialBatch,
+                 "see-through pass must reject the OIT bit independently")) return 1;
+    const auto invalid_see_through_overlay = with_layer(50u, 7u);
+    if (!require(validate_modified_field(50u, invalid_see_through_overlay) ==
+                     FrameEntityDecodeError::UnsupportedMaterialBatch,
+                 "see-through pass must reject overlays other than the vanilla name-tag overlay")) return 1;
+    const auto invalid_see_through_reserved = with_layer(50u, (1u << 25u) | 2u);
+    if (!require(validate_modified_field(50u, invalid_see_through_reserved) ==
+                     FrameEntityDecodeError::ReservedLayerBits,
+                 "see-through pass must reject reserved layer bits")) return 1;
+
+    const auto valid_celestial = make_entity_quad(
+        0x00040002u, 0x12345678u, 0u, zero_normal, ordinary_uv, ordinary_glint_uv);
+    if (!require(validate_modified_field(52u, valid_celestial) == FrameEntityDecodeError::Ok,
+                 "celestial pass must accept tier four with zero light/normal and normalized UV")) return 1;
+    const auto invalid_celestial_oit = with_layer(52u, 0x01000002u);
+    if (!require(validate_modified_field(52u, invalid_celestial_oit) ==
+                     FrameEntityDecodeError::InvalidCelestialMetadata,
+                 "celestial pass must reject OIT metadata independently")) return 1;
+    const auto invalid_celestial_overlay = with_layer(52u, 7u);
+    if (!require(validate_modified_field(52u, invalid_celestial_overlay) ==
+                     FrameEntityDecodeError::InvalidCelestialMetadata,
+                 "celestial pass must reject overlays other than the sky-body overlay")) return 1;
+    const auto invalid_celestial_reserved = with_layer(52u, (1u << 25u) | 2u);
+    if (!require(validate_modified_field(52u, invalid_celestial_reserved) ==
+                     FrameEntityDecodeError::ReservedLayerBits,
+                 "celestial pass must reject reserved layer bits")) return 1;
+    const auto invalid_celestial_light = make_entity_quad(
+        2u, 0x12345678u, 1u, zero_normal, ordinary_uv, ordinary_glint_uv);
+    if (!require(validate_modified_field(52u, invalid_celestial_light) ==
+                     FrameEntityDecodeError::InvalidCelestialMetadata,
+                 "celestial pass must reject nonzero packed light independently")) return 1;
+    const std::array<std::int8_t, 4> nonzero_x_normal{{1, 0, 0, 0}};
+    const auto invalid_celestial_normal = make_entity_quad(
+        2u, 0x12345678u, 0u, nonzero_x_normal, ordinary_uv, ordinary_glint_uv);
+    if (!require(validate_modified_field(52u, invalid_celestial_normal) ==
+                     FrameEntityDecodeError::InvalidCelestialMetadata,
+                 "celestial pass must reject nonzero normal metadata independently")) return 1;
+    const std::array<float, 2> out_of_range_uv{{1.25f, 0.5f}};
+    const auto invalid_celestial_uv = make_entity_quad(
+        2u, 0x12345678u, 0u, zero_normal, out_of_range_uv, ordinary_glint_uv);
+    if (!require(validate_modified_field(52u, invalid_celestial_uv) ==
+                     FrameEntityDecodeError::InvalidCelestialMetadata,
+                 "celestial pass must reject UV outside the normalized atlas range")) return 1;
+
+    constexpr std::uint32_t kHandOverlays[] = {
+        0u, 1u, 7u, 8u, 16u, 17u, 18u, 19u, 20u, 21u, 22u, 23u,
+        24u, 25u, 26u, 27u, 28u, 29u, 30u, 31u, 32u, 33u, 36u,
+    };
+    for (const std::uint32_t overlay : kHandOverlays) {
+        const auto hand_quad = make_entity_quad(
+            overlay, 0x12345678u, 0x000f00e0u,
+            ordinary_normal, ordinary_uv, ordinary_glint_uv);
+        if (!require(validate_modified_field(54u, hand_quad) == FrameEntityDecodeError::Ok,
+                     "hand pass rejected an overlay from the Rust vanilla whitelist")) {
+            std::cerr << "  hand overlay=" << overlay << '\n';
+            return 1;
+        }
+    }
+    constexpr std::uint32_t kRejectedHandOverlays[] = {
+        2u, 5u, 6u, 9u, 10u, 11u, 12u, 13u, 14u, 15u, 34u, 35u, 99u,
+    };
+    for (const std::uint32_t overlay : kRejectedHandOverlays) {
+        const auto hand_quad = make_entity_quad(
+            overlay, 0x12345678u, 0x000f00e0u,
+            ordinary_normal, ordinary_uv, ordinary_glint_uv);
+        if (!require(validate_modified_field(54u, hand_quad) == FrameEntityDecodeError::InvalidHandMetadata,
+                     "hand pass accepted an overlay outside the Rust vanilla whitelist")) {
+            std::cerr << "  hand overlay=" << overlay << '\n';
+            return 1;
+        }
+    }
+    const auto invalid_hand_oit = with_layer(54u, 0x01000007u);
+    if (!require(validate_modified_field(54u, invalid_hand_oit) == FrameEntityDecodeError::InvalidHandMetadata,
+                 "hand pass must reject OIT metadata independently")) return 1;
+    const auto invalid_hand_reserved = with_layer(54u, (1u << 25u) | 7u);
+    if (!require(validate_modified_field(54u, invalid_hand_reserved) == FrameEntityDecodeError::ReservedLayerBits,
+                 "hand pass must reject reserved layer bits")) return 1;
+
     if (!require(validate_resource_case(11u, 0xffffffffu, 0u, empty_portal_rects,
                                        valid_crumble_rect, true) == FrameEntityDecodeError::Ok,
                  "crumbling preflight must accept a non-empty normalized sprite rectangle")) return 1;
     if (!require(validate_resource_case(11u, 0xffffffffu, 0u, empty_portal_rects,
                                        empty_crumble_rect, true) == FrameEntityDecodeError::InvalidAtlasMetadata,
                  "crumbling preflight must reject a missing destroy-stage sprite rectangle")) return 1;
+    auto invalid_crumble_rect = valid_crumble_rect;
+    invalid_crumble_rect[0] = 0.9f;
+    invalid_crumble_rect[2] = 0.2f;
+    if (!require(validate_resource_case(11u, 0xffffffffu, 0u, empty_portal_rects,
+                                       invalid_crumble_rect, true) == FrameEntityDecodeError::InvalidAtlasMetadata,
+                 "crumbling preflight must reject atlas rectangles extending beyond normalized bounds")) return 1;
     constexpr std::uint32_t energy_packed = (32768u << 16u) | 32768u;
     constexpr std::uint32_t energy_origin = (16384u << 16u) | 16384u;
     if (!require(validate_resource_case(34u, energy_packed, energy_origin,
@@ -347,6 +684,69 @@ int main(int argc, char** argv) {
                                        empty_portal_rects, empty_crumble_rect, true) ==
                      FrameEntityDecodeError::Ok,
                  "Energy Swirl preflight must accept valid packed atlas metadata when capability is available")) return 1;
+
+    const auto validate_glowing_payload = [&](const std::uint8_t* payload,
+                                               std::uint32_t vertex_count,
+                                               std::uint32_t payload_bytes) {
+        alignas(8) std::array<std::uint8_t, 176> aligned_single_quad{};
+        const std::uint8_t* aligned_payload = payload;
+        if (vertex_count == 4u && payload_bytes == aligned_single_quad.size()) {
+            std::memcpy(aligned_single_quad.data(), payload, aligned_single_quad.size());
+            aligned_payload = aligned_single_quad.data();
+        }
+        std::array<PavoFrameFieldV1, kFieldCount> glowing_fields{};
+        std::memcpy(glowing_fields.data(), fields_without_spans.data(),
+                    glowing_fields.size() * sizeof(PavoFrameFieldV1));
+        auto& glowing = glowing_fields[39u].payload;
+        glowing.data = aligned_payload;
+        glowing.element_count = vertex_count;
+        glowing.payload_bytes = payload_bytes;
+        PavoGles2FrameV1 glowing_descriptor = descriptor_without_spans;
+        glowing_descriptor.fields = glowing_fields.data();
+        FrameViewV1 glowing_view;
+        if (!glowing_view.bind(&glowing_descriptor, generation))
+            return FrameEntityDecodeError::InvalidPayload;
+        FrameEntityDecodeContextV1 glowing_context{};
+        const auto context_result = prepare_frame_entity_decode_context_v1(
+            glowing_view, &glowing_context);
+        if (context_result != FrameEntityDecodeError::Ok) return context_result;
+        return validate_frame_glowing_field_v1(glowing_view, &glowing_context);
+    };
+    alignas(8) auto valid_glowing_quad = make_entity_quad(
+        7u, 0x12345678u, 0x000f00e0u,
+        ordinary_normal, ordinary_uv, ordinary_glint_uv);
+    if (!require(validate_glowing_payload(valid_glowing_quad.data(), 4u, 176u) ==
+                     FrameEntityDecodeError::Ok,
+                 "glowing preflight must accept a valid quad with consistent culling metadata")) return 1;
+    auto invalid_glowing_reserved = valid_glowing_quad;
+    const std::uint32_t glowing_reserved_layer = (1u << 25u) | 7u;
+    for (std::size_t vertex = 0; vertex < 4u; ++vertex)
+        std::memcpy(invalid_glowing_reserved.data() + vertex * 44u + 20u,
+                    &glowing_reserved_layer, sizeof(glowing_reserved_layer));
+    if (!require(validate_glowing_payload(invalid_glowing_reserved.data(), 4u, 176u) ==
+                     FrameEntityDecodeError::ReservedLayerBits,
+                 "glowing preflight must reject reserved layer bits")) return 1;
+    auto invalid_glowing_cull = valid_glowing_quad;
+    invalid_glowing_cull[44u + 35u] = 0x20u;
+    if (!require(validate_glowing_payload(invalid_glowing_cull.data(), 4u, 176u) ==
+                     FrameEntityDecodeError::MixedQuadMetadata,
+                 "glowing preflight must reject a per-vertex cull-state mismatch")) return 1;
+
+    constexpr std::uint32_t kGlowingVertexLimit = 65536u;
+    constexpr std::uint32_t kGlowingVertexOverflow = 65540u;
+    std::vector<std::uint8_t> glowing_limit_bytes(
+        static_cast<std::size_t>(kGlowingVertexOverflow) * 44u);
+    for (std::size_t offset = 0; offset < glowing_limit_bytes.size(); offset += 176u)
+        std::memcpy(glowing_limit_bytes.data() + offset,
+                    valid_glowing_quad.data(), valid_glowing_quad.size());
+    if (!require(validate_glowing_payload(
+                     glowing_limit_bytes.data(), kGlowingVertexLimit,
+                     kGlowingVertexLimit * 44u) == FrameEntityDecodeError::Ok,
+                 "glowing preflight must accept exactly 65536 vertices")) return 1;
+    if (!require(validate_glowing_payload(
+                     glowing_limit_bytes.data(), kGlowingVertexOverflow,
+                     kGlowingVertexOverflow * 44u) == FrameEntityDecodeError::InvalidPayload,
+                 "glowing preflight must reject more than 65536 vertices")) return 1;
 
     if (!require(decode_frame_entity_quad_v1(
             view_without_spans, no_spans_context, 39u, 0u, entity_overlay_filter, 1u,
@@ -471,9 +871,19 @@ int main(int argc, char** argv) {
     for (const auto id : {39u, 40u, 49u, 50u, 51u, 52u, 54u}) {
         const auto& record = records[id - 1u];
         if (!require_record(id, 4u, 44u, 176u, "direct entity-group quad record shape")) return 1;
+        auto field_vertex = expected_vertex;
+        const std::uint32_t field_layer = (id == 49u || id == 50u || id == 52u) ? 2u : 7u;
+        std::memcpy(field_vertex.data() + 20u, &field_layer, sizeof(field_layer));
+        if (id == 52u) {
+            const std::uint32_t zero_light = 0u;
+            std::memcpy(field_vertex.data() + 28u, &zero_light, sizeof(zero_light));
+            std::fill(field_vertex.begin() + 32u, field_vertex.begin() + 36u, std::uint8_t{0});
+            const std::array<float, 2> zero_glint{};
+            std::memcpy(field_vertex.data() + 36u, zero_glint.data(), sizeof(zero_glint));
+        }
         for (std::size_t vertex = 0; vertex < 4; ++vertex) {
-            if (!require(std::memcmp(storage + record.offset + vertex * 44u, expected_vertex.data(),
-                                     expected_vertex.size()) == 0,
+            if (!require(std::memcmp(storage + record.offset + vertex * 44u, field_vertex.data(),
+                                     field_vertex.size()) == 0,
                          "direct entity-group quad bytes differ from the expected 44-byte vertex")) return 1;
         }
     }

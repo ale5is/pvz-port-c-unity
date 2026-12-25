@@ -35,6 +35,22 @@ typedef struct PavoGles2FrameFieldViewV1 {
     const std::uint8_t* data; // Borrowed from the Frame packet; valid only while it remains alive.
 } PavoGles2FrameFieldViewV1;
 
+enum PavoGles2FrameEntityPassV1 : std::uint32_t {
+    PAVO_FRAME_ENTITY_PASS_DEFAULT = 0u,
+    PAVO_FRAME_ENTITY_PASS_TEXT = 1u,
+    PAVO_FRAME_ENTITY_PASS_TRANSLUCENT_ITEM = 2u,
+    PAVO_FRAME_ENTITY_PASS_CRUMBLING_OPAQUE = 3u,
+    PAVO_FRAME_ENTITY_PASS_SHADOW = 4u,
+    PAVO_FRAME_ENTITY_PASS_WATER_MASK = 5u,
+    PAVO_FRAME_ENTITY_PASS_ENERGY_SWIRL = 6u,
+    PAVO_FRAME_ENTITY_PASS_TRANSLUCENT_PARTICLE = 7u,
+    PAVO_FRAME_ENTITY_PASS_CRUMBLING_TRANSLUCENT = 8u,
+    PAVO_FRAME_ENTITY_PASS_ADDITIVE = 9u,
+    PAVO_FRAME_ENTITY_PASS_SEE_THROUGH = 10u,
+    PAVO_FRAME_ENTITY_PASS_CELESTIAL = 11u,
+    PAVO_FRAME_ENTITY_PASS_HAND = 12u,
+};
+
 
 int pavo_gles2_validate_frame_v1(
     const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
@@ -49,6 +65,22 @@ int pavo_gles2_frame_v1_read_fields(
     PavoGles2FrameFieldViewV1* output,
     std::uint32_t output_capacity,
     std::uint32_t* error_field_id);
+// Decode and draw one vanilla material pass directly from the borrowed 71-field
+// table, using bounded native scratch instead of Rust-owned converted Vecs.
+int pavo_gles2_draw_frame_entity_pass_v1(
+    PavoGles2Handle* handle,
+    const PavoGles2FrameFieldViewV1* fields,
+    std::uint32_t field_count,
+    std::uint32_t pass_id,
+    const float mvp[16], const float camera_position[3],
+    const float fog_color[4], const float fog_range[4],
+    float glint_alpha, float glint_ticks, int nether_lighting,
+    const float end_portal_sprites[8], float shader_game_time,
+    const float crumbling_sprite_size[2]);
+int pavo_gles2_prepare_frame_crumbling_atlas_v1(
+    PavoGles2Handle* handle,
+    const PavoGles2FrameFieldViewV1* fields,
+    std::uint32_t field_count);
 PavoGles2Handle* pavo_gles2_create();
 void pavo_gles2_destroy(PavoGles2Handle* handle);
 void pavo_gles2_abandon(PavoGles2Handle* handle);

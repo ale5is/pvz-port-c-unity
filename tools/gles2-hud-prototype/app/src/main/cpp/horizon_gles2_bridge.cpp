@@ -10,6 +10,8 @@
 #include <cmath>
 #include <array>
 #include <cmath>
+#include <cstring>
+#include <iterator>
 #include <new>
 #include <string>
 
@@ -20,6 +22,7 @@ static_assert(offsetof(PavoGles2EntityVertex, glint_uv) ==
     "Frame v1 native entity decoder glint UV offset must match the renderer");
 
 struct PavoGles2Handle {
+    static constexpr std::size_t kFrameEntityScratchVertices = 16380u; // 2730 quads, ~0.94 MiB.
     pavo::Gles2TerrainRenderer renderer;
     pavo::Gles2HudRenderer hud_renderer;
     pavo::Gles2LineRenderer line_renderer;
@@ -28,6 +31,7 @@ struct PavoGles2Handle {
     pavo::Gles2EntityOutlineRenderer entity_outline_renderer;
     pavo::Gles2CloudRenderer cloud_renderer;
     pavo::Gles2TerrainAtlas atlas;
+    std::array<PavoGles2EntityVertex, kFrameEntityScratchVertices> frame_entity_scratch{};
     std::string error;
     float uv_steps = 32768.0f;
     bool initialized = false;
@@ -67,9 +71,14 @@ extern "C" int pavo_gles2_frame_v1_read_fields(
         for (std::uint32_t index = 0; index < clear_count; ++index)
             output[index] = PavoGles2FrameFieldViewV1{};
     }
-    if (!handle || !handle->initialized || !output || output_capacity < kFieldCount) {
+    if (!handle || !handle->initialized) {
+        if (error_field_id) *error_field_id = 0u;
+        set_error(handle, "Frame v1 read requires an initialized GLES2 renderer");
+        return static_cast<int>(FrameError::NullFrame);
+    }
+    if (!output || output_capacity < kFieldCount) {
         if (error_field_id) *error_field_id = output_capacity;
-        set_error(handle, "Frame v1 read requires an initialized GLES2 renderer and a 71-field output table");
+        set_error(handle, "Frame v1 read requires a 71-field output table");
         return static_cast<int>(FrameError::InvalidCount);
     }
 
@@ -79,6 +88,7 @@ extern "C" int pavo_gles2_frame_v1_read_fields(
     const auto validation = view.bind(frame, expected_window_generation);
     if (!validation) {
         if (error_field_id) *error_field_id = validation.field_id;
+        set_error(handle, "Frame v1 descriptor validation failed");
         return static_cast<int>(validation.error);
     }
 
@@ -127,6 +137,329 @@ extern "C" int pavo_gles2_frame_v1_read_fields(
     }
     handle->error.clear();
     return static_cast<int>(FrameError::Ok);
+}
+
+extern "C" int pavo_gles2_draw_frame_entity_pass_v1(
+    PavoGles2Handle* handle,
+    const PavoGles2FrameFieldViewV1* fields,
+    std::uint32_t field_count,
+    std::uint32_t pass_id,
+    const float mvp[16], const float camera_position[3],
+    const float fog_color[4], const float fog_range[4],
+    float glint_alpha, float glint_ticks, int nether_lighting,
+    const float end_portal_sprites[8], float shader_game_time,
+    const float crumbling_sprite_size[2]) {
+    using namespace pavo::gles2::abi_v1;
+    if (!handle || !handle->initialized || !fields || field_count != kFieldCount ||
+        !mvp || !camera_position || !fog_color || !fog_range ||
+        !end_portal_sprites || !crumbling_sprite_size) {
+        set_error(handle, "Frame v1 entity pass requires an initialized renderer and the borrowed 71-field table");
+        return 0;
+    }
+
+    static constexpr std::uint16_t kDefaultOverlays[] = {
+        0u, 1u, 5u, 6u, 7u, 8u, 9u, 10u,
+        16u, 17u, 18u, 19u, 20u, 21u, 22u, 23u,
+        24u, 25u, 26u, 27u, 28u, 29u, 30u, 31u, 36u,
+    };
+    static constexpr std::uint16_t kTextOverlay[] = {35u};
+    static constexpr std::uint16_t kTranslucentItemOverlays[] = {32u, 33u};
+    static constexpr std::uint16_t kOpaqueCrumblingOverlay[] = {11u};
+    static constexpr std::uint16_t kShadowOverlay[] = {14u};
+    static constexpr std::uint16_t kWaterMaskOverlay[] = {13u};
+    static constexpr std::uint16_t kEnergySwirlOverlay[] = {34u};
+    static constexpr std::uint16_t kTranslucentParticleOverlay[] = {15u};
+    static constexpr std::uint16_t kTranslucentCrumblingOverlay[] = {12u};
+
+    std::uint32_t entity_field_id = 39u;
+    const std::uint16_t* overlay_filter = nullptr;
+    std::size_t overlay_filter_count = 0u;
+    bool use_dynamic_lights = true;
+    bool additive = false;
+    bool see_through = false;
+    bool polygon_offset = false;
+    bool water_mask = false;
+    bool entity_shadow = false;
+    bool translucent_item = false;
+    bool celestial = false;
+    bool crumbling = false;
+    bool translucent_crumbling = false;
+
+    switch (pass_id) {
+        case PAVO_FRAME_ENTITY_PASS_DEFAULT:
+            overlay_filter = kDefaultOverlays;
+            overlay_filter_count = std::size(kDefaultOverlays);
+            break;
+        case PAVO_FRAME_ENTITY_PASS_TEXT:
+            overlay_filter = kTextOverlay;
+            overlay_filter_count = std::size(kTextOverlay);
+            polygon_offset = true;
+            break;
+        case PAVO_FRAME_ENTITY_PASS_TRANSLUCENT_ITEM:
+            overlay_filter = kTranslucentItemOverlays;
+            overlay_filter_count = std::size(kTranslucentItemOverlays);
+            translucent_item = true;
+            break;
+        case PAVO_FRAME_ENTITY_PASS_CRUMBLING_OPAQUE:
+            overlay_filter = kOpaqueCrumblingOverlay;
+            overlay_filter_count = std::size(kOpaqueCrumblingOverlay);
+            use_dynamic_lights = false;
+            crumbling = true;
+            break;
+        case PAVO_FRAME_ENTITY_PASS_SHADOW:
+            overlay_filter = kShadowOverlay;
+            overlay_filter_count = std::size(kShadowOverlay);
+            entity_shadow = true;
+            break;
+        case PAVO_FRAME_ENTITY_PASS_WATER_MASK:
+            overlay_filter = kWaterMaskOverlay;
+            overlay_filter_count = std::size(kWaterMaskOverlay);
+            water_mask = true;
+            break;
+        case PAVO_FRAME_ENTITY_PASS_ENERGY_SWIRL:
+            overlay_filter = kEnergySwirlOverlay;
+            overlay_filter_count = std::size(kEnergySwirlOverlay);
+            use_dynamic_lights = false;
+            break;
+        case PAVO_FRAME_ENTITY_PASS_TRANSLUCENT_PARTICLE:
+            overlay_filter = kTranslucentParticleOverlay;
+            overlay_filter_count = std::size(kTranslucentParticleOverlay);
+            break;
+        case PAVO_FRAME_ENTITY_PASS_CRUMBLING_TRANSLUCENT:
+            overlay_filter = kTranslucentCrumblingOverlay;
+            overlay_filter_count = std::size(kTranslucentCrumblingOverlay);
+            use_dynamic_lights = false;
+            crumbling = true;
+            translucent_crumbling = true;
+            break;
+        case PAVO_FRAME_ENTITY_PASS_ADDITIVE:
+            entity_field_id = 49u;
+            additive = true;
+            break;
+        case PAVO_FRAME_ENTITY_PASS_SEE_THROUGH:
+            entity_field_id = 50u;
+            see_through = true;
+            break;
+        case PAVO_FRAME_ENTITY_PASS_CELESTIAL:
+            entity_field_id = 52u;
+            use_dynamic_lights = false;
+            celestial = true;
+            break;
+        case PAVO_FRAME_ENTITY_PASS_HAND:
+            entity_field_id = 54u;
+            use_dynamic_lights = true;
+            break;
+        default:
+            set_error(handle, "Unknown vanilla Frame v1 entity material pass");
+            return 0;
+    }
+
+    const auto& entity_field = fields[entity_field_id - 1u];
+    if (entity_field.field_id != entity_field_id || entity_field.element_stride != 44u ||
+        entity_field.element_count % 4u != 0u ||
+        entity_field.payload_bytes != static_cast<std::uint64_t>(entity_field.element_count) * 44u ||
+        (entity_field.payload_bytes != 0u && !entity_field.data)) {
+        set_error(handle, "Frame v1 entity pass received a malformed borrowed vertex field");
+        return 0;
+    }
+    if (entity_field.element_count == 0u) {
+        handle->error.clear();
+        return 1;
+    }
+
+    FrameEntityDecodeContextV1 context{};
+    FrameEntityDecodeContextV1 no_dynamic_lights{};
+    if (use_dynamic_lights) {
+        const auto& light_field = fields[43u];
+        if (light_field.field_id != 44u || light_field.element_stride != 16u ||
+            light_field.element_count > 16u ||
+            light_field.payload_bytes != static_cast<std::uint64_t>(light_field.element_count) * 16u ||
+            (light_field.payload_bytes != 0u && !light_field.data) ||
+            prepare_frame_entity_decode_context_v1(
+                light_field.data, light_field.payload_bytes, light_field.element_count, &context) !=
+                FrameEntityDecodeError::Ok) {
+            set_error(handle, "Frame v1 entity pass received malformed dynamic-light field 44");
+            return 0;
+        }
+    }
+
+    const auto atlas_width = handle->hud_renderer.shared_entity_atlas_width();
+    const auto atlas_height = handle->hud_renderer.shared_entity_atlas_height();
+    const auto atlas_texture = handle->hud_renderer.shared_entity_atlas_texture();
+    const auto item_glint = handle->hud_renderer.glint_texture();
+    const auto armor_glint = handle->hud_renderer.glint_armor_texture();
+    if (crumbling && (!std::isfinite(crumbling_sprite_size[0]) ||
+                      !std::isfinite(crumbling_sprite_size[1]) ||
+                      crumbling_sprite_size[0] <= 0.0f || crumbling_sprite_size[1] <= 0.0f)) {
+        set_error(handle, "Frame v1 crumbling pass requires a valid destroy-stage sprite size");
+        return 0;
+    }
+
+    constexpr std::size_t kDecodedVerticesPerQuad = 6u;
+    constexpr std::size_t kDecodedQuadBytes = sizeof(FrameEntityVertexV1Native) * kDecodedVerticesPerQuad;
+    std::size_t staged_vertices = 0u;
+    const float no_fog_color[4] = {};
+    const float no_fog_range[4] = {};
+    const float* draw_fog_color = celestial ? no_fog_color : fog_color;
+    const float* draw_fog_range = celestial ? no_fog_range : fog_range;
+    const auto flush = [&]() {
+        if (staged_vertices == 0u) return true;
+        const bool drawn = handle->renderer.draw_entity_batch(
+            handle->frame_entity_scratch.data(), staged_vertices,
+            mvp, camera_position, draw_fog_color, draw_fog_range,
+            atlas_texture, atlas_width, atlas_height, item_glint, armor_glint,
+            glint_alpha, glint_ticks, additive, see_through, polygon_offset,
+            water_mask, entity_shadow, translucent_item, nether_lighting != 0,
+            celestial, crumbling, translucent_crumbling, crumbling_sprite_size,
+            end_portal_sprites, shader_game_time);
+        staged_vertices = 0u;
+        return drawn;
+    };
+
+    const std::size_t quad_count = entity_field.element_count / 4u;
+    for (std::size_t quad = 0u; quad < quad_count; ++quad) {
+        const std::uint32_t overlay = read_u32_le(
+            entity_field.data + quad * 176u, 20u) & 0xffffu;
+        if (overlay_filter_count != 0u) {
+            // The same immutable borrowed table already passed the complete
+            // pre-clear FrameView material gate. Read only the flat overlay to
+            // skip unrelated quads before doing the six-vertex conversion.
+            bool selected = false;
+            for (std::size_t index = 0u; index < overlay_filter_count; ++index)
+                selected = selected || overlay_filter[index] == overlay;
+            if (!selected) continue;
+        }
+        std::array<FrameEntityVertexV1Native, kDecodedVerticesPerQuad> decoded{};
+        bool included = false;
+        const auto& quad_context = (pass_id == PAVO_FRAME_ENTITY_PASS_DEFAULT &&
+                                    (overlay == 9u || overlay == 10u))
+            ? no_dynamic_lights : context;
+        const auto result = decode_frame_entity_quad_v1(
+            entity_field.data, entity_field.payload_bytes, quad, quad_context,
+            overlay_filter, overlay_filter_count, &decoded, &included);
+        if (result != FrameEntityDecodeError::Ok) {
+            set_error(handle, "Frame v1 native entity quad decoder disagreed with the preflight result");
+            return 0;
+        }
+        if (!included) continue;
+        if (staged_vertices + kDecodedVerticesPerQuad > handle->frame_entity_scratch.size()) {
+            if (!flush()) {
+                set_error(handle, handle->renderer.last_error());
+                return 0;
+            }
+        }
+        std::memcpy(handle->frame_entity_scratch.data() + staged_vertices,
+                    decoded.data(), kDecodedQuadBytes);
+        staged_vertices += kDecodedVerticesPerQuad;
+    }
+    if (!flush()) {
+        set_error(handle, handle->renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
+}
+
+extern "C" int pavo_gles2_prepare_frame_crumbling_atlas_v1(
+    PavoGles2Handle* handle,
+    const PavoGles2FrameFieldViewV1* fields,
+    std::uint32_t field_count) {
+    using namespace pavo::gles2::abi_v1;
+    if (!handle || !handle->initialized || !fields || field_count != kFieldCount) {
+        set_error(handle, "Frame v1 crumbling preparation requires an initialized renderer and the borrowed 71-field table");
+        return 0;
+    }
+    const auto& entity_field = fields[38u];
+    const auto& sprite_field = fields[61u];
+    if (entity_field.field_id != 39u || entity_field.element_stride != 44u ||
+        entity_field.element_count % 4u != 0u ||
+        entity_field.payload_bytes != static_cast<std::uint64_t>(entity_field.element_count) * 44u ||
+        (entity_field.payload_bytes != 0u && !entity_field.data) ||
+        sprite_field.field_id != 62u || sprite_field.element_count != 1u ||
+        sprite_field.element_stride != 16u || sprite_field.payload_bytes != 16u || !sprite_field.data) {
+        set_error(handle, "Frame v1 crumbling preparation received malformed entity or sprite fields");
+        return 0;
+    }
+    if (entity_field.element_count == 0u) {
+        handle->error.clear();
+        return 1;
+    }
+
+    const float sprite_rect[4] = {
+        frame_entity_read_f32_le(sprite_field.data, 0u),
+        frame_entity_read_f32_le(sprite_field.data, 4u),
+        frame_entity_read_f32_le(sprite_field.data, 8u),
+        frame_entity_read_f32_le(sprite_field.data, 12u),
+    };
+    if (!frame_entity_normalized_rect(sprite_field.data, 0u) ||
+        sprite_rect[2] <= 0.0f || sprite_rect[3] <= 0.0f) {
+        set_error(handle, "Frame v1 crumbling sprite rectangle is empty or outside normalized atlas bounds");
+        return 0;
+    }
+    const int atlas_width = handle->hud_renderer.shared_entity_atlas_width();
+    const int atlas_height = handle->hud_renderer.shared_entity_atlas_height();
+    const GLuint atlas_texture = handle->hud_renderer.shared_entity_atlas_texture();
+    if (!atlas_texture || atlas_width <= 0 || atlas_height <= 0) {
+        set_error(handle, "Frame v1 crumbling pass requires the live shared entity atlas");
+        return 0;
+    }
+    const int sprite_width = static_cast<int>(std::floor(sprite_rect[2] * atlas_width + 0.5f));
+    const int sprite_height = static_cast<int>(std::floor(sprite_rect[3] * atlas_height + 0.5f));
+    if (sprite_width <= 0 || sprite_height <= 0 || sprite_width > 64 || sprite_height > 64) {
+        set_error(handle, "Frame v1 destroy-stage sprite exceeds the GLES2 64x64 mediump limit");
+        return 0;
+    }
+
+    static constexpr std::uint16_t kCrumblingOverlays[] = {11u, 12u};
+    FrameEntityDecodeContextV1 no_dynamic_lights{};
+    std::array<PavoGles2EntityVertex, 60> unique_stage_vertices{};
+    std::array<std::array<float, 2>, 10> unique_origins{};
+    std::size_t unique_stage_count = 0u;
+    const std::size_t quad_count = entity_field.element_count / 4u;
+    for (std::size_t quad = 0u; quad < quad_count; ++quad) {
+        const std::uint32_t overlay = read_u32_le(entity_field.data + quad * 176u, 20u) & 0xffffu;
+        if (overlay != 11u && overlay != 12u) continue;
+        std::array<FrameEntityVertexV1Native, 6> decoded{};
+        bool included = false;
+        const auto result = decode_frame_entity_quad_v1(
+            entity_field.data, entity_field.payload_bytes, quad, no_dynamic_lights,
+            kCrumblingOverlays, std::size(kCrumblingOverlays), &decoded, &included);
+        if (result != FrameEntityDecodeError::Ok) {
+            set_error(handle, "Frame v1 crumbling decoder disagreed with the pre-clear entity preflight");
+            return 0;
+        }
+        if (!included) continue;
+        const std::array<float, 2> origin{{decoded[0].glint_uv[0], decoded[0].glint_uv[1]}};
+        bool known = false;
+        for (std::size_t index = 0u; index < unique_stage_count; ++index) {
+            if (std::fabs(unique_origins[index][0] - origin[0]) <= 0.000001f &&
+                std::fabs(unique_origins[index][1] - origin[1]) <= 0.000001f) {
+                known = true;
+                break;
+            }
+        }
+        if (known) continue;
+        if (unique_stage_count >= unique_origins.size()) {
+            set_error(handle, "Frame v1 contains more than the ten vanilla destroy-stage sprites");
+            return 0;
+        }
+        unique_origins[unique_stage_count] = origin;
+        std::memcpy(unique_stage_vertices.data() + unique_stage_count * 6u,
+                    decoded.data(), sizeof(decoded));
+        ++unique_stage_count;
+    }
+    if (unique_stage_count == 0u) {
+        handle->error.clear();
+        return 1;
+    }
+    if (!handle->renderer.prepare_crumbling_atlas(
+            atlas_texture, atlas_width, atlas_height, sprite_width, sprite_height,
+            unique_stage_vertices.data(), unique_stage_count * 6u)) {
+        set_error(handle, handle->renderer.last_error());
+        return 0;
+    }
+    handle->error.clear();
+    return 1;
 }
 
 extern "C" PavoGles2Handle* pavo_gles2_create() {

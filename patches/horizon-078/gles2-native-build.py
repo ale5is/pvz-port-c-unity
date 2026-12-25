@@ -610,9 +610,13 @@ pub(crate) fn energy_swirl_layers_supported(
 ) -> bool {
     fn axis_fits(origin: u16, size: u16, dimension: u32) -> bool {
         if dimension == 0 { return false; }
-        let origin_px = (f64::from(origin) / 65535.0 * f64::from(dimension)).round() as u64;
-        let size_px = (f64::from(size) / 65535.0 * f64::from(dimension)).round() as u64;
-        size_px >= 1 && origin_px.checked_add(size_px).is_some_and(|end| end <= u64::from(dimension))
+        // Mirror gles2_energy_swirl_contract::valid_sprite_rect: float unpack,
+        // float atlas multiply, then round-half-away-from-zero.
+        let scale = 1.0f32 / 65535.0f32;
+        let origin_px = (f32::from(origin) * scale * dimension as f32).round();
+        let size_px = (f32::from(size) * scale * dimension as f32).round();
+        origin_px.is_finite() && size_px.is_finite() && origin_px >= 0.0
+            && size_px >= 1.0 && origin_px + size_px <= dimension as f32
     }
     source.len() % 4 == 0 && source.chunks_exact(4).all(|quad| {
             let layer = quad[0].layer;
@@ -639,17 +643,6 @@ pub(crate) fn end_sky_uv_supported(uv: [f32; 4]) -> bool {
         && uv[0] >= 0.0 && uv[1] >= 0.0
         && uv[2] <= 1.0 && uv[3] <= 1.0
         && uv[0] < uv[2] && uv[1] < uv[3]
-}
-
-pub(crate) fn entity_scratch_capacity_for_batches(
-    counts: [usize; 6],
-) -> Result<usize, String> {
-    if counts.iter().any(|count| count % 4 != 0) {
-        return Err("Horizon entity staging requires complete four-vertex quads".to_owned());
-    }
-    let max_quads = counts.iter().map(|count| count / 4).max().unwrap_or(0);
-    max_quads.checked_mul(6)
-        .ok_or_else(|| "Horizon entity staging capacity overflow".to_owned())
 }
 
 fn frame_v1_field_bytes<'a>(field: &'a NativeFrameFieldViewV1, expected_id: u32, expected_stride: u32) -> Result<&'a [u8], String> {
@@ -1660,6 +1653,16 @@ mod entity_vertex_tests {
         assert!(energy_swirl_layers_supported(&[], 0, 0));
         assert!(!energy_swirl_layers_supported(&source, 0, 512));
         assert!(!energy_swirl_layers_supported(&source, 1024, 0));
+        let edge_rect = [horizon_client_render::mesher::Vertex {
+            pos: [1.0, 2.0, 3.0], uv: [0.0; 2], layer: 34,
+            color: (128u32 << 16) | 128u32, light: 65471u32,
+            normal: [0; 4], glint_uv: [0.0; 2],
+        }; 4];
+        assert!(!energy_swirl_layers_supported(&edge_rect, 512, 512));
+        let fits_edge_rect = [horizon_client_render::mesher::Vertex {
+            light: 65470u32, ..edge_rect[0]
+        }; 4];
+        assert!(energy_swirl_layers_supported(&fits_edge_rect, 512, 512));
         let mut output = Vec::new();
         copy_entity_vertices_filtered_into(&source, &[], &mut output, &[34]).unwrap();
         assert_eq!(output.len(), 6);
@@ -1991,14 +1994,6 @@ mod entity_vertex_tests {
         assert!(!end_sky_uv_supported([0.0, 0.0, 0.0, 1.0]));
         assert!(!end_sky_uv_supported([0.5, 0.0, 0.4, 1.0]));
         assert!(!end_sky_uv_supported([f32::NAN, 0.0, 1.0, 1.0]));
-    }
-
-    #[test]
-    fn entity_scratch_capacity_is_checked_before_frame_clear() {
-        assert_eq!(entity_scratch_capacity_for_batches([0, 4, 8, 12, 16, 20]).unwrap(), 30);
-        assert_eq!(entity_scratch_capacity_for_batches([0, 0, 0, 0, 0, 0]).unwrap(), 0);
-        assert!(entity_scratch_capacity_for_batches([3, 0, 0, 0, 0, 0]).is_err());
-        assert!(entity_scratch_capacity_for_batches([usize::MAX - 3, 0, 0, 0, 0, 0]).is_err());
     }
 
     #[test]
@@ -2597,6 +2592,28 @@ impl NativeFrameFieldViews<'_> {
         self.fields.get((field_id - 1) as usize)
             .ok_or_else(|| format!("Frame v1 field {field_id} is outside the 71-field schema"))
     }
+
+    fn as_ptr(&self) -> *const NativeFrameFieldViewV1 {
+        self.fields.as_ptr()
+    }
+}
+
+#[repr(u32)]
+#[derive(Clone, Copy)]
+pub(crate) enum NativeFrameEntityPassV1 {
+    Default = 0,
+    Text = 1,
+    TranslucentItem = 2,
+    CrumblingOpaque = 3,
+    Shadow = 4,
+    WaterMask = 5,
+    EnergySwirl = 6,
+    TranslucentParticle = 7,
+    CrumblingTranslucent = 8,
+    Additive = 9,
+    SeeThrough = 10,
+    Celestial = 11,
+    Hand = 12,
 }
 
 unsafe extern "C" {
@@ -2725,6 +2742,27 @@ unsafe extern "C" {
         output: *mut NativeFrameFieldViewV1,
         output_capacity: u32,
         error_field_id: *mut u32,
+    ) -> i32;
+    fn pavo_gles2_draw_frame_entity_pass_v1(
+        handle: *mut c_void,
+        fields: *const NativeFrameFieldViewV1,
+        field_count: u32,
+        pass_id: u32,
+        mvp: *const f32,
+        camera_position: *const f32,
+        fog_color: *const f32,
+        fog_range: *const f32,
+        glint_alpha: f32,
+        glint_ticks: f32,
+        nether_lighting: i32,
+        end_portal_sprites: *const f32,
+        shader_game_time: f32,
+        crumbling_sprite_size: *const f32,
+    ) -> i32;
+    fn pavo_gles2_prepare_frame_crumbling_atlas_v1(
+        handle: *mut c_void,
+        fields: *const NativeFrameFieldViewV1,
+        field_count: u32,
     ) -> i32;
 }
 
@@ -2860,6 +2898,47 @@ impl Backend {
             }
         }
         Ok(NativeFrameFieldViews { fields: native_fields, _frame: std::marker::PhantomData })
+    }
+
+    /// Decode and draw one vanilla material group directly from the borrowed
+    /// Frame field table. C++ reuses a fixed-size native staging batch; no Rust
+    /// Vec of converted entity vertices is created for this pass.
+    pub(crate) fn draw_frame_entity_pass_v1(
+        &mut self,
+        fields: &NativeFrameFieldViews<'_>,
+        pass: NativeFrameEntityPassV1,
+        mvp: &[f32; 16],
+        camera: &[f32; 3],
+        fog_color: &[f32; 4],
+        fog_range: &[f32; 4],
+        glint_alpha: f32,
+        glint_ticks: f32,
+        nether_lighting: bool,
+        end_portal_sprites: &[f32; 8],
+        shader_game_time: f32,
+        crumbling_sprite_size: &[f32; 2],
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe {
+            pavo_gles2_draw_frame_entity_pass_v1(
+                handle, fields.as_ptr(), 71, pass as u32,
+                mvp.as_ptr(), camera.as_ptr(), fog_color.as_ptr(), fog_range.as_ptr(),
+                glint_alpha, glint_ticks, i32::from(nether_lighting),
+                end_portal_sprites.as_ptr(), shader_game_time, crumbling_sprite_size.as_ptr(),
+            )
+        };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
+    }
+
+    /// Prepare the bounded destroy-stage atlas directly from borrowed Frame
+    /// field 39/62 bytes; C++ retains only the ten unique vanilla stage quads.
+    pub(crate) fn prepare_frame_crumbling_atlas_v1(
+        &mut self,
+        fields: &NativeFrameFieldViews<'_>,
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let ok = unsafe { pavo_gles2_prepare_frame_crumbling_atlas_v1(handle, fields.as_ptr(), 71) };
+        if ok == 1 { Ok(()) } else { Err(self.native_error()) }
     }
 
     pub(crate) fn initialize(
@@ -4260,8 +4339,6 @@ pub(crate) struct Runtime {
     /// Reused staging for changed terrain atlas layers.
     sprite_animation_updates: Vec<horizon_client_render::gles2_terrain::AnimatedSpriteUpdate>,
     cached_assets: Option<CachedAssets>,
-    /// Reused CPU staging allocation for normal and additive entity batches.
-    entity_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
     /// Four-vertex Frame v1 field-40 outline quads; the native EBO expands them.
     glowing_scratch: Vec<super::gles2_native::Gles2EntityVertex>,
     /// Seeded vanilla lightning expanded into a camera-relative additive triangle batch.
@@ -4339,7 +4416,7 @@ impl Runtime {
             hud_animation_states: Vec::new(),
             sprite_animation_tracker: horizon_client_render::gles2_terrain::Gles2SpriteAnimationTracker::default(),
             sprite_animation_updates: Vec::new(),
-            cached_assets: None, entity_scratch: Vec::new(), glowing_scratch: Vec::new(), lightning_scratch: Vec::new(), weather_scratch: Vec::new(),
+            cached_assets: None, glowing_scratch: Vec::new(), lightning_scratch: Vec::new(), weather_scratch: Vec::new(),
             cloud_mesh: horizon_client_render::clouds::Gles2Mesh::default(),
             cloud_vbo: horizon_client_render::clouds::CloudVboResidency::default(),
             cloud_texture: (0, 0, Vec::new()),
@@ -5641,53 +5718,10 @@ impl Runtime {
             return Err("Frame v1 shader game time is outside the normalized vanilla range".to_owned());
         }
         let frame_crumbling_sprite = super::gles2_native::decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)?;
-        let frame_entities = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(39)?, 39)?;
-        let has_energy_swirl = frame_entities.iter().any(|vertex| (vertex.layer & 0xffff) == 34);
-        if has_energy_swirl && !self.renderer.supports_energy_swirl(
-            frame_hud.atlas_width, frame_hud.atlas_height,
-        )? {
-            return Err("Energy-swirl atlas sampling requires fragment highp or an atlas no larger than 512x512".to_owned());
-        }
-        if !super::gles2_native::end_portal_layers_supported(&frame_entities) {
-            return Err("Frame v1 End portal geometry violates the vanilla position-only quad contract".to_owned());
-        }
-        let has_end_portal = frame_entities.iter().any(|vertex| matches!(vertex.layer & 0xffff, 9 | 10));
-        if has_end_portal {
-            if !super::gles2_native::end_portal_sprites_supported(
-                frame_end_portal_sprites, frame_hud.atlas_width, frame_hud.atlas_height,
-            ) {
-                return Err("Frame v1 End portal requires two non-empty normalized sprites in the live shared atlas".to_owned());
-            }
-            let expected_atlas_bytes = (frame_hud.atlas_width as usize)
-                .checked_mul(frame_hud.atlas_height as usize)
-                .and_then(|pixels| pixels.checked_mul(4))
-                .ok_or_else(|| "Shared entity atlas byte size overflow for End portal".to_owned())?;
-            if frame_hud.atlas_rgba.len() != expected_atlas_bytes {
-                return Err("Frame v1 End portal requires the live shared entity atlas RGBA pixels".to_owned());
-            }
-        }
-        let has_opaque_crumbling = frame_entities.iter().any(|vertex| (vertex.layer & 0xffff) == 11);
-        let has_translucent_crumbling = frame_entities.iter().any(|vertex| (vertex.layer & 0xffff) == 12);
-        let has_crumbling = has_opaque_crumbling || has_translucent_crumbling;
-        if has_crumbling && !super::gles2_native::crumbling_sprite_supported(frame_crumbling_sprite) {
-            return Err("Frame v1 crumbling sprite rectangle is not a finite, non-empty normalized atlas rectangle".to_owned());
-        }
         let frame_crumbling_sprite_size = [frame_crumbling_sprite[2], frame_crumbling_sprite[3]];
-        let frame_additive = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(49)?, 49)?;
-        let frame_see_through = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(50)?, 50)?;
-        let frame_celestial = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(52)?, 52)?;
-        let frame_hand = super::gles2_native::decode_frame_v1_entity_vertices(native_frame_fields.field(54)?, 54)?;
-        for (pass, vertices) in [
-            ("entities", frame_entities.as_slice()),
-            ("additive entities", frame_additive.as_slice()),
-            ("see-through entities", frame_see_through.as_slice()),
-            ("celestial entities", frame_celestial.as_slice()),
-            ("first-person hand", frame_hand.as_slice()),
-        ] {
-            if !super::gles2_native::entity_vertices_are_finite(vertices) {
-                return Err(format!("Frame v1 {pass} contain non-finite position, UV, or glint data before GLES2 frame clear"));
-            }
-        }
+        // Fields 49/50/52/54 stay borrowed in the native table. The C++ pass
+        // consumer decodes them directly into bounded staging and draws them;
+        // no per-field Rust Vec<Vertex> is allocated here.
         // Decode field 40 directly into the four-vertex native outline layout.
         // This avoids a temporary Vec<Vertex> plus six-vertex triangle expansion.
         super::gles2_native::decode_frame_v1_entity_outline_vertices_into(
@@ -5857,21 +5891,6 @@ impl Runtime {
         }
         self.frame_sequence = next_sequence;
 
-        // Reserve enough CPU staging for the largest entity material batch before
-        // touching HUD/world GL resources. This prevents a later try_reserve failure
-        // from leaving a freshly-cleared but only partially-rendered back buffer.
-        let end_sky_source_vertices = if frame_end_sky && frame_end_sky_sprite.is_some() {
-            self.end_sky_cache.as_ref().map_or(0, |(_, vertices)| (vertices.len() / 6) * 4)
-        } else { 0 };
-        let required_entity_capacity = super::gles2_native::entity_scratch_capacity_for_batches([
-            frame_entities.len(), frame_additive.len(), frame_see_through.len(), frame_hand.len(),
-            frame_celestial.len(), end_sky_source_vertices,
-        ])?;
-        if self.entity_scratch.capacity() < required_entity_capacity {
-            let additional = required_entity_capacity - self.entity_scratch.len();
-            self.entity_scratch.try_reserve_exact(additional)
-                .map_err(|_| "Not enough memory to reserve GLES2 entity staging before frame clear".to_owned())?;
-        }
         if !outline_primary.is_empty() || !frame_debug_lines.is_empty()
             || !frame_debug_lines_on_top.is_empty() || !frame_debug_crosshair.is_empty()
         {
@@ -5923,16 +5942,9 @@ impl Runtime {
         } else {
             None
         };
-        if has_crumbling {
-            // Convert and validate all breaking quads against the live shared
-            // atlas, then copy their destroy-stage sprites before begin_frame.
-            super::gles2_native::copy_entity_vertices_filtered_into(
-                &frame_entities, &[], &mut self.entity_scratch, &[11, 12],
-            )?;
-            self.renderer.prepare_crumbling_atlas(
-                &self.entity_scratch, &frame_crumbling_sprite_size,
-            )?;
-        }
+        // C++ scans the borrowed field-39 bytes, keeps at most ten unique
+        // destroy-stage quads, and prepares the crumbling atlas without a Rust Vec.
+        self.renderer.prepare_frame_crumbling_atlas_v1(&native_frame_fields)?;
         // Allocate/compile/upload the complete weather batch before begin_frame clears.
         self.renderer.prepare_weather(&self.weather_scratch)?;
         // Prepare the border VBO before clear. `rebuilt` requests an upload;
@@ -5966,73 +5978,67 @@ impl Runtime {
         // stars/dark-disc. The same validated overlay-2 path handles the
         // Overworld sun/moon and the End flash; dedicated sky/stars patchers
         // remove their base preflight gates and install those ordered passes.
-        if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty() {
-            super::gles2_native::copy_entity_vertices_into(
-                &frame_celestial, &[], &mut self.entity_scratch,
-            )?;
-            self.renderer.draw_celestial_batch(
-                &self.entity_scratch, &native_mvp, &relative_origin, frame_nether_lighting,
+        if !frame_underwater && !frame_sky_blocked
+            && native_frame_fields.field(52)?.element_count > 0
+        {
+            self.renderer.draw_frame_entity_pass_v1(
+                &native_frame_fields, super::gles2_native::NativeFrameEntityPassV1::Celestial,
+                &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
+                frame_glint_alpha, frame_glint_ticks, frame_nether_lighting,
+                &frame_end_portal_sprites, frame_shader_game_time, &frame_crumbling_sprite_size,
             )?;
         }
         // Match Horizon's entity ordering around the opaque and translucent terrain passes.
         // Default entities and polygon-offset text must be visible to the later glass/water draw;
         // translucent items are blended before translucent terrain and do not write depth.
         self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, true, false)?;
-        // Horizon entity vertices are camera-relative and use direct shared-atlas UVs.
-        super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36],
-        )?;
-        // Keep the vanilla armour-glint overlay 36 in the default material batch;
-        // its separate HUD-owned texture and Frame::glint_ticks drive the scroll.
-        self.renderer.draw_entity_batch(
-            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
-            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
+        // C++ filters and converts the vanilla default materials directly from
+        // field 39, including End Portal and armour-glint overlays. End Portal
+        // quads suppress field-44 dynamic light per quad without splitting the
+        // batch, preserving Horizon's default material order.
+        self.renderer.draw_frame_entity_pass_v1(
+            &native_frame_fields, super::gles2_native::NativeFrameEntityPassV1::Default,
+            &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
+            frame_glint_alpha, frame_glint_ticks, frame_nether_lighting,
+            &frame_end_portal_sprites, frame_shader_game_time, &frame_crumbling_sprite_size,
         )?;
         // Text displays use overlay 35 and the upstream TEXT_POLYGON_OFFSET pipeline.
-        super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[35],
-        )?;
-        self.renderer.draw_entity_batch(
-            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, true, false, false,
-            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
+        self.renderer.draw_frame_entity_pass_v1(
+            &native_frame_fields, super::gles2_native::NativeFrameEntityPassV1::Text,
+            &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
+            frame_glint_alpha, frame_glint_ticks, frame_nether_lighting,
+            &frame_end_portal_sprites, frame_shader_game_time, &frame_crumbling_sprite_size,
         )?;
         // Translucent item quads follow the solid entity/text batches and precede
         // translucent terrain, so glass behind a held item remains visible.
-        super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33],
-        )?;
-        self.renderer.draw_entity_batch(
-            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
-            frame_glint_alpha, frame_glint_ticks, false, false, false, false, false, true,
-            frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
+        self.renderer.draw_frame_entity_pass_v1(
+            &native_frame_fields, super::gles2_native::NativeFrameEntityPassV1::TranslucentItem,
+            &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
+            frame_glint_alpha, frame_glint_ticks, frame_nether_lighting,
+            &frame_end_portal_sprites, frame_shader_game_time, &frame_crumbling_sprite_size,
         )?;
         // gfx.rs draws opaque breaking quads after translucent items and before
         // entity shadows / the boat depth mask. Their stage origin is carried in
         // Vertex::light and decoded by the dedicated unlit crumbling shader.
-        if has_opaque_crumbling {
-            super::gles2_native::copy_entity_vertices_filtered_into(
-                &frame_entities, &[], &mut self.entity_scratch, &[11],
-            )?;
-            self.renderer.draw_crumbling_batch(
-                &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color,
-                &native_fog_range, &frame_crumbling_sprite_size, false,
-            )?;
-        }
-        // Entity shadows use their dedicated shadow-colour pipeline, before the boat mask.
-        super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14],
+        self.renderer.draw_frame_entity_pass_v1(
+            &native_frame_fields, super::gles2_native::NativeFrameEntityPassV1::CrumblingOpaque,
+            &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
+            frame_glint_alpha, frame_glint_ticks, frame_nether_lighting,
+            &frame_end_portal_sprites, frame_shader_game_time, &frame_crumbling_sprite_size,
         )?;
-        self.renderer.draw_entity_batch(
-            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, true,
-            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
+        // Entity shadows use their dedicated shadow-colour pipeline, before the boat mask.
+        self.renderer.draw_frame_entity_pass_v1(
+            &native_frame_fields, super::gles2_native::NativeFrameEntityPassV1::Shadow,
+            &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
+            frame_glint_alpha, frame_glint_ticks, frame_nether_lighting,
+            &frame_end_portal_sprites, frame_shader_game_time, &frame_crumbling_sprite_size,
         )?;
         // BoatRenderer's WATER_MASK writes depth while masking every colour channel.
-        super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13],
-        )?;
-        self.renderer.draw_entity_batch(
-            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, true, false,
-            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
+        self.renderer.draw_frame_entity_pass_v1(
+            &native_frame_fields, super::gles2_native::NativeFrameEntityPassV1::WaterMask,
+            &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
+            frame_glint_alpha, frame_glint_ticks, frame_nether_lighting,
+            &frame_end_portal_sprites, frame_shader_game_time, &frame_crumbling_sprite_size,
         )?;
         // Match gfx.rs: lightning precedes EnergySwirlLayer and the ordinary
         // additive entity slice; lightning uses SRC_ALPHA/ONE with GEQUAL and does not write depth.
@@ -6047,24 +6053,18 @@ impl Runtime {
         // EnergySwirlLayer is a separate unlit ONE/ONE pass. Its packed origin
         // and size are preserved by the dedicated converter; the shared atlas
         // is sampled directly and the pass does not write depth.
-        if has_energy_swirl {
-            super::gles2_native::copy_entity_vertices_filtered_into(
-                &frame_entities, &[], &mut self.entity_scratch, &[34],
-            )?;
-            self.renderer.draw_entity_batch(
-                &self.entity_scratch, &native_mvp, &relative_origin,
-                &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks,
-                false, false, false, false, false, false, frame_nether_lighting,
-                &frame_end_portal_sprites, frame_shader_game_time,
-            )?;
-        }
-        // Ordinary additive entities follow the vanilla energy-swirl pass.
-        super::gles2_native::copy_entity_vertices_into(
-            &frame_additive, &frame_dynamic_lights, &mut self.entity_scratch,
+        self.renderer.draw_frame_entity_pass_v1(
+            &native_frame_fields, super::gles2_native::NativeFrameEntityPassV1::EnergySwirl,
+            &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
+            frame_glint_alpha, frame_glint_ticks, frame_nether_lighting,
+            &frame_end_portal_sprites, frame_shader_game_time, &frame_crumbling_sprite_size,
         )?;
-        self.renderer.draw_entity_batch(
-            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, true, false, false, false, false,
-            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
+        // Ordinary additive entities follow the vanilla energy-swirl pass.
+        self.renderer.draw_frame_entity_pass_v1(
+            &native_frame_fields, super::gles2_native::NativeFrameEntityPassV1::Additive,
+            &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
+            frame_glint_alpha, frame_glint_ticks, frame_nether_lighting,
+            &frame_end_portal_sprites, frame_shader_game_time, &frame_crumbling_sprite_size,
         )?;
         // gfx.rs's ordinary outline and debug passes follow opaque world draws
         // and precede translucent terrain. High contrast draws black secondary
@@ -6095,12 +6095,11 @@ impl Runtime {
         )?;
         self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;
         // Translucent-layer particles are intentionally late: they write depth after glass/water.
-        super::gles2_native::copy_entity_vertices_filtered_into(
-            &frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[15],
-        )?;
-        self.renderer.draw_entity_batch(
-            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
-            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
+        self.renderer.draw_frame_entity_pass_v1(
+            &native_frame_fields, super::gles2_native::NativeFrameEntityPassV1::TranslucentParticle,
+            &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
+            frame_glint_alpha, frame_glint_ticks, frame_nether_lighting,
+            &frame_end_portal_sprites, frame_shader_game_time, &frame_crumbling_sprite_size,
         )?;
         // LevelRenderer.executeClassicTransparency draws deferred outlines
         // after translucent terrain and translucent particles.
@@ -6120,15 +6119,12 @@ impl Runtime {
         }
         // Translucent breaking quads are deliberately after translucent terrain,
         // translucent particles and deferred outlines, immediately before clouds/weather.
-        if has_translucent_crumbling {
-            super::gles2_native::copy_entity_vertices_filtered_into(
-                &frame_entities, &[], &mut self.entity_scratch, &[12],
-            )?;
-            self.renderer.draw_crumbling_batch(
-                &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color,
-                &native_fog_range, &frame_crumbling_sprite_size, true,
-            )?;
-        }
+        self.renderer.draw_frame_entity_pass_v1(
+            &native_frame_fields, super::gles2_native::NativeFrameEntityPassV1::CrumblingTranslucent,
+            &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
+            frame_glint_alpha, frame_glint_ticks, frame_nether_lighting,
+            &frame_end_portal_sprites, frame_shader_game_time, &frame_crumbling_sprite_size,
+        )?;
         // gfx.rs::executeClassicTransparency: clouds follow translucent terrain,
         // translucent particles and deferred outlines, then rain/snow follows clouds.
         if let Some((uniform, white_uv)) = cloud_draw {
@@ -6154,25 +6150,22 @@ impl Runtime {
         }
         // Match LevelRenderer.executeSeeThrough: name tags/text are drawn over
         // the completed world with depth testing forced to ALWAYS and no writes.
-        super::gles2_native::copy_entity_vertices_into(
-            &frame_see_through, &frame_dynamic_lights, &mut self.entity_scratch,
-        )?;
-        self.renderer.draw_entity_batch(
-            &self.entity_scratch, &native_mvp, &relative_origin, &native_fog_color, &native_fog_range, frame_glint_alpha, frame_glint_ticks, false, true, false, false, false,
-            false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
+        self.renderer.draw_frame_entity_pass_v1(
+            &native_frame_fields, super::gles2_native::NativeFrameEntityPassV1::SeeThrough,
+            &native_mvp, &relative_origin, &native_fog_color, &native_fog_range,
+            frame_glint_alpha, frame_glint_ticks, frame_nether_lighting,
+            &frame_end_portal_sprites, frame_shader_game_time, &frame_crumbling_sprite_size,
         )?;
         // GameRenderer.render3dHud: the hand is camera-relative, uses its own
-        // hudFov projection with bob, clears reversed-Z depth to zero, and has
-        // no world fog. Its original vertex light/glint data is already baked.
-        if !frame_hand.is_empty() {
-            super::gles2_native::copy_entity_vertices_into(
-                &frame_hand, &[], &mut self.entity_scratch,
-            )?;
+        // hudFov projection with bob and clears reversed-Z depth to zero. The
+        // hand shader still receives frame fog and field-44 dynamic lighting.
+        if native_frame_fields.field(54)?.element_count > 0 {
             self.renderer.clear_depth_for_hand()?;
-            self.renderer.draw_entity_batch(
-                &self.entity_scratch, &hand_mvp, &relative_origin, &[0.0; 4], &[0.0; 4],
-                frame_glint_alpha, frame_glint_ticks, false, false, false, false, false,
-                false, frame_nether_lighting, &frame_end_portal_sprites, frame_shader_game_time,
+            self.renderer.draw_frame_entity_pass_v1(
+                &native_frame_fields, super::gles2_native::NativeFrameEntityPassV1::Hand,
+                &hand_mvp, &relative_origin, &native_fog_color, &native_fog_range,
+                frame_glint_alpha, frame_glint_ticks, frame_nether_lighting,
+                &frame_end_portal_sprites, frame_shader_game_time, &frame_crumbling_sprite_size,
             )?;
         }
         // Horizon's glowing-entity silhouette/Sobel/blur/composite follows the

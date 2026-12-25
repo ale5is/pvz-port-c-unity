@@ -74,6 +74,49 @@ void test_default_quad_conversion_and_dynamic_lighting() {
     assert(output[0].glint_uv[0] == 0.125f && output[0].glint_uv[1] == 0.875f);
 }
 
+void test_end_portal_default_batch_suppresses_dynamic_and_packed_light() {
+    // Overlay 9/10 stay in the vanilla default material batch. Their source
+    // metadata is canonically zero, and a nearby field-44 light must not leak
+    // into the End Portal shader's zero-light inputs.
+    std::array<std::uint8_t, 16> lights{};
+    put_f32(lights.data(), 0, 0.0f);
+    put_f32(lights.data(), 4, 1.0f);
+    put_f32(lights.data(), 8, 2.0f);
+    put_f32(lights.data(), 12, 12.0f);
+    FrameEntityDecodeContextV1 context{};
+    assert(prepare_frame_entity_decode_context_v1(lights.data(), lights.size(), 1,
+        &context) == FrameEntityDecodeError::Ok);
+    const std::uint16_t default_overlays[] = {0u, 1u, 5u, 6u, 7u, 8u, 9u, 10u,
+        16u, 17u, 18u, 19u, 20u, 21u, 22u, 23u, 24u, 25u, 26u, 27u, 28u, 29u, 30u, 31u, 36u};
+    std::array<FrameEntityVertexV1Native, 6> output{};
+    bool included = false;
+
+    for (const auto overlay : {9u, 10u}) {
+        auto portal = make_quad(overlay, 0u, 0u);
+        for (std::size_t vertex = 0; vertex < 4; ++vertex) {
+            auto* record = portal.data() + vertex * 44u;
+            put_f32(record, 12u, 0.0f);
+            put_f32(record, 16u, 0.0f);
+            put_f32(record, 36u, 0.0f);
+            put_f32(record, 40u, 0.0f);
+            record[32] = record[33] = record[34] = record[35] = 0;
+        }
+        assert(decode_frame_entity_quad_v1(portal.data(), portal.size(), 0, context,
+            default_overlays, std::size(default_overlays), &output, &included) == FrameEntityDecodeError::Ok);
+        assert(included);
+        for (const auto& vertex : output) {
+            assert(vertex.light[0] == 0u);
+            assert(vertex.light[1] == 0u);
+        }
+    }
+
+    auto ordinary = make_quad(0u, 0xffffffffu, 0x00005030u);
+    assert(decode_frame_entity_quad_v1(ordinary.data(), ordinary.size(), 0, context,
+        default_overlays, std::size(default_overlays), &output, &included) == FrameEntityDecodeError::Ok);
+    assert(included);
+    assert(output[0].light[1] > 0u);
+}
+
 void test_overlay_filter_omits_without_allocating_or_emitting() {
     auto bytes = make_quad();
     const std::uint16_t filter[] = {35u};
@@ -234,10 +277,20 @@ void test_multi_quad_indexing_and_fixed_light_context_capacity() {
     assert(prepare_frame_entity_decode_context_v1(nullptr, 0, 0, &context) == FrameEntityDecodeError::Ok);
     assert(context.dynamic_light_count == 0);
 }
+
+void test_energy_swirl_axis_matches_float_renderer_rounding() {
+    // The GLES2 draw shader contract unpacks in float and lrounds the pixel
+    // origin/extent. Double-precision preflight used to accept the first case
+    // even though the draw path rounded its origin to 512 and rejected it.
+    assert(!frame_entity_energy_axis_fits(65471u, 128u, 512u));
+    assert(frame_entity_energy_axis_fits(65470u, 128u, 512u));
+    assert(frame_entity_energy_axis_fits(0u, 128u, 512u));
+}
 } // namespace
 
 int main() {
     test_default_quad_conversion_and_dynamic_lighting();
+    test_end_portal_default_batch_suppresses_dynamic_and_packed_light();
     test_overlay_filter_omits_without_allocating_or_emitting();
     test_beacon_packed_uv_metadata_is_preserved();
     test_beacon_rejects_zero_range_overflow_and_mixed_quad_payloads();
@@ -245,5 +298,6 @@ int main() {
     test_energy_swirl_requires_dedicated_unlit_metadata();
     test_malformed_quad_and_light_inputs_fail_closed();
     test_multi_quad_indexing_and_fixed_light_context_capacity();
+    test_energy_swirl_axis_matches_float_renderer_rounding();
     return 0;
 }
