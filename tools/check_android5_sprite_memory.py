@@ -44,7 +44,7 @@ def main() -> None:
             and "android5_gui_atlas_byte_budget_accepts_4096_square" in hud
             and "android5_gui_atlas_budget_rejects_oversized_and_overflowing_dimensions" in hud
             and 'assert!(largest.to_string().contains("byte size overflow"));' in hud
-            and "Check RGBA byte multiplication overflow on both 32-bit and 64-bit hosts" in hud
+            and "Check RGBA byte multiplication overflow on both 32-bit and 64-bit hosts" in android5_patch
             and "android5_pinned_26_3_hud_atlas_dimensions" in hud
             and '#[ignore = "requires the prepared pinned Minecraft 26.3 resource tree"]' in hud
             and "HORIZON_ANDROID5_HUD_ATLAS_RESOURCES" in hud
