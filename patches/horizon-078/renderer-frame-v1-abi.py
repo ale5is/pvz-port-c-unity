@@ -2479,6 +2479,8 @@ fn align_wire_offset(total: usize) -> Result<usize, FrameError> {{
 
 #[cfg(any(target_os = "android", test))]
 fn hud_payload_len(hud: &crate::hud::HudBatch) -> Result<usize, FrameError> {{
+    // `inline_profiles` is CPU-only skin-resolution metadata. Game::hud resolves it
+    // before Frame creation; the wire carries the resulting vertices and glyph patches.
     if !hud.scale.is_finite() || !hud.width.is_finite() || !hud.height.is_finite() ||
         !hud.glint_alpha.is_finite() || !hud.game_time.is_finite() ||
         !hud.end_portal.game_time.is_finite() || hud.end_portal.sprites.iter().flatten().any(|value| !value.is_finite()) {{
@@ -3527,6 +3529,8 @@ mod tests {{
         writer.finish().unwrap();
         assert_eq!(direct, encoded, "direct HUD nested writer changed the legacy wire bytes");
         let decoded = decode_hud_batch_payload(&encoded).unwrap();
+        // Profile requests are resolved by Game::hud before serialization and are not wire data.
+        assert!(decoded.inline_profiles.is_empty());
 
         assert_eq!((decoded.scale, decoded.width, decoded.height), (2.0, 320.0, 240.0));
         assert_eq!(decoded.glint_alpha, 0.625);
