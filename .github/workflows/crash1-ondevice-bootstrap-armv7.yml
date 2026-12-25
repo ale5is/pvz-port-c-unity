@@ -19,6 +19,8 @@ on:
       - 'ports/crash-android5/scripts/patch_lld_android_elf_only.py'
       - 'ports/crash-android5/tests/android5-module-fixture.c'
       - 'ports/crash-android5/tests/android5-module-loader-smoke.c'
+      - 'ports/crash-android5/tests/android_gles2_egl_smoke.c'
+      - 'ports/crash-android5/scripts/run_android_gles2_smoke.sh'
   workflow_dispatch:
   workflow_call:
 
