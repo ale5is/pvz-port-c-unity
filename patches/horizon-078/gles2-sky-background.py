@@ -149,9 +149,11 @@ rt = once(rt, "        if frame_end_sky && !frame_sky_blocked {",
 celestial_gate = "        if !frame_sky_blocked && !frame_celestial.is_empty() {"
 celestial_gate_with_water = "        if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty() {"
 native_celestial_gate = "        let draw_celestial = !frame_underwater && !frame_sky_blocked"
+native_celestial_if_gate = "        if !frame_underwater && !frame_sky_blocked\n            && native_frame_fields.field(52)?.element_count > 0"
 if celestial_gate in rt:
     rt = once(rt, celestial_gate, celestial_gate_with_water, "underwater celestial visibility")
-elif native_celestial_gate in rt and "NativeFrameEntityPassV1::Celestial" in rt:
+elif ((native_celestial_gate in rt or native_celestial_if_gate in rt)
+      and "NativeFrameEntityPassV1::Celestial" in rt):
     # Native Frame v1 owns the celestial draw. The existing bool is the
     # pre-clear/submit gate; do not resurrect the removed Rust Vec batch.
     pass

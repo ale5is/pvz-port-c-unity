@@ -141,11 +141,13 @@ def make_fixture(root):
         if frame_end_sky && !frame_underwater && !frame_sky_blocked {
             self.draw_end_sky(uv, &native_mvp)?;
         }
-        let draw_celestial = !frame_underwater && !frame_sky_blocked
-            && native_frame_fields.field(52)?.element_count() > 0;
-        self.renderer.draw_frame_entity_pass_v1(
-            &native_frame_fields, NativeFrameEntityPassV1::Celestial, &native_mvp,
-        )?;
+        if !frame_underwater && !frame_sky_blocked
+            && native_frame_fields.field(52)?.element_count > 0
+        {
+            self.renderer.draw_frame_entity_pass_v1(
+                &native_frame_fields, NativeFrameEntityPassV1::Celestial, &native_mvp,
+            )?;
+        }
         // Match Horizon's entity ordering around the opaque and translucent terrain passes.
         self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_detail_distance, true, false)?;
     }
@@ -186,7 +188,8 @@ def check_fixture():
                        "let draw_vanilla_sky = frame_skybox && !frame_underwater && !frame_sky_blocked && !frame_end_sky",
                        "let draw_dark_disc = frame_dark_disc",
                        "if frame_end_sky && !frame_underwater && !frame_sky_blocked",
-                       "let draw_celestial = !frame_underwater && !frame_sky_blocked",
+                       "if !frame_underwater && !frame_sky_blocked",
+                       "native_frame_fields.field(52)?.element_count > 0",
                        "NativeFrameEntityPassV1::Celestial",
                        "gles2_sunrise_fan_normals", "frame_view.view.inverse()",
                        "let sky_fog_end = frame_fog_data.map_or(frame_distance.min(512.0), |fog| fog.sky_end)",
