@@ -55,6 +55,9 @@ require("set(PS1_RENDERER_SOURCE src/gpu/renderer_android.cpp)" in runtime_cmake
 require('OUTPUT_NAME main' in runtime_cmake, "Android runtime exports libmain.so")
 require('SDL_HINT_RENDER_DRIVER, "opengles2"' in renderer,
         "Android renderer explicitly selects GLES2")
+require("SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC" in renderer and
+        "SDL_RenderPresent(renderer_)" in renderer,
+        "Android renderer uses accelerated GLES2 presentation")
 require("SDL_GetRendererInfo(renderer_, &info)" in renderer,
         "Android renderer validates the selected SDL backend")
 
