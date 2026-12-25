@@ -165,7 +165,7 @@ for marker in (
 ):
     if marker not in frame_abi_patcher:
         raise SystemExit(f"Frame v1 generator is missing architecture-specific ABI layout: {marker}")
-encoder_start = frame_abi_patcher.find("pub fn encode_frame(")
+encoder_start = frame_abi_patcher.find("pub fn encode_frame<'frame, 'data: 'frame>(")
 encoder_end = frame_abi_patcher.find("FrameArena::new(", encoder_start)
 if encoder_start < 0 or encoder_end < 0:
     raise SystemExit("Frame v1 source encoder body is missing or unterminated")
@@ -178,8 +178,9 @@ direct_ids = [int(value) for value in re.findall(r"OwnedFrameField::new\((\d+),"
 borrowed_ids = [int(value) for value in re.findall(r"push_frame_bytes\(&mut fields, &mut accumulated_payload_bytes, (\d+),", encoder)]
 generated_ids = [int(value) for value in re.findall(r"push_frame_generated\(&mut fields, &mut accumulated_payload_bytes, (\d+),", encoder)]
 generated_payload_ids = [int(value) for value in re.findall(r"push_frame_generated_payload\(\s*&mut fields, &mut accumulated_payload_bytes, (\d+),", encoder)]
+borrowed_vertex_ids = [int(value) for value in re.findall(r"push_frame_entity_vertices\(&mut fields, &mut accumulated_payload_bytes, (\d+),", encoder)]
 loop_ids = [int(value) for value in re.findall(r"\((\d+)(?:u32)?,\s*frame\.\w+\)", encoder)]
-encoded_ids = direct_ids + borrowed_ids + generated_ids + generated_payload_ids + loop_ids
+encoded_ids = direct_ids + borrowed_ids + generated_ids + generated_payload_ids + borrowed_vertex_ids + loop_ids
 if sorted(encoded_ids) != list(range(1, 72)) or len(encoded_ids) != 71:
     missing = sorted(set(range(1, 72)) - set(encoded_ids))
     duplicates = sorted({value for value in encoded_ids if encoded_ids.count(value) > 1})
@@ -197,9 +198,12 @@ for marker in (
     "native_fields.as_mut_ptr()",
     "pub(crate) struct NativeFrameFieldViews<'frame>",
     "std::marker::PhantomData<&'frame horizon_client_render::gles2_frame_v1::PavoGles2FrameV1>",
-    "native_frame_fields.field(39)?",
-    "native_frame_fields.field(49)?",
-    "native_frame_fields.field(50)?",
+    "native_frame_fields.field(40)?, &mut self.glowing_scratch",
+    "NativeFrameEntityPassV1::Default",
+    "NativeFrameEntityPassV1::SeeThrough",
+    "NativeFrameEntityPassV1::Celestial",
+    "NativeFrameEntityPassV1::Hand",
+    "prepare_frame_crumbling_atlas_v1(&native_frame_fields)?",
     "native_frame_fields.field(44)?",
     "native_frame_fields.field(36)?",
     "native_frame_fields.field(37)?",
@@ -298,7 +302,7 @@ for marker in (
     "48 => validate_lightning_arena(bytes)",
     "58 => validate_border_arena(bytes)",
     "71 => validate_post_arena(bytes)",
-    "pub fn encode_frame(",
+    "pub fn encode_frame<'frame, 'data: 'frame>(",
     "fn encode_hud(",
     "fn encode_clouds(",
     "fn encode_lightning(",
@@ -308,7 +312,15 @@ for marker in (
     "push_frame_generated_payload(\n        &mut fields, &mut accumulated_payload_bytes, 35, 1, hud_payload_len(frame.hud)?",
     "encode_hud_batch_into(out, frame.hud)",
     "push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 53, star_count, &star_bytes[..star_count as usize * 68])?;",
-    "push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 54, frame.hand.len(), 44, |out| {",
+    "push_frame_entity_vertices(&mut fields, &mut accumulated_payload_bytes, 54, frame.hand)?;",
+    "fn write_borrowed_vertices(",
+    "borrowed_vertices: [Option<&'frame [crate::mesher::Vertex]>; FIELD_COUNT]",
+    "size_of::<crate::mesher::Vertex>() == 44 && align_of::<crate::mesher::Vertex>() == 4",
+    "fn finish_frame_layout(",
+    "logical_payload_bytes.checked_add(descriptor_bytes)",
+    "fn borrowed_entity_fields_keep_original_pointers_without_payload_storage()",
+    "fn borrowed_entity_payloads_still_consume_the_logical_aggregate_budget()",
+    "fn encode_frame_return_type_keeps_borrowed_slices_inside_the_frame_borrow()",
     "push_frame_generated_payload(\n        &mut fields, &mut accumulated_payload_bytes, 71, 1, post_payload_len(&frame.post_effects)?",
     "encode_post_effects_into(out, &frame.post_effects, post_root_token)",
     "FrameArena::new(window_generation, frame_id, drawable_width, drawable_height, fields)",

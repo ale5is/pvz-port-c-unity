@@ -161,13 +161,23 @@ impl OwnedFrameField {
 #[derive(Clone, Copy, Default)]
 struct AlignedBytes([u8; 8]);
 
-pub struct FrameArena {
+pub struct FrameArena<'frame> {
     _storage: Vec<AlignedBytes>,
     fields: Vec<PavoFrameFieldV1>,
     descriptor: PavoGles2FrameV1,
+    // Retain the exact source slices for every externally borrowed entity batch.
+    // These references make the raw descriptor pointers unescapable past 'frame.
+    borrowed_vertices: [Option<&'frame [crate::mesher::Vertex]>; FIELD_COUNT],
     #[cfg(test)]
     offsets: [usize; FIELD_COUNT],
+    #[cfg(test)]
+    wire_offsets: [usize; FIELD_COUNT],
 }
+
+#[cfg(all(any(target_os = "android", test), target_endian = "little"))]
+const _: () = assert!(
+    size_of::<crate::mesher::Vertex>() == 44 && align_of::<crate::mesher::Vertex>() == 4
+);
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -584,7 +594,7 @@ fn validate_screen_quads(bytes: &[u8]) -> Result<(), FrameError> {
     Ok(())
 }
 
-impl FrameArena {
+impl<'frame> FrameArena<'frame> {
     /// Builds an ABI packet from already encoded field payloads.
     ///
     /// This validates descriptor shape, field order, strides, alignment, memory
@@ -624,6 +634,7 @@ impl FrameArena {
         // Fixed-size stack bookkeeping avoids a separate heap allocation before the
         // aggregate budget has been checked.
         let mut offsets = [0usize; FIELD_COUNT];
+        let mut wire_offsets = [0usize; FIELD_COUNT];
         let mut total = 0usize;
         for (index, payload) in payloads.iter().enumerate() {
             let id = index as u32 + 1;
@@ -661,6 +672,7 @@ impl FrameArena {
             }
             total = total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;
             offsets[index] = total;
+            wire_offsets[index] = total;
             total = total.checked_add(payload.bytes.len()).ok_or(FrameError::FrameTooLarge)?;
         }
 
@@ -742,7 +754,9 @@ impl FrameArena {
         };
         Ok(Self {
             _storage: storage, fields, descriptor,
+            borrowed_vertices: [None; FIELD_COUNT],
             #[cfg(test)] offsets,
+            #[cfg(test)] wire_offsets,
         })
     }
 
@@ -761,7 +775,34 @@ impl FrameArena {
         output.write_all(&self.descriptor.drawable_width.to_le_bytes())?;
         output.write_all(&self.descriptor.drawable_height.to_le_bytes())?;
         output.write_all(&self.descriptor.frame_flags.to_le_bytes())?;
-        let storage_bytes = u32::try_from(self._storage.len() * size_of::<AlignedBytes>())
+        let fixture_storage_bytes = self.fields.iter().enumerate().try_fold(0usize, |end, (index, field)| {
+            let start = self.wire_offsets[index];
+            let next = start.checked_add(field.payload.payload_bytes as usize)
+                .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "fixture storage overflow"))?;
+            Ok::<usize, std::io::Error>(end.max(next))
+        })?;
+        let fixture_storage_bytes = fixture_storage_bytes.checked_add(7)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "fixture storage overflow"))? & !7;
+        let mut fixture_storage = vec![0u8; fixture_storage_bytes];
+        for (index, field) in self.fields.iter().enumerate() {
+            let length = field.payload.payload_bytes as usize;
+            if length == 0 { continue; }
+            let destination = self.wire_offsets[index];
+            if let Some(vertices) = self.borrowed_vertices[index] {
+                let source = bytemuck::cast_slice(vertices);
+                if source.len() != length {
+                    return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "borrowed fixture length mismatch"));
+                }
+                fixture_storage[destination..destination + length].copy_from_slice(source);
+            } else {
+                for byte_index in 0..length {
+                    let absolute = self.offsets[index].checked_add(byte_index)
+                        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "fixture storage overflow"))?;
+                    fixture_storage[destination + byte_index] = self._storage[absolute / 8].0[absolute % 8];
+                }
+            }
+        }
+        let storage_bytes = u32::try_from(fixture_storage.len())
             .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "fixture storage too large"))?;
         output.write_all(&storage_bytes.to_le_bytes())?;
         output.write_all(&(FIELD_COUNT as u32).to_le_bytes())?;
@@ -772,12 +813,12 @@ impl FrameArena {
                 field.payload.element_count,
                 field.payload.element_stride,
                 field.payload.payload_bytes,
-                self.offsets[index] as u32,
+                self.wire_offsets[index] as u32,
             ] {
                 output.write_all(&value.to_le_bytes())?;
             }
         }
-        for chunk in &self._storage { output.write_all(&chunk.0)?; }
+        output.write_all(&fixture_storage)?;
         Ok(())
     }
 
@@ -1016,6 +1057,30 @@ fn push_frame_bytes<S: FrameFieldSink>(
 }
 
 #[cfg(any(target_os = "android", test))]
+fn push_frame_entity_vertices<S: FrameFieldSink>(
+    fields: &mut S, total_payload_bytes: &mut usize, field_id: u32,
+    vertices: &[crate::mesher::Vertex],
+) -> Result<(), FrameError> {
+    let _count = checked_wire_count(vertices.len())?;
+    if vertices.len() % 4 != 0 { return Err(FrameError::InvalidCount); }
+    let payload_bytes = checked_wire_bytes(vertices.len(), 44)?;
+    let next_total = preflight_frame_payload(*total_payload_bytes, payload_bytes)?;
+    #[cfg(target_endian = "little")]
+    fields.push_borrowed_vertices(field_id, vertices)?;
+    #[cfg(not(target_endian = "little"))]
+    fields.push_generated(field_id, _count, payload_bytes, |out| {
+        for vertex in vertices {
+            let mut destination = [0u8; 44];
+            encode_frame_vertex_into(&mut destination, vertex)?;
+            out.write(&destination)?;
+        }
+        Ok(())
+    })?;
+    *total_payload_bytes = next_total;
+    Ok(())
+}
+
+#[cfg(any(target_os = "android", test))]
 fn append_stack_bytes(destination: &mut [u8], offset: &mut usize, bytes: &[u8]) -> Result<(), FrameError> {
     let end = (*offset).checked_add(bytes.len()).ok_or(FrameError::InvalidStride)?;
     let target = destination.get_mut(*offset..end).ok_or(FrameError::InvalidStride)?;
@@ -1123,7 +1188,6 @@ fn encode_hud(frame: &crate::gfx::Frame<'_>) -> Result<Vec<u8>, FrameError> {
 
 #[cfg(test)]
 fn encode_hud_batch(hud: &crate::hud::HudBatch) -> Result<Vec<u8>, FrameError> {
-    if !hud.inline_profiles.is_empty() { return Err(FrameError::InvalidCount); }
     let mut arena = NestedArenaBuilder::with_header(&[0u8; 84])?;
 
     let vertex_count = checked_wire_count(hud.vertices.len())?;
@@ -2059,6 +2123,8 @@ fn preflight_dynamic_light_count(count: usize) -> Result<(), FrameError> {
 struct FrameFieldLayout {
     element_count: u32,
     payload_bytes: usize,
+    borrowed: bool,
+    wire_offset: usize,
     offset: usize,
 }
 
@@ -2071,7 +2137,7 @@ struct FrameLayout {
 }
 
 #[cfg(any(target_os = "android", test))]
-struct FrameArenaWriter {
+struct FrameArenaWriter<'frame> {
     window_generation: u32,
     frame_id: u64,
     drawable_width: u32,
@@ -2079,6 +2145,7 @@ struct FrameArenaWriter {
     layout: FrameLayout,
     storage: Vec<AlignedBytes>,
     fields: Vec<PavoFrameFieldV1>,
+    borrowed_vertices: [Option<&'frame [crate::mesher::Vertex]>; FIELD_COUNT],
     next_field: usize,
 }
 
@@ -2165,7 +2232,13 @@ fn validate_frame_field_metadata(
     if element_count != expected.element_count { return Err(FrameError::InvalidCount); }
     if payload_bytes != expected.payload_bytes { return Err(FrameError::InvalidStride); }
     if payload_bytes as u64 > MAX_FIELD_BYTES { return Err(FrameError::FieldTooLarge); }
-    if expected.offset % 8 != 0 { return Err(FrameError::MisalignedPayload); }
+    if expected.borrowed {
+        if ![39u32, 40, 49, 50, 51, 52, 54].contains(&field_id) || expected.offset != 0 {
+            return Err(FrameError::MisalignedPayload);
+        }
+    } else if expected.offset % 8 != 0 {
+        return Err(FrameError::MisalignedPayload);
+    }
     if field_id == 56 && element_count as usize > MAX_SCREEN_QUADS { return Err(FrameError::InvalidCount); }
     let is_collection = EMPTY_COLLECTION_IDS.contains(&field_id);
     if FIELD_OPTIONAL[index] && element_count > 1 { return Err(FrameError::InvalidCount); }
@@ -2182,6 +2255,9 @@ fn validate_frame_field_metadata(
         return Err(FrameError::NullPayload);
     }
     if element_count == 0 && payload_bytes != 0 { return Err(FrameError::InvalidCount); }
+    if [39u32, 40, 42, 49, 50, 51, 52, 54].contains(&field_id) && element_count % 4 != 0 {
+        return Err(FrameError::InvalidCount);
+    }
     Ok(())
 }
 
@@ -2236,6 +2312,12 @@ trait FrameFieldSink {
     fn push_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8]) -> Result<(), FrameError> {
         self.push_field(OwnedFrameField::new(field_id, element_count, bytes.to_vec())?)
     }
+    fn push_borrowed_vertices(
+        &mut self, field_id: u32, vertices: &[crate::mesher::Vertex],
+    ) -> Result<(), FrameError> {
+        let count = checked_wire_count(vertices.len())?;
+        self.push_bytes(field_id, count, bytemuck::cast_slice(vertices))
+    }
     fn push_generated<F>(
         &mut self, field_id: u32, element_count: u32, payload_bytes: usize, fill: F,
     ) -> Result<(), FrameError>
@@ -2249,6 +2331,11 @@ impl<T: FrameFieldSink + ?Sized> FrameFieldSink for &mut T {
     }
     fn push_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8]) -> Result<(), FrameError> {
         (**self).push_bytes(field_id, element_count, bytes)
+    }
+    fn push_borrowed_vertices(
+        &mut self, field_id: u32, vertices: &[crate::mesher::Vertex],
+    ) -> Result<(), FrameError> {
+        (**self).push_borrowed_vertices(field_id, vertices)
     }
     fn push_generated<F>(
         &mut self, field_id: u32, element_count: u32, payload_bytes: usize, fill: F,
@@ -2279,16 +2366,18 @@ impl FrameFieldSink for Vec<OwnedFrameField> {
 }
 
 #[cfg(any(target_os = "android", test))]
-impl FrameArenaWriter {
-    fn new(
+impl<'frame> FrameArenaWriter<'frame> {
+    fn new_with_borrowed(
         layout: FrameLayout,
         window_generation: u32,
         frame_id: u64,
         drawable_width: u32,
         drawable_height: u32,
+        borrowed_vertices: [Option<&'frame [crate::mesher::Vertex]>; FIELD_COUNT],
     ) -> Result<Self, FrameError> {
-        Self::new_with_storage_gate(
-            layout, window_generation, frame_id, drawable_width, drawable_height, |_| Ok(())
+        Self::new_with_borrowed_storage_gate(
+            layout, window_generation, frame_id, drawable_width, drawable_height,
+            borrowed_vertices, |_| Ok(())
         )
     }
 
@@ -2298,6 +2387,22 @@ impl FrameArenaWriter {
         frame_id: u64,
         drawable_width: u32,
         drawable_height: u32,
+        before_payload_storage: F,
+    ) -> Result<Self, FrameError>
+    where F: FnOnce(usize) -> Result<(), FrameError>, {
+        Self::new_with_borrowed_storage_gate(
+            layout, window_generation, frame_id, drawable_width, drawable_height,
+            [None; FIELD_COUNT], before_payload_storage,
+        )
+    }
+
+    fn new_with_borrowed_storage_gate<F>(
+        layout: FrameLayout,
+        window_generation: u32,
+        frame_id: u64,
+        drawable_width: u32,
+        drawable_height: u32,
+        borrowed_vertices: [Option<&'frame [crate::mesher::Vertex]>; FIELD_COUNT],
         before_payload_storage: F,
     ) -> Result<Self, FrameError>
     where F: FnOnce(usize) -> Result<(), FrameError>, {
@@ -2318,8 +2423,10 @@ impl FrameArenaWriter {
         before_payload_storage(storage_len.checked_mul(size_of::<AlignedBytes>())
             .ok_or(FrameError::FrameTooLarge)?)?;
         let mut storage = Vec::new();
-        storage.try_reserve_exact(storage_len).map_err(|_| FrameError::FrameTooLarge)?;
-        storage.resize(storage_len, AlignedBytes::default());
+        if storage_len != 0 {
+            storage.try_reserve_exact(storage_len).map_err(|_| FrameError::FrameTooLarge)?;
+            storage.resize(storage_len, AlignedBytes::default());
+        }
 
         Ok(Self {
             window_generation,
@@ -2329,6 +2436,7 @@ impl FrameArenaWriter {
             layout,
             storage,
             fields,
+            borrowed_vertices,
             next_field: 0,
         })
     }
@@ -2343,6 +2451,46 @@ impl FrameArenaWriter {
         let expected_id = index as u32 + 1;
         if field_id != expected_id { return Err(FrameError::FieldOrder); }
         self.write_field_parts(field_id, FIELD_VALUE_TYPES[index], element_count, bytes)
+    }
+
+    fn write_borrowed_vertices(
+        &mut self, field_id: u32, vertices: &[crate::mesher::Vertex],
+    ) -> Result<(), FrameError> {
+        let index = self.next_field;
+        if index >= FIELD_COUNT { return Err(FrameError::BadFieldCount); }
+        let expected = self.layout.fields[index];
+        if !expected.borrowed || field_id != index as u32 + 1 ||
+            ![39u32, 40, 49, 50, 51, 52, 54].contains(&field_id) {
+            return Err(FrameError::FieldOrder);
+        }
+        let retained = self.borrowed_vertices[index].ok_or(FrameError::NullPayload)?;
+        if retained.as_ptr() != vertices.as_ptr() || retained.len() != vertices.len() {
+            return Err(FrameError::InvalidCount);
+        }
+        let count = checked_wire_count(vertices.len())?;
+        let bytes = bytemuck::cast_slice(vertices);
+        let payload_bytes = checked_wire_bytes(vertices.len(), 44)?;
+        validate_frame_field_metadata(
+            field_id, FIELD_VALUE_TYPES[index], count, payload_bytes, index, expected,
+        )?;
+        if bytes.len() != payload_bytes { return Err(FrameError::InvalidStride); }
+        validate_frame_field_content(field_id, FIELD_VALUE_TYPES[index], count, bytes)?;
+        if count != 0 && (vertices.as_ptr() as usize) & (align_of::<crate::mesher::Vertex>() - 1) != 0 {
+            return Err(FrameError::MisalignedPayload);
+        }
+        self.fields.push(PavoFrameFieldV1 {
+            field_id,
+            value_type: FIELD_VALUE_TYPES[index],
+            payload: PavoSliceV1 {
+                data: if count == 0 { ptr::null() } else { retained.as_ptr().cast::<c_void>() },
+                element_count: count,
+                element_stride: 44,
+                element_type: FIELD_VALUE_TYPES[index],
+                payload_bytes: u32::try_from(payload_bytes).map_err(|_| FrameError::FieldTooLarge)?,
+            },
+        });
+        self.next_field += 1;
+        Ok(())
     }
 
     fn write_field_generated<F>(
@@ -2422,7 +2570,7 @@ impl FrameArenaWriter {
         Ok(())
     }
 
-    fn finish(self) -> Result<FrameArena, FrameError> {
+    fn finish(self) -> Result<FrameArena<'frame>, FrameError> {
         if self.next_field != FIELD_COUNT || self.fields.len() != FIELD_COUNT {
             return Err(FrameError::BadFieldCount);
         }
@@ -2439,22 +2587,31 @@ impl FrameArenaWriter {
         };
         #[cfg(test)]
         let offsets = std::array::from_fn(|index| self.layout.fields[index].offset);
+        #[cfg(test)]
+        let wire_offsets = std::array::from_fn(|index| self.layout.fields[index].wire_offset);
         Ok(FrameArena {
             _storage: self.storage,
             fields: self.fields,
             descriptor,
+            borrowed_vertices: self.borrowed_vertices,
             #[cfg(test)] offsets,
+            #[cfg(test)] wire_offsets,
         })
     }
 }
 
 #[cfg(any(target_os = "android", test))]
-impl FrameFieldSink for FrameArenaWriter {
+impl FrameFieldSink for FrameArenaWriter<'_> {
     fn push_field(&mut self, field: OwnedFrameField) -> Result<(), FrameError> {
         self.write_field(field)
     }
     fn push_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8]) -> Result<(), FrameError> {
         self.write_field_bytes(field_id, element_count, bytes)
+    }
+    fn push_borrowed_vertices(
+        &mut self, field_id: u32, vertices: &[crate::mesher::Vertex],
+    ) -> Result<(), FrameError> {
+        self.write_borrowed_vertices(field_id, vertices)
     }
     fn push_generated<F>(
         &mut self, field_id: u32, element_count: u32, payload_bytes: usize, fill: F,
@@ -2481,7 +2638,8 @@ fn align_wire_offset(total: usize) -> Result<usize, FrameError> {
 
 #[cfg(any(target_os = "android", test))]
 fn hud_payload_len(hud: &crate::hud::HudBatch) -> Result<usize, FrameError> {
-    if !hud.inline_profiles.is_empty() { return Err(FrameError::InvalidCount); }
+    // `inline_profiles` is CPU-only skin-resolution metadata. Game::hud resolves it
+    // before Frame creation; the wire carries the resulting vertices and glyph patches.
     if !hud.scale.is_finite() || !hud.width.is_finite() || !hud.height.is_finite() ||
         !hud.glint_alpha.is_finite() || !hud.game_time.is_finite() ||
         !hud.end_portal.game_time.is_finite() || hud.end_portal.sprites.iter().flatten().any(|value| !value.is_finite()) {
@@ -2581,42 +2739,114 @@ fn post_payload_len(request: &crate::post_chain::Request<'_>) -> Result<usize, F
 
 #[cfg(any(target_os = "android", test))]
 fn add_frame_layout_field(
-    fields: &mut [FrameFieldLayout; FIELD_COUNT], total: &mut usize,
-    field_id: u32, element_count: usize, payload_bytes: usize,
+    fields: &mut [FrameFieldLayout; FIELD_COUNT], storage_total: &mut usize,
+    logical_total: &mut usize, field_id: u32, element_count: usize,
+    payload_bytes: usize, borrowed: bool,
 ) -> Result<(), FrameError> {
     if field_id == 0 || field_id as usize > FIELD_COUNT { return Err(FrameError::FieldOrder); }
     if payload_bytes as u64 > MAX_FIELD_BYTES { return Err(FrameError::FieldTooLarge); }
     let element_count = checked_wire_count(element_count)?;
-    let offset = total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;
-    let end = offset.checked_add(payload_bytes).ok_or(FrameError::FrameTooLarge)?;
-    fields[field_id as usize - 1] = FrameFieldLayout { element_count, payload_bytes, offset };
-    *total = end;
+    let logical_offset = logical_total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;
+    let logical_end = logical_offset.checked_add(payload_bytes).ok_or(FrameError::FrameTooLarge)?;
+    let offset = if borrowed {
+        0
+    } else {
+        let value = storage_total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;
+        *storage_total = value.checked_add(payload_bytes).ok_or(FrameError::FrameTooLarge)?;
+        value
+    };
+    fields[field_id as usize - 1] = FrameFieldLayout {
+        element_count, payload_bytes, borrowed, wire_offset: logical_offset, offset,
+    };
+    *logical_total = logical_end;
     Ok(())
 }
 
 #[cfg(any(target_os = "android", test))]
 fn add_fixed_frame_layout_field(
-    fields: &mut [FrameFieldLayout; FIELD_COUNT], total: &mut usize,
+    fields: &mut [FrameFieldLayout; FIELD_COUNT], storage_total: &mut usize,
+    logical_total: &mut usize,
     field_id: u32, element_count: usize,
 ) -> Result<(), FrameError> {
     if field_id == 0 { return Err(FrameError::FieldOrder); }
     let stride = *FIELD_STRIDES.get(field_id as usize - 1).ok_or(FrameError::FieldOrder)? as usize;
-    add_frame_layout_field(fields, total, field_id, element_count,
-        checked_wire_bytes(element_count, stride)?)
+    add_frame_layout_field(fields, storage_total, logical_total, field_id, element_count,
+        checked_wire_bytes(element_count, stride)?, false)
+}
+
+#[cfg(all(any(target_os = "android", test), target_endian = "little"))]
+fn add_borrowed_vertex_layout_field(
+    fields: &mut [FrameFieldLayout; FIELD_COUNT], storage_total: &mut usize,
+    logical_total: &mut usize, field_id: u32, vertices: &[crate::mesher::Vertex],
+) -> Result<(), FrameError> {
+    if ![39u32, 40, 49, 50, 51, 52, 54].contains(&field_id) {
+        return Err(FrameError::FieldOrder);
+    }
+    if vertices.len() % 4 != 0 { return Err(FrameError::InvalidCount); }
+    let count = checked_wire_count(vertices.len())? as usize;
+    let bytes = checked_wire_bytes(count, size_of::<crate::mesher::Vertex>())?;
+    if size_of::<crate::mesher::Vertex>() != 44 ||
+        align_of::<crate::mesher::Vertex>() != 4 ||
+        bytes != bytemuck::cast_slice::<crate::mesher::Vertex, u8>(vertices).len() {
+        return Err(FrameError::InvalidStride);
+    }
+    add_frame_layout_field(fields, storage_total, logical_total, field_id, count, bytes, true)
+}
+
+#[cfg(all(any(target_os = "android", test), not(target_endian = "little")))]
+fn add_borrowed_vertex_layout_field(
+    fields: &mut [FrameFieldLayout; FIELD_COUNT], storage_total: &mut usize,
+    logical_total: &mut usize, field_id: u32, vertices: &[crate::mesher::Vertex],
+) -> Result<(), FrameError> {
+    if vertices.len() % 4 != 0 { return Err(FrameError::InvalidCount); }
+    add_fixed_frame_layout_field(fields, storage_total, logical_total, field_id, vertices.len())
+}
+
+#[cfg(any(target_os = "android", test))]
+fn borrowed_vertex_fields<'frame, 'data: 'frame>(
+    frame: &'frame crate::gfx::Frame<'data>,
+) -> [Option<&'frame [crate::mesher::Vertex]>; FIELD_COUNT] {
+    let mut borrowed = [None; FIELD_COUNT];
+    #[cfg(target_endian = "little")]
+    {
+        borrowed[38] = Some(frame.entities);
+        borrowed[39] = Some(frame.glowing);
+        borrowed[48] = Some(frame.additive);
+        borrowed[49] = Some(frame.see_through);
+        borrowed[50] = Some(frame.shadow_only);
+        borrowed[51] = Some(frame.celestial);
+        borrowed[53] = Some(frame.hand);
+    }
+    borrowed
+}
+
+#[cfg(any(target_os = "android", test))]
+fn finish_frame_layout(
+    fields: [FrameFieldLayout; FIELD_COUNT], storage_total: usize, logical_total: usize,
+) -> Result<FrameLayout, FrameError> {
+    let storage_bytes = storage_total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;
+    let logical_payload_bytes = logical_total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;
+    let descriptor_bytes = size_of::<PavoFrameFieldV1>().checked_mul(FIELD_COUNT)
+        .ok_or(FrameError::FrameTooLarge)?
+        .checked_add(size_of::<PavoGles2FrameV1>()).ok_or(FrameError::FrameTooLarge)?;
+    let aggregate_bytes = logical_payload_bytes.checked_add(descriptor_bytes).ok_or(FrameError::FrameTooLarge)?;
+    if aggregate_bytes as u64 > MAX_FRAME_BYTES { return Err(FrameError::FrameTooLarge); }
+    Ok(FrameLayout { fields, storage_bytes, aggregate_bytes })
 }
 
 #[cfg(any(target_os = "android", test))]
 fn frame_layout_for_frame(frame: &crate::gfx::Frame<'_>) -> Result<FrameLayout, FrameError> {
     let mut fields = [FrameFieldLayout::default(); FIELD_COUNT];
-    let mut total = 0usize;
+    let mut storage_total = 0usize;
+    let mut logical_total = 0usize;
     macro_rules! fixed {
         ($id:expr, $count:expr) => {
-            add_fixed_frame_layout_field(&mut fields, &mut total, $id, $count)?;
+            add_fixed_frame_layout_field(&mut fields, &mut storage_total, &mut logical_total, $id, $count)?;
         };
     }
     macro_rules! custom {
         ($id:expr, $count:expr, $bytes:expr) => {
-            add_frame_layout_field(&mut fields, &mut total, $id, $count, $bytes)?;
+            add_frame_layout_field(&mut fields, &mut storage_total, &mut logical_total, $id, $count, $bytes, false)?;
         };
     }
 
@@ -2636,7 +2866,8 @@ fn frame_layout_for_frame(frame: &crate::gfx::Frame<'_>) -> Result<FrameLayout, 
     fixed!(34, frame.debug_crosshair.len());
     custom!(35, 1, hud_payload_len(frame.hud)?);
     fixed!(36, 1); fixed!(37, 1); fixed!(38, 1);
-    fixed!(39, frame.entities.len()); fixed!(40, frame.glowing.len());
+    add_borrowed_vertex_layout_field(&mut fields, &mut storage_total, &mut logical_total, 39, frame.entities)?;
+    add_borrowed_vertex_layout_field(&mut fields, &mut storage_total, &mut logical_total, 40, frame.glowing)?;
     fixed!(41, frame.entity_spans.len()); fixed!(42, frame.weather.len());
     preflight_dynamic_light_count(frame.dynamic_lights.len())?;
     fixed!(43, 1); fixed!(44, frame.dynamic_lights.len());
@@ -2647,9 +2878,12 @@ fn frame_layout_for_frame(frame: &crate::gfx::Frame<'_>) -> Result<FrameLayout, 
     let (cloud_count, cloud_bytes) = clouds_payload_layout(frame.clouds.as_ref())?;
     custom!(47, cloud_count, cloud_bytes);
     custom!(48, 1, lightning_payload_len(&frame.lightning)?);
-    fixed!(49, frame.additive.len()); fixed!(50, frame.see_through.len());
-    fixed!(51, frame.shadow_only.len()); fixed!(52, frame.celestial.len());
-    fixed!(53, usize::from(frame.stars.is_some())); fixed!(54, frame.hand.len());
+    add_borrowed_vertex_layout_field(&mut fields, &mut storage_total, &mut logical_total, 49, frame.additive)?;
+    add_borrowed_vertex_layout_field(&mut fields, &mut storage_total, &mut logical_total, 50, frame.see_through)?;
+    add_borrowed_vertex_layout_field(&mut fields, &mut storage_total, &mut logical_total, 51, frame.shadow_only)?;
+    add_borrowed_vertex_layout_field(&mut fields, &mut storage_total, &mut logical_total, 52, frame.celestial)?;
+    fixed!(53, usize::from(frame.stars.is_some()));
+    add_borrowed_vertex_layout_field(&mut fields, &mut storage_total, &mut logical_total, 54, frame.hand)?;
     fixed!(55, 1);
     if frame.screen.len() > MAX_SCREEN_QUADS { return Err(FrameError::InvalidCount); }
     fixed!(56, frame.screen.len()); fixed!(57, 1);
@@ -2660,17 +2894,11 @@ fn frame_layout_for_frame(frame: &crate::gfx::Frame<'_>) -> Result<FrameLayout, 
     fixed!(68, usize::from(frame.menu_blur.is_some())); fixed!(69, 1); fixed!(70, 1);
     custom!(71, 1, post_payload_len(&frame.post_effects)?);
 
-    let storage_bytes = total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;
-    let descriptor_bytes = size_of::<PavoFrameFieldV1>().checked_mul(FIELD_COUNT)
-        .ok_or(FrameError::FrameTooLarge)?
-        .checked_add(size_of::<PavoGles2FrameV1>()).ok_or(FrameError::FrameTooLarge)?;
-    let aggregate_bytes = storage_bytes.checked_add(descriptor_bytes).ok_or(FrameError::FrameTooLarge)?;
-    if aggregate_bytes as u64 > MAX_FRAME_BYTES { return Err(FrameError::FrameTooLarge); }
-    Ok(FrameLayout { fields, storage_bytes, aggregate_bytes })
+    finish_frame_layout(fields, storage_total, logical_total)
 }
 
 #[cfg(any(target_os = "android", test))]
-fn verify_frame_arena_layout(arena: &FrameArena, layout: &FrameLayout) -> Result<(), FrameError> {
+fn verify_frame_arena_layout(arena: &FrameArena<'_>, layout: &FrameLayout) -> Result<(), FrameError> {
     let actual_storage_bytes = arena._storage.len().checked_mul(size_of::<AlignedBytes>())
         .ok_or(FrameError::FrameTooLarge)?;
     if actual_storage_bytes != layout.storage_bytes || arena.fields.len() != FIELD_COUNT ||
@@ -2684,9 +2912,21 @@ fn verify_frame_arena_layout(arena: &FrameArena, layout: &FrameLayout) -> Result
             field.payload.payload_bytes as usize != expected.payload_bytes {
             return Err(FrameError::InvalidStride);
         }
-        if expected.element_count == 0 {
+        if expected.borrowed {
+            let borrowed = arena.borrowed_vertices[index].ok_or(FrameError::NullPayload)?;
+            if borrowed.len() != expected.element_count as usize {
+                return Err(FrameError::InvalidCount);
+            }
+            if expected.element_count == 0 {
+                if !field.payload.data.is_null() { return Err(FrameError::InvalidCount); }
+            } else if field.payload.data != borrowed.as_ptr().cast::<c_void>() ||
+                (field.payload.data as usize) & (align_of::<crate::mesher::Vertex>() - 1) != 0 {
+                return Err(FrameError::MisalignedPayload);
+            }
+        } else if expected.element_count == 0 {
             if !field.payload.data.is_null() { return Err(FrameError::InvalidCount); }
-        } else if (field.payload.data as usize).checked_sub(base) != Some(expected.offset) {
+        } else if (field.payload.data as usize).checked_sub(base) != Some(expected.offset) ||
+            (field.payload.data as usize) & 7 != 0 {
             return Err(FrameError::MisalignedPayload);
         }
     }
@@ -2694,22 +2934,23 @@ fn verify_frame_arena_layout(arena: &FrameArena, layout: &FrameLayout) -> Result
 }
 
 #[cfg(any(target_os = "android", test))]
-pub fn encode_frame(
-    frame: &crate::gfx::Frame<'_>,
+pub fn encode_frame<'frame, 'data: 'frame>(
+    frame: &'frame crate::gfx::Frame<'data>,
     window_generation: u32,
     frame_id: u64,
     drawable_width: u32,
     drawable_height: u32,
     post_root_token: u32,
-) -> Result<FrameArena, FrameError> {
+) -> Result<FrameArena<'frame>, FrameError> {
     // Reject aggregate over-budget frames before creating any field payload Vec.
     if drawable_width == 0 || drawable_height == 0 ||
         drawable_width > MAX_DRAWABLE_DIMENSION || drawable_height > MAX_DRAWABLE_DIMENSION {
         return Err(FrameError::InvalidDimensions);
     }
     let layout = frame_layout_for_frame(frame)?;
-    let mut writer = FrameArenaWriter::new(
+    let mut writer = FrameArenaWriter::new_with_borrowed(
         layout, window_generation, frame_id, drawable_width, drawable_height,
+        borrowed_vertex_fields(frame),
     )?;
     encode_frame_fields(frame, &mut writer, post_root_token)?;
     let arena = writer.finish()?;
@@ -2872,16 +3113,8 @@ fn encode_frame_fields<S: FrameFieldSink>(
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 37, 1, &frame.glint_ticks.to_le_bytes())?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 38, 1, &u32::from(frame.nether_lighting).to_le_bytes())?;
     // 39..46 entities, weather and dynamic lighting
-    for (id, vertices) in [(39u32, frame.entities), (40, frame.glowing)] {
-        push_frame_generated(&mut fields, &mut accumulated_payload_bytes, id, vertices.len(), 44, |out| {
-            for vertex in vertices {
-                let mut destination = [0u8; 44];
-                encode_frame_vertex_into(&mut destination, vertex)?;
-                out.write(&destination)?;
-            }
-            Ok(())
-        })?;
-    }
+    push_frame_entity_vertices(&mut fields, &mut accumulated_payload_bytes, 39, frame.entities)?;
+    push_frame_entity_vertices(&mut fields, &mut accumulated_payload_bytes, 40, frame.glowing)?;
     push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 41, frame.entity_spans.len(), 28, |out| {
         for span in frame.entity_spans {
             let mut destination = [0u8; 28];
@@ -2959,16 +3192,10 @@ fn encode_frame_fields<S: FrameFieldSink>(
         |out| encode_lightning_into(out, &frame.lightning),
     )?;
     // 49..55 entity render groups and hand FOV
-    for (id, vertices) in [(49u32, frame.additive), (50, frame.see_through), (51, frame.shadow_only), (52, frame.celestial)] {
-        push_frame_generated(&mut fields, &mut accumulated_payload_bytes, id, vertices.len(), 44, |out| {
-            for vertex in vertices {
-                let mut destination = [0u8; 44];
-                encode_frame_vertex_into(&mut destination, vertex)?;
-                out.write(&destination)?;
-            }
-            Ok(())
-        })?;
-    }
+    push_frame_entity_vertices(&mut fields, &mut accumulated_payload_bytes, 49, frame.additive)?;
+    push_frame_entity_vertices(&mut fields, &mut accumulated_payload_bytes, 50, frame.see_through)?;
+    push_frame_entity_vertices(&mut fields, &mut accumulated_payload_bytes, 51, frame.shadow_only)?;
+    push_frame_entity_vertices(&mut fields, &mut accumulated_payload_bytes, 52, frame.celestial)?;
     let mut star_bytes = [0u8; 68];
     let star_count = if let Some((matrix, brightness)) = frame.stars {
         let mut star_offset = 0usize;
@@ -2978,14 +3205,7 @@ fn encode_frame_fields<S: FrameFieldSink>(
         1u32
     } else { 0u32 };
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 53, star_count, &star_bytes[..star_count as usize * 68])?;
-    push_frame_generated(&mut fields, &mut accumulated_payload_bytes, 54, frame.hand.len(), 44, |out| {
-        for vertex in frame.hand {
-            let mut destination = [0u8; 44];
-            encode_frame_vertex_into(&mut destination, vertex)?;
-            out.write(&destination)?;
-        }
-        Ok(())
-    })?;
+    push_frame_entity_vertices(&mut fields, &mut accumulated_payload_bytes, 54, frame.hand)?;
     push_frame_bytes(&mut fields, &mut accumulated_payload_bytes, 55, 1, &frame.hand_fov_degrees.to_le_bytes())?;
     // 56 screen quads
     if frame.screen.len() > MAX_SCREEN_QUADS { return Err(FrameError::InvalidCount); }
@@ -3072,17 +3292,15 @@ fn encode_frame_legacy(
     drawable_width: u32,
     drawable_height: u32,
     post_root_token: u32,
-) -> Result<FrameArena, FrameError> {
+) -> Result<FrameArena<'static>, FrameError> {
     if drawable_width == 0 || drawable_height == 0 ||
         drawable_width > MAX_DRAWABLE_DIMENSION || drawable_height > MAX_DRAWABLE_DIMENSION {
         return Err(FrameError::InvalidDimensions);
     }
-    let layout = frame_layout_for_frame(frame)?;
     let mut fields = Vec::new();
     fields.try_reserve_exact(FIELD_COUNT).map_err(|_| FrameError::FrameTooLarge)?;
     encode_frame_fields(frame, &mut fields, post_root_token)?;
     let arena = FrameArena::new(window_generation, frame_id, drawable_width, drawable_height, fields)?;
-    verify_frame_arena_layout(&arena, &layout)?;
     Ok(arena)
 }
 
@@ -3195,6 +3413,133 @@ mod tests {
             "an allocation failure must report the exact preflighted request and return before arena allocation");
     }
 
+    #[cfg(target_endian = "little")]
+    #[test]
+    fn borrowed_entity_fields_keep_original_pointers_without_payload_storage() {
+        let vertex = crate::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 0, color: 0, light: 0,
+            normal: [0; 4], glint_uv: [0.0; 2],
+        };
+        let vertices = [vertex; 4];
+        for field_id in [39u32, 40, 49, 50, 51, 52, 54] {
+            let index = field_id as usize - 1;
+            let mut layouts = [FrameFieldLayout::default(); FIELD_COUNT];
+            layouts[index] = FrameFieldLayout {
+                element_count: 4, payload_bytes: 176, borrowed: true,
+                wire_offset: 0, offset: 0,
+            };
+            let descriptor_bytes = size_of::<PavoFrameFieldV1>() * FIELD_COUNT
+                + size_of::<PavoGles2FrameV1>();
+            let layout = FrameLayout {
+                fields: layouts, storage_bytes: 0,
+                aggregate_bytes: descriptor_bytes + 176,
+            };
+            let mut retained = [None; FIELD_COUNT];
+            retained[index] = Some(&vertices[..]);
+            let mut requested_storage = usize::MAX;
+            let mut writer = FrameArenaWriter::new_with_borrowed_storage_gate(
+                layout, 7, field_id as u64, 320, 240, retained,
+                |bytes| { requested_storage = bytes; Ok(()) },
+            ).unwrap();
+            assert_eq!(requested_storage, 0, "field {} must not reserve payload bytes", field_id);
+            assert_eq!(writer.storage.capacity(), 0, "field {} must not allocate arena storage", field_id);
+            writer.next_field = index;
+            let empty = PavoFrameFieldV1 {
+                field_id: 0, value_type: 0,
+                payload: PavoSliceV1 {
+                    data: ptr::null(), element_count: 0, element_stride: 0,
+                    element_type: 0, payload_bytes: 0,
+                },
+            };
+            writer.fields.resize(index, empty);
+            writer.write_borrowed_vertices(field_id, &vertices).unwrap();
+            let descriptor = writer.fields.last().unwrap();
+            assert_eq!(descriptor.payload.data, vertices.as_ptr().cast::<c_void>(),
+                "field {} must point to the original Frame slice", field_id);
+            assert_eq!(descriptor.payload.element_count, 4);
+            assert_eq!(descriptor.payload.element_stride, 44);
+            assert_eq!(descriptor.payload.payload_bytes, 176);
+            assert!(writer.storage.is_empty());
+        }
+    }
+
+    #[cfg(target_endian = "little")]
+    #[test]
+    fn borrowed_entity_fields_reject_mismatched_lengths_and_invalid_quad_counts() {
+        let vertex = crate::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 0, color: 0, light: 0,
+            normal: [0; 4], glint_uv: [0.0; 2],
+        };
+        let vertices = [vertex; 4];
+        let field_id = 39u32;
+        let index = field_id as usize - 1;
+        let descriptor_bytes = size_of::<PavoFrameFieldV1>() * FIELD_COUNT
+            + size_of::<PavoGles2FrameV1>();
+        let mut layouts = [FrameFieldLayout::default(); FIELD_COUNT];
+        layouts[index] = FrameFieldLayout {
+            element_count: 4, payload_bytes: 176, borrowed: true,
+            wire_offset: 0, offset: 0,
+        };
+        let layout = FrameLayout {
+            fields: layouts, storage_bytes: 0, aggregate_bytes: descriptor_bytes + 176,
+        };
+        let mut retained = [None; FIELD_COUNT];
+        retained[index] = Some(&vertices[..]);
+        let mut writer = FrameArenaWriter::new_with_borrowed(
+            layout, 7, 1, 320, 240, retained,
+        ).unwrap();
+        writer.next_field = index;
+        assert_eq!(writer.write_borrowed_vertices(field_id, &vertices[..3]), Err(FrameError::InvalidCount));
+        assert_eq!(writer.write_borrowed_vertices(field_id, &vertices), Ok(()));
+
+        let mut bad_layouts = [FrameFieldLayout::default(); FIELD_COUNT];
+        bad_layouts[index] = FrameFieldLayout {
+            element_count: 3, payload_bytes: 132, borrowed: true,
+            wire_offset: 0, offset: 0,
+        };
+        let bad_layout = FrameLayout {
+            fields: bad_layouts, storage_bytes: 0, aggregate_bytes: descriptor_bytes + 132,
+        };
+        let mut bad_retained = [None; FIELD_COUNT];
+        bad_retained[index] = Some(&vertices[..3]);
+        let mut bad_writer = FrameArenaWriter::new_with_borrowed(
+            bad_layout, 7, 2, 320, 240, bad_retained,
+        ).unwrap();
+        bad_writer.next_field = index;
+        assert_eq!(bad_writer.write_borrowed_vertices(field_id, &vertices[..3]), Err(FrameError::InvalidCount));
+        assert_eq!(checked_wire_bytes(usize::MAX, 44), Err(FrameError::FieldTooLarge));
+    }
+
+    #[cfg(target_endian = "little")]
+    #[test]
+    fn borrowed_entity_payloads_still_consume_the_logical_aggregate_budget() {
+        let vertex = crate::mesher::Vertex {
+            pos: [0.0; 3], uv: [0.0; 2], layer: 0, color: 0, light: 0,
+            normal: [0; 4], glint_uv: [0.0; 2],
+        };
+        let vertices = vec![vertex; 190_648];
+        let bytes = checked_wire_bytes(vertices.len(), 44).unwrap();
+        assert!(bytes as u64 <= MAX_FIELD_BYTES);
+        let mut fields = [FrameFieldLayout::default(); FIELD_COUNT];
+        let mut storage_total = 0usize;
+        let mut logical_total = 0usize;
+        add_borrowed_vertex_layout_field(&mut fields, &mut storage_total, &mut logical_total, 39, &vertices).unwrap();
+        add_borrowed_vertex_layout_field(&mut fields, &mut storage_total, &mut logical_total, 40, &vertices).unwrap();
+        assert_eq!(storage_total, 0, "borrowed entity payloads must not advance owned storage");
+        assert_eq!(logical_total, bytes * 2, "both borrowed payloads must remain in logical byte accounting");
+        assert_eq!(finish_frame_layout(fields, storage_total, logical_total).err(), Some(FrameError::FrameTooLarge));
+    }
+
+    #[test]
+    fn encode_frame_return_type_keeps_borrowed_slices_inside_the_frame_borrow() {
+        #[allow(dead_code)]
+        fn frame_lifetime<'frame, 'data: 'frame>(
+            frame: &'frame crate::gfx::Frame<'data>,
+        ) -> Result<FrameArena<'frame>, FrameError> {
+            encode_frame(frame, 1, 1, 320, 240, 1)
+        }
+    }
+
     #[test]
     fn composite_frame_layout_sizes_match_existing_wire_encoders() {
         let texture = (2u32, 2u32, vec![true, false, true, false]);
@@ -3298,13 +3643,25 @@ mod tests {
             [1.25f32, -2.5, 3.75, 4.0],
             [0.25, 0.5, 0.75, 1.0],
         ]];
-        let dynamic_lights = [[-1.5f32, 2.25, 3.75, 0.625]];
+        // Keep the cross-language fixture valid for the live GLES2 dynamic
+        // light contract (integer level 1..=15), not merely finite on the wire.
+        let dynamic_lights = [[-1.5f32, 2.25, 3.75, 12.0]];
         let emissive_layers = [[3u32, 9u32, 0u32, 0u32]];
-        let record_vertices: [crate::mesher::Vertex; 4] = std::array::from_fn(|_| crate::mesher::Vertex {
-            pos: [1.25, -2.5, 3.75], uv: [0.125, 0.875], layer: 7,
-            color: 0x1234_5678, light: 0x000f_00e0, normal: [-127, -1, 0, 127],
-            glint_uv: [0.25, 0.5],
-        });
+        let make_entity_vertices = |layer, color, light, normal, uv, glint_uv| -> [crate::mesher::Vertex; 4] {
+            std::array::from_fn(|_| crate::mesher::Vertex {
+                pos: [1.25, -2.5, 3.75], uv, layer, color, light, normal, glint_uv,
+            })
+        };
+        let record_vertices = make_entity_vertices(
+            7, 0x1234_5678, 0x000f_00e0, [-127, -1, 0, 127], [0.125, 0.875], [0.25, 0.5]);
+        let additive_vertices = make_entity_vertices(
+            2, 0x1234_5678, 0x000f_00e0, [-127, -1, 0, 127], [0.125, 0.875], [0.25, 0.5]);
+        let see_through_vertices = make_entity_vertices(
+            2, 0x1234_5678, 0x000f_00e0, [-127, -1, 0, 127], [0.125, 0.875], [0.25, 0.5]);
+        let celestial_vertices = make_entity_vertices(
+            2, 0x1234_5678, 0, [0, 0, 0, 0], [0.125, 0.875], [0.0, 0.0]);
+        let hand_vertices = make_entity_vertices(
+            7, 0x1234_5678, 0x000f_00e0, [-127, -1, 0, 127], [0.125, 0.875], [0.25, 0.5]);
         let debug_records = [[1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]];
         let entity_spans = [crate::gfx::pack_draw::EntitySpan {
             start: 0, stage: 5, id: 42, translucent: true, hidden: false, player: true, emissive: true,
@@ -3382,11 +3739,12 @@ mod tests {
             entities: &record_vertices, glowing: &record_vertices, entity_spans: &entity_spans, weather: &weather_records,
             weather_time: crate::weather::Time { values: [11.0, 12.0, 13.0, 14.0] },
             dynamic_lights: &dynamic_lights, colored_lights: &colored_lights, emissive_layers: &emissive_layers,
-            clouds: Some(clouds), lightning, additive: &record_vertices, see_through: &record_vertices,
-            shadow_only: &record_vertices, celestial: &record_vertices,
-            stars: Some((Mat4::from_cols_array(&bob), 0.875)), hand: &record_vertices, hand_fov_degrees: 0.0,
+            clouds: Some(clouds), lightning, additive: &additive_vertices, see_through: &see_through_vertices,
+            shadow_only: &record_vertices, celestial: &celestial_vertices,
+            stars: Some((Mat4::from_cols_array(&bob), 0.875)), hand: &hand_vertices, hand_fov_degrees: 0.0,
             screen: &screen_records, pack: crate::gfx::pack_uniforms::PackInputs::default(), border: Some(border),
-            game_time: 0.0, shader_game_time: 0.0, end_portal_sprites: [[0.0; 4]; 2],
+            game_time: 0.0, shader_game_time: 0.0,
+            end_portal_sprites: [[0.0, 0.0, 0.5, 0.5], [0.5, 0.5, 1.0, 1.0]],
             crumbling_sprite: [0.0; 4], ticks: 0, darkness: (0.0, 0.0), night_vision: 0.0,
             block_flicker: 0.0, boss_darken: 0.0, menu_blur: Some(2.25), menu_blur_cache: false,
             chunk_fade: 0.0,
@@ -3400,6 +3758,20 @@ mod tests {
         };
         let legacy = encode_frame_legacy(&frame, 19, 0x1020_3040_5060_7080, 320, 240, 1).unwrap();
         let arena = encode_frame(&frame, 19, 0x1020_3040_5060_7080, 320, 240, 1).unwrap();
+        for (field_id, vertices) in [
+            (39u32, frame.entities), (40, frame.glowing), (49, frame.additive),
+            (50, frame.see_through), (51, frame.shadow_only),
+            (52, frame.celestial), (54, frame.hand),
+        ] {
+            let payload = &arena.fields()[field_id as usize - 1].payload;
+            assert_eq!(payload.data, vertices.as_ptr().cast::<c_void>(),
+                "Frame v1 field {} must borrow the original Frame slice", field_id);
+            assert_eq!(payload.element_count as usize, vertices.len());
+            assert_eq!(payload.payload_bytes as usize, checked_wire_bytes(vertices.len(), 44).unwrap());
+        }
+        assert!(arena._storage.len() * size_of::<AlignedBytes>() <
+            legacy._storage.len() * size_of::<AlignedBytes>(),
+            "the seven borrowed entity fields must be excluded from FrameArena storage");
         let legacy_path = Path::new(&path).with_extension("legacy.bin");
         legacy.write_test_fixture(&legacy_path).unwrap();
         arena.write_test_fixture(Path::new(&path)).unwrap();
@@ -3499,7 +3871,9 @@ mod tests {
             glint_alpha: 0.625,
             game_time: 123.5,
             blur_at: 18,
-            inline_profiles: Vec::new(),
+            // Game::hud resolves these CPU-only profile requests before Frame encoding.
+            // Field 35 intentionally carries only the resulting vertices/patches.
+            inline_profiles: vec![serde_json::Value::Null],
         };
         for index in 0..24u32 {
             batch.vertices.push(HudVertex {
@@ -3528,6 +3902,8 @@ mod tests {
         writer.finish().unwrap();
         assert_eq!(direct, encoded, "direct HUD nested writer changed the legacy wire bytes");
         let decoded = decode_hud_batch_payload(&encoded).unwrap();
+        // Profile requests are resolved by Game::hud before serialization and are not wire data.
+        assert!(decoded.inline_profiles.is_empty());
 
         assert_eq!((decoded.scale, decoded.width, decoded.height), (2.0, 320.0, 240.0));
         assert_eq!(decoded.glint_alpha, 0.625);

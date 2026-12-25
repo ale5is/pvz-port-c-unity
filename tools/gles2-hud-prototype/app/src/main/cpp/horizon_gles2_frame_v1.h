@@ -594,6 +594,23 @@ inline bool is_quad_vertex_field(std::uint32_t field_id) noexcept {
     }
 }
 
+inline bool is_borrowed_entity_vertex_field(std::uint32_t field_id) noexcept {
+    // Rust borrows repr(C) Pod Vertex slices directly: sizeof=44, alignof=4.
+    // Every other Frame v1 payload remains in the 8-byte-aligned wire arena.
+    switch (field_id) {
+        case 39u: // entities
+        case 40u: // glowing
+        case 49u: // additive
+        case 50u: // see-through
+        case 51u: // shadow-only
+        case 52u: // celestial
+        case 54u: // hand
+            return true;
+        default:
+            return false;
+    }
+}
+
 inline FrameValidation validate_frame(
     const PavoGles2FrameV1* frame,
     std::uint32_t expected_window_generation) noexcept {
@@ -648,7 +665,10 @@ inline FrameValidation validate_frame(
             return fail(payload.element_count == 0u ? FrameError::NullPayload : FrameError::InvalidCount, expected_id);
         if (payload.element_count && !payload.data) return fail(FrameError::NullPayload, expected_id);
         if (!payload.element_count && payload.payload_bytes) return fail(FrameError::InvalidCount, expected_id);
-        if (payload.element_count && (reinterpret_cast<std::uintptr_t>(payload.data) & 7u))
+        const std::uintptr_t payload_alignment_mask =
+            is_borrowed_entity_vertex_field(expected_id) ? 3u : 7u;
+        if (payload.element_count &&
+            (reinterpret_cast<std::uintptr_t>(payload.data) & payload_alignment_mask))
             return fail(FrameError::MisalignedPayload, expected_id);
 
         const bool composite = (expected_id == 35u || expected_id == 47u ||
@@ -816,13 +836,22 @@ public:
         if (stride) *stride = 0u;
         if (!output || !count || !stride) return false;
         const auto numeric_id = static_cast<std::uint32_t>(id);
+        // Fields 61/62 are fixed arrays (the two End Portal rects and one
+        // crumbling rect), not collection batches. Permit them here without
+        // changing is_collection_field() or broadening the collection allowlist.
+        const bool fixed_array_field = numeric_id == 61u || numeric_id == 62u;
         const auto* value = field(id);
-        if (!value || numeric_id == 0u || !is_collection_field(numeric_id) ||
+        if (!value || numeric_id == 0u ||
+            (!is_collection_field(numeric_id) && !fixed_array_field) ||
             value->value_type != expected_value_type ||
+            value->payload.element_type != expected_value_type ||
             kExpectedValueTypes[numeric_id] != expected_value_type ||
             value->payload.element_stride != kExpectedStrides[numeric_id] ||
             value->payload.payload_bytes < static_cast<std::uint64_t>(value->payload.element_count) *
                 value->payload.element_stride) return false;
+        if (fixed_array_field && (value->payload.element_count != 1u ||
+            value->payload.payload_bytes != value->payload.element_stride ||
+            value->payload.data == nullptr)) return false;
         if (value->payload.element_count != 0u && !value->payload.data) return false;
         *output = static_cast<const std::uint8_t*>(value->payload.data);
         *count = value->payload.element_count;
@@ -1104,9 +1133,16 @@ inline bool frame_entity_overlay_supported(std::uint32_t layer) noexcept {
 inline bool frame_entity_energy_axis_fits(std::uint16_t origin, std::uint16_t size,
                                            std::uint32_t dimension) noexcept {
     if (dimension == 0u) return false;
-    const double origin_px = std::round(static_cast<double>(origin) / 65535.0 * dimension);
-    const double size_px = std::round(static_cast<double>(size) / 65535.0 * dimension);
-    return size_px >= 1.0 && origin_px + size_px <= static_cast<double>(dimension);
+    // Match gles2_energy_swirl_contract::valid_sprite_rect exactly: unpack in
+    // float, multiply by the float atlas extent, then round with lround.
+    constexpr float scale = 1.0f / 65535.0f;
+    const float origin_px = static_cast<float>(origin) * scale * static_cast<float>(dimension);
+    const float size_px = static_cast<float>(size) * scale * static_cast<float>(dimension);
+    if (!std::isfinite(origin_px) || !std::isfinite(size_px)) return false;
+    const long rounded_origin = std::lround(origin_px);
+    const long rounded_size = std::lround(size_px);
+    return rounded_origin >= 0 && rounded_size >= 1 &&
+        rounded_origin + rounded_size <= static_cast<long>(dimension);
 }
 
 inline bool frame_entity_all_zero_uv(const std::uint8_t* record) noexcept {

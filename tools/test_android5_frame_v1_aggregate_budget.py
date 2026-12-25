@@ -47,8 +47,9 @@ require("size_of::<PavoFrameFieldV1>()\n            .checked_mul(FIELD_COUNT)" i
         "aggregate budget must include every field descriptor")
 require(".checked_add(size_of::<PavoGles2FrameV1>())" in generated,
         "aggregate budget must include the top-level frame descriptor")
-require("let storage_bytes = total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;" in generated,
-        "aggregate budget must include final 8-byte arena alignment")
+require("let logical_payload_bytes = logical_total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;" in generated
+        and "let storage_bytes = storage_total.checked_add(7).ok_or(FrameError::FrameTooLarge)? & !7;" in generated,
+        "logical payload accounting and compact owned storage must both retain final 8-byte alignment")
 
 require("fn preflight_frame_payload(total_payload_bytes: usize, next_payload_bytes: usize)" in generated,
         "encode_frame must have an incremental aggregate preflight")
@@ -63,11 +64,11 @@ require("fn push_frame_generated<S: FrameFieldSink, F>" in generated
         "large record collections must use the bounded direct-generated sink instead of a reusable scratch Vec")
 require("fn push_frame_generated_payload<S: FrameFieldSink, F>" in generated,
         "nested composites must have an explicit-size direct-generated field writer")
-encode_start = generated.index("pub fn encode_frame(")
+encode_start = generated.index("pub fn encode_frame<'frame, 'data: 'frame>(")
 encode_end = generated.index("fn encode_frame_fields<", encode_start)
 encode_body = generated[encode_start:encode_end]
 layout_preflight = encode_body.index("let layout = frame_layout_for_frame(frame)?;")
-writer_allocation = encode_body.index("FrameArenaWriter::new(")
+writer_allocation = encode_body.index("FrameArenaWriter::new_with_borrowed(")
 field_encoder = encode_body.index("encode_frame_fields(frame, &mut writer, post_root_token)?;")
 require(layout_preflight < writer_allocation < field_encoder,
         "the allocation-free 71-field layout must preflight before the final arena is allocated and payload encoding starts")
@@ -85,8 +86,8 @@ require("fn hud_payload_len(" in generated and "fn clouds_payload_layout(" in ge
         and "fn lightning_payload_len(" in generated and "fn border_payload_layout(" in generated
         and "fn post_payload_len(" in generated,
         "the first pass must calculate exact nested lengths for all five composite fields")
-require("let aggregate_bytes = storage_bytes.checked_add(descriptor_bytes)" in generated,
-        "the first pass must include aligned arena storage and both descriptor allocations")
+require("let aggregate_bytes = logical_payload_bytes.checked_add(descriptor_bytes)" in generated,
+        "the first pass must include every aligned payload, including borrowed entity bytes, and both descriptor allocations")
 require("verify_frame_arena_layout(&arena, &layout)?;" in generated,
         "the first pass layout must be checked against the encoded packet metadata")
 require("let mut accumulated_payload_bytes = 0usize;" in encode_fields_body,
@@ -96,15 +97,16 @@ budgeted_pushes = (
     + encode_fields_body.count("push_frame_bytes(&mut fields, &mut accumulated_payload_bytes,")
     + encode_fields_body.count("push_frame_generated(&mut fields, &mut accumulated_payload_bytes,")
     + encode_fields_body.count("push_frame_generated_payload(\n        &mut fields, &mut accumulated_payload_bytes,")
+    + encode_fields_body.count("push_frame_entity_vertices(&mut fields, &mut accumulated_payload_bytes,")
 )
-require(budgeted_pushes == 65,
-        "all 71 fields (including grouped fields) must use budgeted owned, borrowed-byte or direct-generated pushes")
+require(budgeted_pushes == 69,
+        "all 71 fields (including grouped fields) must use budgeted owned, borrowed-vertex or direct-generated pushes")
 generated_pushes = list(re.finditer(r"push_frame_generated\(&mut fields, &mut accumulated_payload_bytes, (\d+),", encode_fields_body))
-require(len(generated_pushes) == 5
+require(len(generated_pushes) == 4
         and "[(32u32, frame.debug_lines), (33, frame.debug_lines_on_top), (34, frame.debug_crosshair)]" in encode_fields_body
-        and "[(39u32, frame.entities), (40, frame.glowing)]" in encode_fields_body
-        and "[(49u32, frame.additive), (50, frame.see_through), (51, frame.shadow_only), (52, frame.celestial)]" in encode_fields_body,
-        "all 14 unbounded record fields must stream through five direct writers and three complete field-family loops")
+        and all(f"push_frame_entity_vertices(&mut fields, &mut accumulated_payload_bytes, {field_id}," in encode_fields_body
+                for field_id in (39, 40, 49, 50, 51, 52, 54)),
+        "all seven entity fields must use the dedicated borrowed-vertex path while other unbounded records keep direct writers")
 require("fn push_generated<F>" in generated and "fn write_field_generated<F>" in generated,
         "the production FrameArenaWriter must expose a checked direct-slice fill path while the legacy oracle keeps its owned adapter")
 require("encode_lightning_into(out, &frame.lightning)" in encode_fields_body
@@ -149,6 +151,10 @@ require("fn new_with_storage_gate<F>(" in generated
 require("fn push_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8])" in generated
         and "fn write_field_bytes(&mut self, field_id: u32, element_count: u32, bytes: &[u8])" in generated,
         "the live FrameArenaWriter must accept borrowed field bytes without first constructing OwnedFrameField")
+require("fn write_borrowed_vertices(" in generated
+        and "data: if count == 0 { ptr::null() } else { retained.as_ptr().cast::<c_void>() }" in generated
+        and "borrowed_vertices: [Option<&'frame [crate::mesher::Vertex]>; FIELD_COUNT]" in generated,
+        "entity vertex descriptors must borrow and retain the original Frame slices without copying into storage")
 for field_id, expression in (
     (2, "frame.yaw.to_le_bytes()"),
     (3, "frame.pitch.to_le_bytes()"),
@@ -225,6 +231,11 @@ require("impl FrameFieldSink for Vec<OwnedFrameField>" in generated
         and "fn encode_frame_legacy(" in generated
         and "direct FrameArenaWriter must match the legacy 71-field packet byte-for-byte" in generated,
         "the legacy Vec encoder must remain available as a byte-for-byte differential oracle")
+require("fn borrowed_entity_fields_keep_original_pointers_without_payload_storage()" in generated
+        and "fn borrowed_entity_fields_reject_mismatched_lengths_and_invalid_quad_counts()" in generated
+        and "fn borrowed_entity_payloads_still_consume_the_logical_aggregate_budget()" in generated
+        and "fn encode_frame_return_type_keeps_borrowed_slices_inside_the_frame_borrow()" in generated,
+        "zero-copy regression tests must cover pointer identity, no storage allocation, bounds, budget and lifetime")
 
 budget_check = generated.index("if aggregate_bytes as u64 > MAX_FRAME_BYTES")
 content_scan = generated.index("validate_composite_payload(id, &payload.bytes)?;", budget_check)
@@ -288,4 +299,4 @@ for field_descriptor_size in (28, 32):
     require(aligned_pair + descriptors > MAX_FRAME_BYTES,
             f"ARM pointer-size descriptor accounting ({field_descriptor_size}) must exceed 16 MiB")
 
-print("PASS: Frame v1 preflights all 71 fields and five nested layouts on the stack before payload Vec allocation, then checks aligned storage plus descriptors against 16 MiB before reserve/copy.")
+print("PASS: Frame v1 preflights all 71 fields and five nested layouts, counts borrowed entity bytes in the 16 MiB logical aggregate, and reserves only compact owned storage.")
