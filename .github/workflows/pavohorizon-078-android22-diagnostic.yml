@@ -229,7 +229,11 @@ jobs:
             tools/check_android5_game_detailed_gpu_timing.py \
             tools/test_android5_game_detailed_gpu_timing_patcher.py \
             tools/test_android5_input_api22_patcher.py \
-            tools/test_android5_opensl_audio_patcher.py
+            tools/test_android5_opensl_audio_patcher.py \
+            tools/test_android5_packaging_patcher.py \
+            tools/check_android5_local_emulator.py
+          python3 tools/test_android5_packaging_patcher.py
+          python3 tools/check_android5_local_emulator.py --self-test
       - name: Check and test vanilla GLES2 breaking-crack overlays 11/12
         run: |
           python3 tools/check_android5_crumbling_pass.py

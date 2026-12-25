@@ -20,7 +20,7 @@ def fixture(root: Path) -> None:
         '<application android:label="Horizon Android"/></manifest>\n', encoding="utf-8")
     (root / "tools/android_build.py").write_text(
         "legacy = True\nmin_sdk = 27 if legacy else 28\n"
-        "features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])\n"
+        "    features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])\n"
         "    assets = ROOT / '.local/android/gradle-assets'\n", encoding="utf-8")
 
 
