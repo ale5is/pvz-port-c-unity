@@ -48,10 +48,13 @@ void test_default_quad_conversion_and_dynamic_lighting() {
     put_f32(lights.data(), 4, 1.0f);
     put_f32(lights.data(), 8, 2.0f);
     put_f32(lights.data(), 12, 12.0f);
+    FrameEntityDecodeContextV1 context{};
+    assert(prepare_frame_entity_decode_context_v1(lights.data(), lights.size(), 1,
+        &context) == FrameEntityDecodeError::Ok);
     const std::uint16_t filter[] = {0u};
     std::array<FrameEntityVertexV1Native, 6> output{};
     bool included = false;
-    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size(), 0, lights.data(), lights.size(), 1,
+    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size(), 0, context,
         filter, 1, &output, &included) == FrameEntityDecodeError::Ok);
     assert(included);
     assert(output[0].position[0] == 0.0f);
@@ -74,9 +77,10 @@ void test_default_quad_conversion_and_dynamic_lighting() {
 void test_overlay_filter_omits_without_allocating_or_emitting() {
     auto bytes = make_quad();
     const std::uint16_t filter[] = {35u};
+    const FrameEntityDecodeContextV1 context{};
     std::array<FrameEntityVertexV1Native, 6> output{};
     bool included = true;
-    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size(), 0, nullptr, 0, 0,
+    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size(), 0, context,
         filter, 1, &output, &included) == FrameEntityDecodeError::Ok);
     assert(!included);
     for (const auto& vertex : output) assert(vertex.position[0] == 0.0f);
@@ -90,9 +94,10 @@ void test_beacon_packed_uv_metadata_is_preserved() {
         record[32] = record[33] = record[34] = record[35] = 0;
     }
     const std::uint16_t filter[] = {6u};
+    const FrameEntityDecodeContextV1 context{};
     std::array<FrameEntityVertexV1Native, 6> output{};
     bool included = false;
-    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size(), 0, nullptr, 0, 0,
+    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size(), 0, context,
         filter, 1, &output, &included) == FrameEntityDecodeError::Ok);
     assert(included);
     assert(output[0].light[0] == 0 && output[0].light[1] == 0);
@@ -100,14 +105,56 @@ void test_beacon_packed_uv_metadata_is_preserved() {
     assert(std::abs(output[0].glint_uv[1] - (8192.0f / 65535.0f)) < 1.0e-6f);
 }
 
-void test_crumbling_requires_a_dedicated_filter_and_white_tint() {
-    auto bytes = make_quad(11u, 0xffffffffu, (3u << 16u) | 7u);
+void test_beacon_rejects_zero_range_overflow_and_mixed_quad_payloads() {
+    const std::uint16_t filter[] = {6u};
+    const FrameEntityDecodeContextV1 context{};
     std::array<FrameEntityVertexV1Native, 6> output{};
     bool included = false;
-    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size(), 0, nullptr, 0, 0,
+
+    auto zero_range = make_quad(6u, 0xffffffffu, 4096u);
+    for (std::size_t vertex = 0; vertex < 4; ++vertex) {
+        auto* record = zero_range.data() + vertex * 44;
+        record[32] = record[33] = record[34] = record[35] = 0;
+    }
+    assert(decode_frame_entity_quad_v1(zero_range.data(), zero_range.size(), 0, context,
+        filter, 1, &output, &included) == FrameEntityDecodeError::InvalidBeaconMetadata);
+
+    auto overflow = make_quad(6u, 0xffffffffu, (6000u << 16u) | 60000u);
+    for (std::size_t vertex = 0; vertex < 4; ++vertex) {
+        auto* record = overflow.data() + vertex * 44;
+        record[32] = record[33] = record[34] = record[35] = 0;
+    }
+    assert(decode_frame_entity_quad_v1(overflow.data(), overflow.size(), 0, context,
+        filter, 1, &output, &included) == FrameEntityDecodeError::InvalidBeaconMetadata);
+
+    auto mixed_color = make_quad(6u, 0xffffffffu, (8192u << 16u) | 4096u);
+    for (std::size_t vertex = 0; vertex < 4; ++vertex) {
+        auto* record = mixed_color.data() + vertex * 44;
+        record[32] = record[33] = record[34] = record[35] = 0;
+    }
+    put_u32(mixed_color.data() + 44, 24, 0xff00ffffu);
+    assert(decode_frame_entity_quad_v1(mixed_color.data(), mixed_color.size(), 0, context,
+        filter, 1, &output, &included) == FrameEntityDecodeError::InvalidBeaconMetadata);
+
+    auto nonzero_normal = make_quad(6u, 0xffffffffu, (8192u << 16u) | 4096u);
+    for (std::size_t vertex = 0; vertex < 4; ++vertex) {
+        auto* record = nonzero_normal.data() + vertex * 44;
+        record[32] = record[33] = record[34] = record[35] = 0;
+    }
+    nonzero_normal[32] = 1;
+    assert(decode_frame_entity_quad_v1(nonzero_normal.data(), nonzero_normal.size(), 0, context,
+        filter, 1, &output, &included) == FrameEntityDecodeError::InvalidBeaconMetadata);
+}
+
+void test_crumbling_requires_a_dedicated_filter_and_white_tint() {
+    auto bytes = make_quad(11u, 0xffffffffu, (3u << 16u) | 7u);
+    const FrameEntityDecodeContextV1 context{};
+    std::array<FrameEntityVertexV1Native, 6> output{};
+    bool included = false;
+    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size(), 0, context,
         nullptr, 0, &output, &included) == FrameEntityDecodeError::UnsupportedMaterialBatch);
     const std::uint16_t filter[] = {11u};
-    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size(), 0, nullptr, 0, 0,
+    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size(), 0, context,
         filter, 1, &output, &included) == FrameEntityDecodeError::Ok);
     assert(included && output[0].light[0] == 0 && output[0].light[1] == 0);
 }
@@ -119,9 +166,10 @@ void test_energy_swirl_requires_dedicated_unlit_metadata() {
         record[32] = record[33] = record[34] = record[35] = 0;
     }
     const std::uint16_t filter[] = {34u};
+    const FrameEntityDecodeContextV1 context{};
     std::array<FrameEntityVertexV1Native, 6> output{};
     bool included = false;
-    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size(), 0, nullptr, 0, 0,
+    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size(), 0, context,
         filter, 1, &output, &included) == FrameEntityDecodeError::Ok);
     assert(included && output[0].opaque_layer == 34.0f);
     assert(std::abs(output[0].glint_uv[0] - (5.0f / 65535.0f)) < 1.0e-7f);
@@ -130,30 +178,61 @@ void test_energy_swirl_requires_dedicated_unlit_metadata() {
 
 void test_malformed_quad_and_light_inputs_fail_closed() {
     auto bytes = make_quad();
+    const FrameEntityDecodeContextV1 context{};
     std::array<FrameEntityVertexV1Native, 6> output{};
     bool included = false;
-    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size() - 1, 0, nullptr, 0, 0,
+    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size() - 1, 0, context,
         nullptr, 0, &output, &included) == FrameEntityDecodeError::InvalidArguments);
-    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size(), 1, nullptr, 0, 0,
+    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size(), 1, context,
         nullptr, 0, &output, &included) == FrameEntityDecodeError::InvalidArguments);
     std::array<std::uint8_t, 16> invalid_light{};
     put_f32(invalid_light.data(), 12, 12.5f);
-    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size(), 0, invalid_light.data(), invalid_light.size(), 1,
-        nullptr, 0, &output, &included) == FrameEntityDecodeError::InvalidDynamicLights);
+    FrameEntityDecodeContextV1 invalid_context{};
+    assert(prepare_frame_entity_decode_context_v1(invalid_light.data(), invalid_light.size(), 1,
+        &invalid_context) == FrameEntityDecodeError::InvalidDynamicLights);
+    assert(prepare_frame_entity_decode_context_v1(nullptr, 0, 17,
+        &invalid_context) == FrameEntityDecodeError::InvalidDynamicLights);
+    assert(prepare_frame_entity_decode_context_v1(invalid_light.data(), invalid_light.size() - 1, 1,
+        &invalid_context) == FrameEntityDecodeError::InvalidDynamicLights);
 
     auto nonfinite = bytes;
     put_u32(nonfinite.data(), 0, 0x7fc00000u);
-    assert(decode_frame_entity_quad_v1(nonfinite.data(), nonfinite.size(), 0, nullptr, 0, 0,
+    assert(decode_frame_entity_quad_v1(nonfinite.data(), nonfinite.size(), 0, context,
         nullptr, 0, &output, &included) == FrameEntityDecodeError::NonFinite);
 
     auto reserved = make_quad(0x02000000u);
-    assert(decode_frame_entity_quad_v1(reserved.data(), reserved.size(), 0, nullptr, 0, 0,
+    assert(decode_frame_entity_quad_v1(reserved.data(), reserved.size(), 0, context,
         nullptr, 0, &output, &included) == FrameEntityDecodeError::ReservedLayerBits);
 
     auto mixed = bytes;
     put_u32(mixed.data() + 44, 20, 1u);
-    assert(decode_frame_entity_quad_v1(mixed.data(), mixed.size(), 0, nullptr, 0, 0,
+    assert(decode_frame_entity_quad_v1(mixed.data(), mixed.size(), 0, context,
         nullptr, 0, &output, &included) == FrameEntityDecodeError::MixedQuadMetadata);
+}
+
+void test_multi_quad_indexing_and_fixed_light_context_capacity() {
+    const auto first = make_quad();
+    std::array<std::uint8_t, 352> bytes{};
+    std::memcpy(bytes.data(), first.data(), first.size());
+    std::memcpy(bytes.data() + first.size(), first.data(), first.size());
+    put_f32(bytes.data() + first.size(), 0, 10.0f);
+    const FrameEntityDecodeContextV1 no_lights{};
+    const std::uint16_t filter[] = {0u};
+    std::array<FrameEntityVertexV1Native, 6> output{};
+    bool included = false;
+    assert(decode_frame_entity_quad_v1(bytes.data(), bytes.size(), 1, no_lights,
+        filter, 1, &output, &included) == FrameEntityDecodeError::Ok);
+    assert(included && output[0].position[0] == 10.0f);
+
+    std::array<std::uint8_t, 16 * 16> max_lights{};
+    for (std::size_t light = 0; light < 16; ++light)
+        put_f32(max_lights.data(), light * 16 + 12, 15.0f);
+    FrameEntityDecodeContextV1 context{};
+    assert(prepare_frame_entity_decode_context_v1(max_lights.data(), max_lights.size(), 16,
+        &context) == FrameEntityDecodeError::Ok);
+    assert(context.dynamic_light_count == 16);
+    assert(prepare_frame_entity_decode_context_v1(nullptr, 0, 0, &context) == FrameEntityDecodeError::Ok);
+    assert(context.dynamic_light_count == 0);
 }
 } // namespace
 
@@ -161,8 +240,10 @@ int main() {
     test_default_quad_conversion_and_dynamic_lighting();
     test_overlay_filter_omits_without_allocating_or_emitting();
     test_beacon_packed_uv_metadata_is_preserved();
+    test_beacon_rejects_zero_range_overflow_and_mixed_quad_payloads();
     test_crumbling_requires_a_dedicated_filter_and_white_tint();
     test_energy_swirl_requires_dedicated_unlit_metadata();
     test_malformed_quad_and_light_inputs_fail_closed();
+    test_multi_quad_indexing_and_fixed_light_context_capacity();
     return 0;
 }

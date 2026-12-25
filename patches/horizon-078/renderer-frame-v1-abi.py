@@ -3297,7 +3297,9 @@ mod tests {{
             [1.25f32, -2.5, 3.75, 4.0],
             [0.25, 0.5, 0.75, 1.0],
         ]];
-        let dynamic_lights = [[-1.5f32, 2.25, 3.75, 0.625]];
+        // Keep the cross-language fixture valid for the live GLES2 dynamic
+        // light contract (integer level 1..=15), not merely finite on the wire.
+        let dynamic_lights = [[-1.5f32, 2.25, 3.75, 12.0]];
         let emissive_layers = [[3u32, 9u32, 0u32, 0u32]];
         let record_vertices: [crate::mesher::Vertex; 4] = std::array::from_fn(|_| crate::mesher::Vertex {{
             pos: [1.25, -2.5, 3.75], uv: [0.125, 0.875], layer: 7,

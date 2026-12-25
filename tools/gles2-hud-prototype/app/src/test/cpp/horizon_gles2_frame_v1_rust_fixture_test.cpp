@@ -163,10 +163,40 @@ int main(int argc, char** argv) {
     // must borrow field 39 and field 44 bytes directly rather than creating a
     // Rust-layout vertex array or aliasing wire bytes as float records.
     const std::uint16_t entity_overlay_filter[] = {7u};
+    FrameEntityDecodeContextV1 entity_context{};
+    if (!require(prepare_frame_entity_decode_context_v1(view, &entity_context) == FrameEntityDecodeError::Ok,
+                 "FrameViewV1 dynamic-light context preparation failed")) return 1;
+    if (!require(entity_context.dynamic_light_count == 1u &&
+                 entity_context.dynamic_lights[0][3] == 12.0f &&
+                 entity_context.bound_to_frame && entity_context.frame_id == frame_id &&
+                 entity_context.window_generation == generation,
+                 "FrameViewV1 dynamic-light context did not preserve field 44 and frame identity")) return 1;
     std::array<FrameEntityVertexV1Native, 6> native_entity_quad{};
     bool native_entity_included = false;
+    const FrameEntityDecodeContextV1 unbound_entity_context{};
     if (!require(decode_frame_entity_quad_v1(
-            view, 39u, 0u, entity_overlay_filter, 1u,
+            view, unbound_entity_context, 39u, 0u, entity_overlay_filter, 1u,
+            &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::InvalidDynamicLights &&
+            !native_entity_included,
+            "an unbound or stale dynamic-light context must not be used with a FrameView")) return 1;
+    auto stale_entity_context = entity_context;
+    ++stale_entity_context.frame_id;
+    if (!require(decode_frame_entity_quad_v1(
+            view, stale_entity_context, 39u, 0u, entity_overlay_filter, 1u,
+            &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::InvalidDynamicLights &&
+            !native_entity_included,
+            "a dynamic-light context from another frame must be rejected")) return 1;
+    PavoGles2FrameV1 descriptor_copy = descriptor;
+    FrameViewV1 copied_view;
+    if (!require(static_cast<bool>(copied_view.bind(&descriptor_copy, generation)),
+                 "copied FrameView descriptor fixture failed validation")) return 1;
+    if (!require(decode_frame_entity_quad_v1(
+            copied_view, entity_context, 39u, 0u, entity_overlay_filter, 1u,
+            &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::InvalidDynamicLights &&
+            !native_entity_included,
+            "a dynamic-light context must be bound to the exact descriptor, not only matching IDs")) return 1;
+    if (!require(decode_frame_entity_quad_v1(
+            view, entity_context, 39u, 0u, entity_overlay_filter, 1u,
             &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::Ok &&
             native_entity_included,
             "FrameViewV1 direct entity quad decode failed")) return 1;
@@ -183,11 +213,23 @@ int main(int argc, char** argv) {
                  native_entity_quad[0].opaque_layer == 7.0f &&
                  native_entity_quad[5].position[0] == 1.25f,
                  "FrameViewV1 direct entity quad conversion changed wire values or triangle order")) return 1;
+    for (const std::uint32_t field_id : {49u, 50u, 52u, 54u}) {
+        if (!require(decode_frame_entity_quad_v1(
+                view, entity_context, field_id, 0u, entity_overlay_filter, 1u,
+                &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::Ok &&
+                native_entity_included,
+                "FrameViewV1 direct decode failed for an additional vanilla entity family")) return 1;
+    }
     if (!require(decode_frame_entity_quad_v1(
-            view, 40u, 0u, entity_overlay_filter, 1u,
+            view, entity_context, 40u, 0u, entity_overlay_filter, 1u,
             &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::InvalidArguments &&
             !native_entity_included,
             "glowing outline field 40 must remain on its dedicated decoder")) return 1;
+    if (!require(decode_frame_entity_quad_v1(
+            view, entity_context, 51u, 0u, entity_overlay_filter, 1u,
+            &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::InvalidArguments &&
+            !native_entity_included,
+            "shadow-only field 51 must remain outside the vanilla entity draw family")) return 1;
 
     const auto require_record = [&](std::uint32_t id, std::uint32_t count,
                                     std::uint32_t stride, std::uint32_t bytes,

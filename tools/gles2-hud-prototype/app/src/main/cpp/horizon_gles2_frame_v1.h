@@ -773,6 +773,10 @@ public:
     std::uint64_t frame_id() const noexcept {
         return frame_ ? frame_->frame_id : 0u;
     }
+
+    const PavoGles2FrameV1* descriptor() const noexcept {
+        return frame_;
+    }
     std::uint32_t window_generation() const noexcept {
         return frame_ ? frame_->window_generation : 0u;
     }
@@ -1047,6 +1051,18 @@ enum class FrameEntityDecodeError : std::uint32_t {
     InvalidDynamicLights
 };
 
+// Per-frame, fixed-size dynamic-light decode. Prepare this once after binding
+// FrameViewV1, then reuse it for every entity quad/material batch; it is only
+// 256 bytes and avoids reparsing field 44 for every vertex or pass.
+struct FrameEntityDecodeContextV1 {
+    std::array<std::array<float, 4>, 16> dynamic_lights{};
+    std::size_t dynamic_light_count = 0u;
+    std::uint64_t frame_id = 0u;
+    std::uint32_t window_generation = 0u;
+    const PavoGles2FrameV1* descriptor = nullptr;
+    bool bound_to_frame = false;
+};
+
 inline float frame_entity_read_f32_le(const std::uint8_t* bytes, std::size_t offset) noexcept {
     const std::uint32_t bits = read_u32_le(bytes, static_cast<std::uint32_t>(offset));
     float value = 0.0f;
@@ -1058,39 +1074,81 @@ inline float frame_entity_snorm8(std::int8_t value) noexcept {
     return static_cast<float>(value < -127 ? -127 : value) / 127.0f;
 }
 
+inline FrameEntityDecodeError prepare_frame_entity_decode_context_v1(
+    const std::uint8_t* dynamic_light_bytes, std::size_t dynamic_light_payload_bytes,
+    std::size_t dynamic_light_count, FrameEntityDecodeContextV1* output) noexcept {
+    if (output) *output = {};
+    if (!output || (dynamic_light_count && !dynamic_light_bytes) ||
+        dynamic_light_count > 16u || dynamic_light_payload_bytes != dynamic_light_count * 16u)
+        return FrameEntityDecodeError::InvalidDynamicLights;
+    for (std::size_t light = 0; light < dynamic_light_count; ++light) {
+        const std::size_t offset = light * 16u;
+        const std::array<float, 4> record{{
+            frame_entity_read_f32_le(dynamic_light_bytes, offset + 0u),
+            frame_entity_read_f32_le(dynamic_light_bytes, offset + 4u),
+            frame_entity_read_f32_le(dynamic_light_bytes, offset + 8u),
+            frame_entity_read_f32_le(dynamic_light_bytes, offset + 12u),
+        }};
+        if (!std::isfinite(record[0]) || !std::isfinite(record[1]) ||
+            !std::isfinite(record[2]) || !std::isfinite(record[3]) ||
+            record[3] < 1.0f || record[3] > 15.0f || std::floor(record[3]) != record[3])
+            return FrameEntityDecodeError::InvalidDynamicLights;
+        output->dynamic_lights[light] = record;
+    }
+    output->dynamic_light_count = dynamic_light_count;
+    return FrameEntityDecodeError::Ok;
+}
+
+inline FrameEntityDecodeError prepare_frame_entity_decode_context_v1(
+    const FrameViewV1& view, FrameEntityDecodeContextV1* output) noexcept {
+    if (output) *output = {};
+    if (!output) return FrameEntityDecodeError::InvalidArguments;
+    const auto light_id = static_cast<FrameFieldId>(44u);
+    const std::uint8_t* light_bytes = nullptr;
+    std::uint32_t light_count = 0u, light_stride = 0u;
+    if (!view.read_array_bytes(light_id, kExpectedValueTypes[44u],
+                               &light_bytes, &light_count, &light_stride) ||
+        light_stride != 16u || light_count > 16u)
+        return FrameEntityDecodeError::InvalidDynamicLights;
+    const std::uint64_t light_bytes_count = static_cast<std::uint64_t>(light_count) * light_stride;
+    if (light_bytes_count > kMaxFieldBytes ||
+        light_bytes_count > std::numeric_limits<std::size_t>::max())
+        return FrameEntityDecodeError::InvalidDynamicLights;
+    const auto result = prepare_frame_entity_decode_context_v1(
+        light_bytes, static_cast<std::size_t>(light_bytes_count), light_count, output);
+    if (result == FrameEntityDecodeError::Ok) {
+        output->frame_id = view.frame_id();
+        output->window_generation = view.window_generation();
+        output->descriptor = view.descriptor();
+        output->bound_to_frame = true;
+    }
+    return result;
+}
+
 // Decode exactly one quad from a borrowed 44-byte-per-vertex Frame field.
 // `output` receives Horizon's [0,1,2,2,3,0] triangle order. The caller can
 // immediately draw this one batch using the existing retained native VBO;
 // no Vec containing all Frame.entities is allocated or copied.
 inline FrameEntityDecodeError decode_frame_entity_quad_v1(
     const std::uint8_t* payload, std::size_t payload_bytes,
-    std::size_t quad_index, const std::uint8_t* dynamic_light_bytes,
-    std::size_t dynamic_light_payload_bytes,
-    std::size_t dynamic_light_count, const std::uint16_t* overlay_filter,
+    std::size_t quad_index, const FrameEntityDecodeContextV1& context,
+    const std::uint16_t* overlay_filter,
     std::size_t overlay_filter_count,
     std::array<FrameEntityVertexV1Native, 6>* output,
     bool* included) noexcept {
     if (output) *output = {};
     if (included) *included = false;
     if (!output || !included || (payload_bytes && !payload) ||
-        (dynamic_light_count && !dynamic_light_bytes) ||
-        (overlay_filter_count && !overlay_filter) || dynamic_light_count > 16u ||
-        payload_bytes % 176u != 0u || quad_index >= payload_bytes / 176u ||
-        dynamic_light_payload_bytes != dynamic_light_count * 16u)
+        (overlay_filter_count && !overlay_filter) || context.dynamic_light_count > 16u ||
+        payload_bytes % 176u != 0u || quad_index >= payload_bytes / 176u)
         return FrameEntityDecodeError::InvalidArguments;
 
-    std::array<std::array<float, 4>, 16> decoded_lights{};
-    for (std::size_t light = 0; light < dynamic_light_count; ++light) {
-        const std::size_t offset = light * 16u;
-        const float x = frame_entity_read_f32_le(dynamic_light_bytes, offset + 0u);
-        const float y = frame_entity_read_f32_le(dynamic_light_bytes, offset + 4u);
-        const float z = frame_entity_read_f32_le(dynamic_light_bytes, offset + 8u);
-        const float level = frame_entity_read_f32_le(dynamic_light_bytes, offset + 12u);
-        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
-            !std::isfinite(level) || level < 1.0f || level > 15.0f ||
-            std::floor(level) != level)
+    for (std::size_t light = 0; light < context.dynamic_light_count; ++light) {
+        const auto& record = context.dynamic_lights[light];
+        if (!std::isfinite(record[0]) || !std::isfinite(record[1]) ||
+            !std::isfinite(record[2]) || !std::isfinite(record[3]) ||
+            record[3] < 1.0f || record[3] > 15.0f || std::floor(record[3]) != record[3])
             return FrameEntityDecodeError::InvalidDynamicLights;
-        decoded_lights[light] = {x, y, z, level};
     }
 
     constexpr std::size_t kSourceStride = 44u;
@@ -1163,11 +1221,12 @@ inline FrameEntityDecodeError decode_frame_entity_quad_v1(
 
         float dynamic_block_light = 0.0f;
         if (!packed_uv_metadata) {
-            for (std::size_t light = 0; light < dynamic_light_count; ++light) {
-                const float dx = position[0] - decoded_lights[light][0];
-                const float dy = position[1] - decoded_lights[light][1];
-                const float dz = position[2] - decoded_lights[light][2];
-                const float level = decoded_lights[light][3] - std::sqrt(dx * dx + dy * dy + dz * dz);
+            for (std::size_t light = 0; light < context.dynamic_light_count; ++light) {
+                const auto& record = context.dynamic_lights[light];
+                const float dx = position[0] - record[0];
+                const float dy = position[1] - record[1];
+                const float dz = position[2] - record[2];
+                const float level = record[3] - std::sqrt(dx * dx + dy * dy + dz * dz);
                 dynamic_block_light = std::max(dynamic_block_light, level);
             }
         }
@@ -1212,13 +1271,15 @@ inline FrameEntityDecodeError decode_frame_entity_quad_v1(
     return FrameEntityDecodeError::Ok;
 }
 
-// FrameView overload: obtain the entity and dynamic-light payloads directly
-// from the validated descriptor. These are byte views, never typed aliases of
+// FrameView overload: obtain an entity payload directly from the validated
+// descriptor while reusing a dynamic-light context prepared once for this
+// exact frame ID/generation. These are byte views, never typed aliases of
 // Rust-owned storage; all scalar reads above use memcpy-based little-endian
 // loads. Only the five vanilla entity material families use this 44-byte
 // vertex contract. Outline/shadow-only records have their own consumers.
 inline FrameEntityDecodeError decode_frame_entity_quad_v1(
-    const FrameViewV1& view, std::uint32_t entity_field_id,
+    const FrameViewV1& view, const FrameEntityDecodeContextV1& context,
+    std::uint32_t entity_field_id,
     std::size_t quad_index, const std::uint16_t* overlay_filter,
     std::size_t overlay_filter_count,
     std::array<FrameEntityVertexV1Native, 6>* output,
@@ -1226,6 +1287,10 @@ inline FrameEntityDecodeError decode_frame_entity_quad_v1(
     if (output) *output = {};
     if (included) *included = false;
     if (!output || !included) return FrameEntityDecodeError::InvalidArguments;
+    if (!context.bound_to_frame || context.descriptor != view.descriptor() ||
+        context.frame_id != view.frame_id() ||
+        context.window_generation != view.window_generation())
+        return FrameEntityDecodeError::InvalidDynamicLights;
     const bool supported_field = entity_field_id == 39u || entity_field_id == 49u ||
         entity_field_id == 50u || entity_field_id == 52u || entity_field_id == 54u;
     if (!supported_field) {
@@ -1233,27 +1298,18 @@ inline FrameEntityDecodeError decode_frame_entity_quad_v1(
     }
 
     const auto entity_id = static_cast<FrameFieldId>(entity_field_id);
-    const auto light_id = static_cast<FrameFieldId>(44u);
     const std::uint8_t* entity_bytes = nullptr;
-    const std::uint8_t* light_bytes = nullptr;
     std::uint32_t entity_count = 0u, entity_stride = 0u;
-    std::uint32_t light_count = 0u, light_stride = 0u;
     if (!view.read_array_bytes(entity_id, kExpectedValueTypes[entity_field_id],
                                &entity_bytes, &entity_count, &entity_stride) ||
-        entity_stride != 44u || (entity_count & 3u) != 0u ||
-        !view.read_array_bytes(light_id, kExpectedValueTypes[44u],
-                               &light_bytes, &light_count, &light_stride) ||
-        light_stride != 16u || light_count > 16u)
+        entity_stride != 44u || (entity_count & 3u) != 0u)
         return FrameEntityDecodeError::InvalidPayload;
     const std::uint64_t entity_bytes_count = static_cast<std::uint64_t>(entity_count) * entity_stride;
-    const std::uint64_t light_bytes_count = static_cast<std::uint64_t>(light_count) * light_stride;
-    if (entity_bytes_count > kMaxFieldBytes || light_bytes_count > kMaxFieldBytes ||
-        entity_bytes_count > std::numeric_limits<std::size_t>::max() ||
-        light_bytes_count > std::numeric_limits<std::size_t>::max())
+    if (entity_bytes_count > kMaxFieldBytes ||
+        entity_bytes_count > std::numeric_limits<std::size_t>::max())
         return FrameEntityDecodeError::InvalidPayload;
     return decode_frame_entity_quad_v1(
-        entity_bytes, static_cast<std::size_t>(entity_bytes_count), quad_index,
-        light_bytes, static_cast<std::size_t>(light_bytes_count), light_count,
+        entity_bytes, static_cast<std::size_t>(entity_bytes_count), quad_index, context,
         overlay_filter, overlay_filter_count, output, included);
 }
 
