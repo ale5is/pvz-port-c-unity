@@ -258,25 +258,23 @@ jobs:
       - name: Test generated Crash 1 Android config path rewrite
         run: python3 -m unittest discover -s ports/crash-android5/crash1-sdl2-android/tests -v
 
-      - name: Install and verify the pinned Crash 1 Gradle distribution
+      - name: Stage the actual Crash 1 app in the SDL2 Android Gradle template
         run: |
           set -euo pipefail
-          ROOT=build/tomba-android/template/android
-          PROPERTIES="$ROOT/gradle/wrapper/gradle-wrapper.properties"
-          test -s "$PROPERTIES"
-          grep -Fqx 'distributionUrl=https\://services.gradle.org/distributions/gradle-8.12-bin.zip' "$PROPERTIES"
-          sed -i '/^distributionSha256Sum=/d' "$PROPERTIES"
-          sed -i '/^distributionUrl=/a distributionSha256Sum=7a00d51fb93147819aab76024feece20b6b84e420694101f276be952e08bef03' "$PROPERTIES"
-          GRADLE_ARCHIVE="$RUNNER_TEMP/gradle-8.12-bin.zip"
-          GRADLE_ROOT="$RUNNER_TEMP/gradle-8.12"
-          curl --fail --location --retry 3 --retry-delay 2 --output "$GRADLE_ARCHIVE" \
-            https://services.gradle.org/distributions/gradle-8.12-bin.zip
-          printf '%s  %s\n' '7a00d51fb93147819aab76024feece20b6b84e420694101f276be952e08bef03' "$GRADLE_ARCHIVE" | sha256sum --check
-          unzip -q "$GRADLE_ARCHIVE" -d "$RUNNER_TEMP"
-          "$GRADLE_ROOT/bin/gradle" --version | grep -Fq 'Gradle 8.12'
-          echo "CRASH1_GRADLE_HOME=$GRADLE_ROOT" >> "$GITHUB_ENV"
+          SDL_ANDROID=build/ps1-recomp-android/_deps/sdl2-src/android-project
+          ROOT=build/crash1-java
+          test -f "$SDL_ANDROID/gradlew"
+          rm -rf "$ROOT"
+          mkdir -p "$ROOT"
+          cp -a "$SDL_ANDROID/." "$ROOT/"
+          mkdir -p "$ROOT/app/src/main/java"
+          cp -a ports/crash-android5/crash1-sdl2-android/app/src/main/java/org "$ROOT/app/src/main/java/"
+          cp ports/crash-android5/crash1-sdl2-android/app/src/main/AndroidManifest.xml "$ROOT/app/src/main/AndroidManifest.xml"
+          cp ports/crash-android5/crash1-sdl2-android/app/build.gradle "$ROOT/app/build.gradle"
+          chmod +x "$ROOT/gradlew"
+          grep -q 'class BootstrapActivity' "$ROOT/app/src/main/java/org/libsdl/app/BootstrapActivity.java"
+          grep -q 'abiFilters '\''armeabi-v7a'\''' "$ROOT/app/build.gradle"
 
-      - name: Compile patched Crash 1 Android Java sources without requiring an emulator
-        working-directory: build/tomba-android/template/android
-        run: |
-          "$CRASH1_GRADLE_HOME/bin/gradle" --no-daemon --stacktrace :app:compileDebugJavaWithJavac
+      - name: Compile actual Crash 1 Android Java sources without requiring an emulator
+        working-directory: build/crash1-java
+        run: ./gradlew --no-daemon --stacktrace :app:compileDebugJavaWithJavac
