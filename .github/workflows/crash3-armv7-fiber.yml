@@ -147,7 +147,7 @@ jobs:
             -DANDROID_PLATFORM=android-22 \
             -DCMAKE_BUILD_TYPE=Release \
             -DPSXRECOMP_ROOT="$GITHUB_WORKSPACE/build/psxrecomp-crash3" \
-            -DPSX_SDL3_SOURCE_DIR="$GITHUB_WORKSPACE/build/SDL3" \
+            -DFETCHCONTENT_SOURCE_DIR_SDL3="$GITHUB_WORKSPACE/build/SDL3" \
             -DPSX_SDL3_FETCH=ON \
             -DPSXRECOMP_REQUIRE_GAME_C=OFF \
             -DPSX_ENABLE_VULKAN=OFF \
