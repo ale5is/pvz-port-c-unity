@@ -2719,6 +2719,7 @@ unsafe extern "C" {
     ) -> i32;
     fn pavo_gles2_last_error(handle: *const c_void) -> *const c_char;
     fn pavo_gles2_frame_v1_read_fields(
+        handle: *mut c_void,
         frame: *const c_void,
         expected_window_generation: u32,
         output: *mut NativeFrameFieldViewV1,
@@ -2825,6 +2826,7 @@ impl Backend {
         let mut error_field_id = 0u32;
         let code = unsafe {
             pavo_gles2_frame_v1_read_fields(
+                _handle,
                 frame as *const _ as *const c_void,
                 native_generation,
                 native_fields.as_mut_ptr(),

@@ -92,10 +92,13 @@ if frame_consumer_start < 0 or frame_consumer_end < 0 or frame_consumer_end <= f
 else:
     frame_consumer = native_bridge_cpp[frame_consumer_start:frame_consumer_end]
     bind_at = frame_consumer.find("view.bind(frame, expected_window_generation)")
+    light_preflight_at = frame_consumer.find("prepare_frame_entity_decode_context_v1(view, &entity_context)")
+    entity_preflight_at = frame_consumer.find("validate_frame_entity_dispatch_v1(")
     read_all_at = frame_consumer.find("view.read_all_fields(fields.data(), kFieldCount, &failed_field)")
     output_loop_at = frame_consumer.find("for (std::uint32_t index = 0; index < kFieldCount; ++index)")
-    if bind_at < 0 or read_all_at < 0 or output_loop_at < 0 or not bind_at < read_all_at < output_loop_at:
-        blockers.append("Native Frame v1 consumer must validate/bind once before iterating its 71 fields")
+    if (bind_at < 0 or light_preflight_at < 0 or entity_preflight_at < 0 or read_all_at < 0 or
+            output_loop_at < 0 or not bind_at < light_preflight_at < entity_preflight_at < read_all_at < output_loop_at):
+        blockers.append("Native Frame v1 consumer must bind once, preflight entity/material resources, then read and expose its 71 fields")
     if frame_consumer.count("view.bind(") != 1 or frame_consumer.count("view.read_all_fields(") != 1:
         blockers.append("Native Frame v1 consumer must use one validated FrameViewV1 and its non-aliasing field reader")
     read_all_start = native_frame_header.find("bool read_all_fields(")
@@ -109,6 +112,36 @@ else:
             blockers.append("Native Frame v1 consumer drops field metadata: " + member)
 if "PavoGles2FrameFieldViewV1" not in native_bridge_header or frame_consumer_name not in native_bridge_header:
     blockers.append("C ABI header does not expose the native Frame v1 field-view table")
+for marker in (
+    "prepare_frame_entity_decode_context_v1(view, &entity_context)",
+    "handle->renderer.supports_energy_swirl(atlas_width, atlas_height)",
+    "validate_frame_entity_dispatch_v1(",
+):
+    if marker not in frame_consumer:
+        blockers.append("Native Frame v1 read path omits pre-clear entity/material validation " + marker)
+for marker in (
+    "validate_frame_entity_resources_v1(",
+    "FrameFieldId::EndPortalSprites",
+    "FrameFieldId::CrumblingSprite",
+    "context->has_end_portal",
+    "context->has_crumbling",
+    "context->has_energy_swirl",
+    "context->failed_field_id = 40u",
+    "frame_entity_normalized_rect",
+):
+    if marker not in native_frame_header:
+        blockers.append("Native Frame v1 preflight is missing " + marker)
+native_module = read("crates/horizon-android/gles2_native.rs")
+native_runtime = read("crates/horizon-client/src/android/gles2_egl.rs")
+for marker in (
+    "fn pavo_gles2_frame_v1_read_fields(",
+    "pub(crate) fn validate_frame_v1(",
+    "pavo_gles2_frame_v1_read_fields(",
+):
+    if marker not in native_module:
+        blockers.append("Rust native Frame v1 adapter is missing " + marker)
+if "pavo_gles2_frame_v1_read_fields(" not in native_build_lifecycle or "_handle," not in native_build_lifecycle:
+    blockers.append("Clean-source GLES2 patcher must pass the owned renderer handle into the single-bind Frame v1 preflight/read call")
 lifecycle_audit = "EGL suspend, context-loss and native-handle lifetime audit"
 if lifecycle_audit not in backend_adapter_audit:
     blockers.append("Android 5 backend audit omits the EGL suspend/context-loss lifecycle")

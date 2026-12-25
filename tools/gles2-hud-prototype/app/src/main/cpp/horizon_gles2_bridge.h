@@ -43,6 +43,7 @@ int pavo_gles2_validate_frame_v1(
 // Reads all 71 schema fields through one validated, non-aliasing FrameViewV1.
 // Returned data pointers are borrowed and must not outlive the Rust FrameArena.
 int pavo_gles2_frame_v1_read_fields(
+    PavoGles2Handle* handle,
     const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
     std::uint32_t expected_window_generation,
     PavoGles2FrameFieldViewV1* output,

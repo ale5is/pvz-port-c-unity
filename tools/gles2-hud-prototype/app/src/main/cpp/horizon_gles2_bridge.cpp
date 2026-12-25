@@ -54,6 +54,7 @@ extern "C" int pavo_gles2_validate_frame_v1(
 }
 
 extern "C" int pavo_gles2_frame_v1_read_fields(
+    PavoGles2Handle* handle,
     const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
     std::uint32_t expected_window_generation,
     PavoGles2FrameFieldViewV1* output,
@@ -66,8 +67,9 @@ extern "C" int pavo_gles2_frame_v1_read_fields(
         for (std::uint32_t index = 0; index < clear_count; ++index)
             output[index] = PavoGles2FrameFieldViewV1{};
     }
-    if (!output || output_capacity < kFieldCount) {
+    if (!handle || !handle->initialized || !output || output_capacity < kFieldCount) {
         if (error_field_id) *error_field_id = output_capacity;
+        set_error(handle, "Frame v1 read requires an initialized GLES2 renderer and a 71-field output table");
         return static_cast<int>(FrameError::InvalidCount);
     }
 
@@ -78,6 +80,32 @@ extern "C" int pavo_gles2_frame_v1_read_fields(
     if (!validation) {
         if (error_field_id) *error_field_id = validation.field_id;
         return static_cast<int>(validation.error);
+    }
+
+    // Reuse the exact FrameView binding above: scanning the potentially large
+    // borrowed arena a second time for material preflight would waste frame time.
+    FrameEntityDecodeContextV1 entity_context{};
+    const auto lights = prepare_frame_entity_decode_context_v1(view, &entity_context);
+    if (lights != FrameEntityDecodeError::Ok) {
+        if (error_field_id) *error_field_id = 44u;
+        set_error(handle, "Frame v1 entity preflight rejected dynamic-light field 44");
+        return static_cast<int>(lights);
+    }
+    const int atlas_width = handle->hud_renderer.shared_entity_atlas_width();
+    const int atlas_height = handle->hud_renderer.shared_entity_atlas_height();
+    const bool atlas_ready = handle->hud_renderer.shared_entity_atlas_texture() != 0 &&
+        atlas_width > 0 && atlas_height > 0;
+    const bool energy_supported = atlas_ready &&
+        handle->renderer.supports_energy_swirl(atlas_width, atlas_height);
+    const auto entity_result = validate_frame_entity_dispatch_v1(
+        view, &entity_context,
+        atlas_width > 0 ? static_cast<std::uint32_t>(atlas_width) : 0u,
+        atlas_height > 0 ? static_cast<std::uint32_t>(atlas_height) : 0u,
+        atlas_ready, energy_supported);
+    if (entity_result != FrameEntityDecodeError::Ok) {
+        if (error_field_id) *error_field_id = entity_context.failed_field_id;
+        set_error(handle, "Frame v1 entity/material preflight rejected unsupported material or atlas metadata");
+        return static_cast<int>(entity_result);
     }
 
     std::array<FrameFieldBytesV1, kFieldCount> fields{};
@@ -97,6 +125,7 @@ extern "C" int pavo_gles2_frame_v1_read_fields(
         destination.payload_bytes = field.payload_bytes;
         destination.data = field.data;
     }
+    handle->error.clear();
     return static_cast<int>(FrameError::Ok);
 }
 

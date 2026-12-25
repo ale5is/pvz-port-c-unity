@@ -282,6 +282,72 @@ int main(int argc, char** argv) {
                      FrameEntityDecodeError::InvalidHandMetadata,
                  "hand pass must reject tier and OIT bits")) return 1;
 
+    const auto validate_resource_case = [&](std::uint32_t layer, std::uint32_t color,
+                                             std::uint32_t packed_light,
+                                             const std::array<float, 8>& portal_rects,
+                                             const std::array<float, 4>& crumble_rect,
+                                             bool energy_supported) {
+        alignas(8) std::array<std::uint8_t, 176> entity_bytes{};
+        for (std::size_t vertex = 0u; vertex < 4u; ++vertex) {
+            const float x = static_cast<float>(vertex);
+            std::memcpy(entity_bytes.data() + vertex * 44u, &x, sizeof(x));
+            std::memcpy(entity_bytes.data() + vertex * 44u + 20u, &layer, sizeof(layer));
+            std::memcpy(entity_bytes.data() + vertex * 44u + 24u, &color, sizeof(color));
+            std::memcpy(entity_bytes.data() + vertex * 44u + 28u, &packed_light, sizeof(packed_light));
+        }
+        alignas(8) std::array<std::uint8_t, 32> portal_bytes{};
+        alignas(8) std::array<std::uint8_t, 16> crumble_bytes{};
+        std::memcpy(portal_bytes.data(), portal_rects.data(), portal_bytes.size());
+        std::memcpy(crumble_bytes.data(), crumble_rect.data(), crumble_bytes.size());
+        std::array<PavoFrameFieldV1, kFieldCount> resource_fields{};
+        std::memcpy(resource_fields.data(), descriptor_without_spans.fields,
+                    resource_fields.size() * sizeof(PavoFrameFieldV1));
+        resource_fields[38].payload.data = entity_bytes.data();
+        resource_fields[60].payload.data = portal_bytes.data();
+        resource_fields[61].payload.data = crumble_bytes.data();
+        PavoGles2FrameV1 resource_descriptor = descriptor_without_spans;
+        resource_descriptor.fields = resource_fields.data();
+        FrameViewV1 resource_view;
+        if (!resource_view.bind(&resource_descriptor, generation))
+            return FrameEntityDecodeError::InvalidPayload;
+        FrameEntityDecodeContextV1 resource_context{};
+        const auto context_result = prepare_frame_entity_decode_context_v1(resource_view, &resource_context);
+        if (context_result != FrameEntityDecodeError::Ok) return context_result;
+        return validate_frame_entity_dispatch_v1(
+            resource_view, &resource_context, 1024u, 1024u, true, energy_supported);
+    };
+    const std::array<float, 8> valid_portal_rects{{
+        0.25f, 0.25f, 0.25f, 0.25f, 0.5f, 0.5f, 0.25f, 0.25f,
+    }};
+    const std::array<float, 4> valid_crumble_rect{{0.25f, 0.25f, 0.125f, 0.125f}};
+    const std::array<float, 8> empty_portal_rects{};
+    const std::array<float, 4> empty_crumble_rect{};
+    if (!require(validate_resource_case(9u, 0u, 0u, valid_portal_rects,
+                                       empty_crumble_rect, true) == FrameEntityDecodeError::Ok,
+                 "End Portal preflight must accept two non-empty normalized atlas rectangles")) return 1;
+    auto invalid_portal_rects = valid_portal_rects;
+    invalid_portal_rects[0] = 0.9f;
+    invalid_portal_rects[2] = 0.2f;
+    if (!require(validate_resource_case(9u, 0u, 0u, invalid_portal_rects,
+                                       empty_crumble_rect, true) == FrameEntityDecodeError::InvalidAtlasMetadata,
+                 "End Portal preflight must reject atlas rectangles extending beyond normalized bounds")) return 1;
+    if (!require(validate_resource_case(11u, 0xffffffffu, 0u, empty_portal_rects,
+                                       valid_crumble_rect, true) == FrameEntityDecodeError::Ok,
+                 "crumbling preflight must accept a non-empty normalized sprite rectangle")) return 1;
+    if (!require(validate_resource_case(11u, 0xffffffffu, 0u, empty_portal_rects,
+                                       empty_crumble_rect, true) == FrameEntityDecodeError::InvalidAtlasMetadata,
+                 "crumbling preflight must reject a missing destroy-stage sprite rectangle")) return 1;
+    constexpr std::uint32_t energy_packed = (32768u << 16u) | 32768u;
+    constexpr std::uint32_t energy_origin = (16384u << 16u) | 16384u;
+    if (!require(validate_resource_case(34u, energy_packed, energy_origin,
+                                       empty_portal_rects, empty_crumble_rect, false) ==
+                     FrameEntityDecodeError::UnsupportedMaterialBatch,
+                 "Energy Swirl preflight must fail closed when the live atlas cannot be sampled exactly")) return 1;
+    if (!require(validate_resource_case(34u, energy_packed, energy_origin,
+                                       empty_portal_rects, empty_crumble_rect, true) ==
+                     FrameEntityDecodeError::Ok,
+                 "Energy Swirl preflight must accept valid packed atlas metadata when capability is available")) return 1;
+
     if (!require(decode_frame_entity_quad_v1(
             view_without_spans, no_spans_context, 39u, 0u, entity_overlay_filter, 1u,
             &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::Ok &&
@@ -301,11 +367,15 @@ int main(int argc, char** argv) {
                  native_entity_quad[5].position[0] == 1.25f,
                  "FrameViewV1 direct entity quad conversion changed wire values or triangle order")) return 1;
     for (const std::uint32_t field_id : {49u, 50u, 52u, 54u}) {
-        if (!require(decode_frame_entity_quad_v1(
-                view_without_spans, no_spans_context, field_id, 0u, entity_overlay_filter, 1u,
-                &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::Ok &&
-                native_entity_included,
-                "FrameViewV1 direct decode failed for an additional vanilla entity family")) return 1;
+        const auto decode_result = decode_frame_entity_quad_v1(
+            view_without_spans, no_spans_context, field_id, 0u, entity_overlay_filter, 1u,
+            &native_entity_quad, &native_entity_included);
+        if (!require(decode_result == FrameEntityDecodeError::Ok && native_entity_included,
+                     "FrameViewV1 direct decode failed for an additional vanilla entity family")) {
+            std::cerr << "  field_id=" << field_id << " error=" << static_cast<std::uint32_t>(decode_result)
+                      << " included=" << native_entity_included << '\n';
+            return 1;
+        }
     }
     if (!require(decode_frame_entity_quad_v1(
             view_without_spans, no_spans_context, 40u, 0u, entity_overlay_filter, 1u,

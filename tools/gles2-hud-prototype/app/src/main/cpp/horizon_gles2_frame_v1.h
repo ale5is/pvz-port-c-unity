@@ -1049,12 +1049,13 @@ enum class FrameEntityDecodeError : std::uint32_t {
     Ok = 0, InvalidArguments, InvalidPayload, NonFinite, ReservedLayerBits,
     MixedQuadMetadata, UnsupportedMaterialBatch, InvalidBeaconMetadata,
     InvalidDynamicLights, InvalidEndPortalMetadata, InvalidCrumblingMetadata,
-    InvalidEnergySwirlMetadata, InvalidCelestialMetadata, InvalidHandMetadata
+    InvalidEnergySwirlMetadata, InvalidCelestialMetadata, InvalidHandMetadata,
+    InvalidAtlasMetadata
 };
 
 // Per-frame, fixed-size dynamic-light decode. Prepare this once after binding
-// FrameViewV1, then reuse it for every entity quad/material batch; it is only
-// 256 bytes and avoids reparsing field 44 for every vertex or pass. A bound
+// FrameViewV1, then reuse it for every entity quad/material batch; its light
+// cache is 256 bytes and avoids reparsing field 44 for every vertex or pass. A bound
 // context is call-scoped and must never outlive its borrowed Frame descriptor.
 struct FrameEntityDecodeContextV1 {
     std::array<std::array<float, 4>, 16> dynamic_lights{};
@@ -1063,8 +1064,12 @@ struct FrameEntityDecodeContextV1 {
     std::uint32_t window_generation = 0u;
     const PavoGles2FrameV1* descriptor = nullptr;
     std::uint64_t validated_entity_field_mask = 0u;
+    std::uint32_t failed_field_id = 0u;
     std::uint32_t atlas_width = 0u;
     std::uint32_t atlas_height = 0u;
+    bool has_end_portal = false;
+    bool has_crumbling = false;
+    bool has_energy_swirl = false;
     bool dispatch_validated = false;
     bool bound_to_frame = false;
 };
@@ -1111,6 +1116,92 @@ inline bool frame_entity_all_zero_uv(const std::uint8_t* record) noexcept {
         frame_entity_read_f32_le(record, 40u) == 0.0f;
 }
 
+inline bool frame_entity_normalized_rect(const std::uint8_t* bytes,
+                                         std::size_t offset) noexcept {
+    const float u = frame_entity_read_f32_le(bytes, offset + 0u);
+    const float v = frame_entity_read_f32_le(bytes, offset + 4u);
+    const float width = frame_entity_read_f32_le(bytes, offset + 8u);
+    const float height = frame_entity_read_f32_le(bytes, offset + 12u);
+    if (!std::isfinite(u) || !std::isfinite(v) ||
+        !std::isfinite(width) || !std::isfinite(height)) return false;
+    if (u == 0.0f && v == 0.0f && width == 0.0f && height == 0.0f) return true;
+    const float u_end = u + width;
+    const float v_end = v + height;
+    return std::isfinite(u_end) && std::isfinite(v_end) &&
+        u >= 0.0f && v >= 0.0f && width > 0.0f && height > 0.0f &&
+        u_end <= 1.00001f && v_end <= 1.00001f;
+}
+
+inline FrameEntityDecodeError validate_frame_entity_resources_v1(
+    const FrameViewV1& view, FrameEntityDecodeContextV1* context,
+    std::uint32_t atlas_width, std::uint32_t atlas_height,
+    bool shared_atlas_ready, bool energy_swirl_supported) noexcept {
+    if (!context || !context->bound_to_frame || context->descriptor != view.descriptor() ||
+        context->frame_id != view.frame_id() ||
+        context->window_generation != view.window_generation())
+        return FrameEntityDecodeError::InvalidDynamicLights;
+    const std::uint8_t* end_portal = nullptr;
+    const std::uint8_t* crumbling = nullptr;
+    std::uint32_t end_count = 0u, end_stride = 0u;
+    std::uint32_t crumble_count = 0u, crumble_stride = 0u;
+    if (!view.read_array_bytes(FrameFieldId::EndPortalSprites,
+                               kExpectedValueTypes[61u], &end_portal, &end_count, &end_stride) ||
+        end_count != 1u || end_stride != 32u || !end_portal) {
+        context->failed_field_id = 61u;
+        return FrameEntityDecodeError::InvalidAtlasMetadata;
+    }
+    if (!view.read_array_bytes(FrameFieldId::CrumblingSprite,
+                               kExpectedValueTypes[62u], &crumbling, &crumble_count, &crumble_stride) ||
+        crumble_count != 1u || crumble_stride != 16u || !crumbling) {
+        context->failed_field_id = 62u;
+        return FrameEntityDecodeError::InvalidAtlasMetadata;
+    }
+
+    for (std::size_t offset = 0u; offset < 32u; offset += 16u) {
+        if (!frame_entity_normalized_rect(end_portal, offset)) {
+            context->failed_field_id = 61u;
+            return FrameEntityDecodeError::InvalidAtlasMetadata;
+        }
+    }
+    if (!frame_entity_normalized_rect(crumbling, 0u)) {
+        context->failed_field_id = 62u;
+        return FrameEntityDecodeError::InvalidAtlasMetadata;
+    }
+
+    if (context->has_end_portal) {
+        if (!shared_atlas_ready || atlas_width == 0u || atlas_height == 0u) {
+            context->failed_field_id = 61u;
+            return FrameEntityDecodeError::InvalidAtlasMetadata;
+        }
+        for (std::size_t offset = 0u; offset < 32u; offset += 16u) {
+            const float width = frame_entity_read_f32_le(end_portal, offset + 8u);
+            const float height = frame_entity_read_f32_le(end_portal, offset + 12u);
+            if (!frame_entity_normalized_rect(end_portal, offset) ||
+                width <= 0.0f || height <= 0.0f ||
+                width * static_cast<float>(atlas_width) < 1.0f ||
+                height * static_cast<float>(atlas_height) < 1.0f) {
+                context->failed_field_id = 61u;
+                return FrameEntityDecodeError::InvalidAtlasMetadata;
+            }
+        }
+    }
+    if (context->has_crumbling) {
+        const float width = frame_entity_read_f32_le(crumbling, 8u);
+        const float height = frame_entity_read_f32_le(crumbling, 12u);
+        if (!frame_entity_normalized_rect(crumbling, 0u) || width <= 0.0f || height <= 0.0f) {
+            context->failed_field_id = 62u;
+            return FrameEntityDecodeError::InvalidAtlasMetadata;
+        }
+    }
+    if (context->has_energy_swirl && !energy_swirl_supported) {
+        context->failed_field_id = 39u;
+        return FrameEntityDecodeError::UnsupportedMaterialBatch;
+    }
+    context->atlas_width = atlas_width;
+    context->atlas_height = atlas_height;
+    return FrameEntityDecodeError::Ok;
+}
+
 inline FrameEntityDecodeError validate_frame_entity_batch_v1(
     const FrameViewV1& view, FrameEntityDecodeContextV1* context,
     std::uint32_t entity_field_id, std::uint32_t atlas_width,
@@ -1136,10 +1227,18 @@ inline FrameEntityDecodeError validate_frame_entity_batch_v1(
         return FrameEntityDecodeError::InvalidPayload;
 
     const std::size_t quad_count = vertex_count / 4u;
+    bool has_end_portal = false;
+    bool has_crumbling = false;
+    bool has_energy_swirl = false;
     for (std::size_t quad_index = 0; quad_index < quad_count; ++quad_index) {
         const std::uint8_t* first = payload + quad_index * 176u;
         const std::uint32_t layer = read_u32_le(first, 20u);
         const std::uint32_t overlay = layer & 0xffffu;
+        if (entity_field_id == 39u) {
+            has_end_portal = has_end_portal || overlay == 9u || overlay == 10u;
+            has_crumbling = has_crumbling || overlay == 11u || overlay == 12u;
+            has_energy_swirl = has_energy_swirl || overlay == 34u;
+        }
         if ((layer & 0xfe000000u) != 0u)
             return FrameEntityDecodeError::ReservedLayerBits;
         if (entity_field_id == 39u && !frame_entity_overlay_supported(layer))
@@ -1218,6 +1317,11 @@ inline FrameEntityDecodeError validate_frame_entity_batch_v1(
             }
         }
     }
+    if (entity_field_id == 39u) {
+        context->has_end_portal = has_end_portal;
+        context->has_crumbling = has_crumbling;
+        context->has_energy_swirl = has_energy_swirl;
+    }
     context->atlas_width = atlas_width;
     context->atlas_height = atlas_height;
     context->validated_entity_field_mask |= (std::uint64_t{1} << entity_field_id);
@@ -1267,18 +1371,27 @@ inline FrameEntityDecodeError validate_frame_entity_spans_empty_v1(const FrameVi
 
 inline FrameEntityDecodeError validate_frame_entity_dispatch_v1(
     const FrameViewV1& view, FrameEntityDecodeContextV1* context,
-    std::uint32_t atlas_width, std::uint32_t atlas_height) noexcept {
+    std::uint32_t atlas_width, std::uint32_t atlas_height,
+    bool shared_atlas_ready = false, bool energy_swirl_supported = false) noexcept {
     if (!context) return FrameEntityDecodeError::InvalidArguments;
     if (!context->bound_to_frame || context->descriptor != view.descriptor() ||
         context->frame_id != view.frame_id() ||
         context->window_generation != view.window_generation())
         return FrameEntityDecodeError::InvalidDynamicLights;
     context->validated_entity_field_mask = 0u;
+    context->failed_field_id = 0u;
+    context->has_end_portal = false;
+    context->has_crumbling = false;
+    context->has_energy_swirl = false;
     context->dispatch_validated = false;
     const auto spans = validate_frame_entity_spans_empty_v1(view);
-    if (spans != FrameEntityDecodeError::Ok) return spans;
+    if (spans != FrameEntityDecodeError::Ok) {
+        context->failed_field_id = 41u;
+        return spans;
+    }
     constexpr std::uint32_t kVanillaEntityFields[] = {39u, 49u, 50u, 52u, 54u};
     for (const std::uint32_t field_id : kVanillaEntityFields) {
+        context->failed_field_id = field_id;
         const auto result = validate_frame_entity_batch_v1(
             view, context, field_id, atlas_width, atlas_height);
         if (result != FrameEntityDecodeError::Ok) {
@@ -1286,6 +1399,14 @@ inline FrameEntityDecodeError validate_frame_entity_dispatch_v1(
             return result;
         }
     }
+    context->failed_field_id = 0u;
+    const auto resources = validate_frame_entity_resources_v1(
+        view, context, atlas_width, atlas_height, shared_atlas_ready, energy_swirl_supported);
+    if (resources != FrameEntityDecodeError::Ok) {
+        context->validated_entity_field_mask = 0u;
+        return resources;
+    }
+    context->failed_field_id = 40u;
     const auto glowing = validate_frame_glowing_field_v1(view, context);
     if (glowing != FrameEntityDecodeError::Ok) {
         context->validated_entity_field_mask = 0u;
@@ -1293,6 +1414,7 @@ inline FrameEntityDecodeError validate_frame_entity_dispatch_v1(
     }
     // Shadow-only field 51 is validated by FrameView but remains inert,
     // matching the vanilla renderer's current pass behavior.
+    context->failed_field_id = 0u;
     context->dispatch_validated = true;
     return FrameEntityDecodeError::Ok;
 }
@@ -1533,9 +1655,14 @@ inline FrameEntityDecodeError decode_frame_entity_quad_v1(
     if (entity_bytes_count > kMaxFieldBytes ||
         entity_bytes_count > std::numeric_limits<std::size_t>::max())
         return FrameEntityDecodeError::InvalidPayload;
+    // The filter describes subsets of the combined default entity field 39.
+    // Fields 49/50/52/54 are already pass-separated by the Frame ABI and must
+    // not inherit field 39's overlay filter.
+    const std::uint16_t* effective_filter = entity_field_id == 39u ? overlay_filter : nullptr;
+    const std::size_t effective_filter_count = entity_field_id == 39u ? overlay_filter_count : 0u;
     return decode_frame_entity_quad_v1(
         entity_bytes, static_cast<std::size_t>(entity_bytes_count), quad_index, context,
-        overlay_filter, overlay_filter_count, output, included);
+        effective_filter, effective_filter_count, output, included);
 }
 
 #if defined(__arm__) && UINTPTR_MAX == UINT32_MAX
