@@ -69,7 +69,9 @@ int main(void) {
 
     const char *version = (const char *)glGetString(GL_VERSION);
     const char *renderer = (const char *)glGetString(GL_RENDERER);
-    if (version == NULL || strstr(version, "OpenGL ES") == NULL
+    if (version == NULL
+            || (strstr(version, "OpenGL ES 2.") == NULL
+                && strstr(version, "OpenGL ES 3.") == NULL)
             || renderer == NULL) {
         eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         eglDestroyContext(display, context);
@@ -93,5 +95,10 @@ int main(void) {
     eglDestroyContext(display, context);
     eglDestroySurface(display, surface);
     eglTerminate(display);
-    return gl_error == GL_NO_ERROR ? 0 : 1;
+    if (gl_error != GL_NO_ERROR) {
+        fprintf(stderr, "EGL_GLES2_FAIL stage=draw gl_error=0x%04x\\n",
+                (unsigned int)gl_error);
+        return 1;
+    }
+    return 0;
 }
