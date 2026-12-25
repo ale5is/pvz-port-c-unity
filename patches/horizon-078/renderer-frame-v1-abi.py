@@ -83,6 +83,39 @@ pub struct PavoSliceV1 {{
     pub payload_bytes: u32,
 }}
 
+pub fn borrowed_slice_v1<T>(values: &[T]) -> Result<PavoSliceV1, FrameError> {{
+    let stride = u32::try_from(std::mem::size_of::<T>())
+        .map_err(|_| FrameError::InvalidStride)?;
+    if stride == 0 {{
+        return Err(FrameError::InvalidStride);
+    }}
+    let count = u32::try_from(values.len()).map_err(|_| FrameError::InvalidCount)?;
+    let payload_bytes = count.checked_mul(stride).ok_or(FrameError::FrameTooLarge)?;
+    Ok(PavoSliceV1 {{
+        data: if values.is_empty() {{ std::ptr::null() }} else {{ values.as_ptr().cast() }},
+        element_count: count,
+        element_stride: stride,
+        element_type: 0,
+        payload_bytes,
+    }})
+}}
+
+pub fn borrowed_bytes_v1(bytes: &[u8], element_stride: u32) -> Result<PavoSliceV1, FrameError> {{
+    if element_stride == 0 || bytes.len() % element_stride as usize != 0 {{
+        return Err(FrameError::InvalidStride);
+    }}
+    let count = u32::try_from(bytes.len() / element_stride as usize)
+        .map_err(|_| FrameError::InvalidCount)?;
+    let payload_bytes = u32::try_from(bytes.len()).map_err(|_| FrameError::FrameTooLarge)?;
+    Ok(PavoSliceV1 {{
+        data: if bytes.is_empty() {{ std::ptr::null() }} else {{ bytes.as_ptr().cast() }},
+        element_count: count,
+        element_stride,
+        element_type: 0,
+        payload_bytes,
+    }})
+}}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct PavoFrameFieldV1 {{
