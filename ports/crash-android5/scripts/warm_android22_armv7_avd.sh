@@ -28,7 +28,7 @@ clean_locks() {
 
 stop_emulator() {
   if [ -n "$EMU_PID" ]; then
-    adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+    timeout 5 adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
     pkill -TERM -f '[e]mulator64-arm' 2>/dev/null || true
     kill -TERM "$EMU_PID" 2>/dev/null || true
     sleep 2
@@ -37,7 +37,7 @@ stop_emulator() {
     wait "$EMU_PID" 2>/dev/null || true
     EMU_PID=""
   fi
-  adb kill-server >/dev/null 2>&1 || true
+  timeout 5 adb kill-server >/dev/null 2>&1 || true
   clean_locks
 }
 trap stop_emulator EXIT
@@ -71,7 +71,7 @@ for gpu_mode in "${GPU_MODES[@]}"; do
   echo "Trying API22 ARMv7 QEMU1 with GPU mode: $gpu_mode"
 
   adb kill-server >/dev/null 2>&1 || true
-  adb start-server
+  timeout 15 adb start-server
   env LD_LIBRARY_PATH="$CRASH1_EMULATOR_LIBS" \
     ANDROID_QT_LIB_PATH="$CRASH1_LEGACY_QT_ROOT" \
     QT_QPA_PLATFORM_PLUGIN_PATH="$CRASH1_LEGACY_QT_ROOT/plugins" \
@@ -100,7 +100,7 @@ for gpu_mode in "${GPU_MODES[@]}"; do
 
   if [ "$READY" = 1 ]; then
     for attempt in $(seq 1 120); do
-      if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+      if [ "$(timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
         BOOTED=1
         break
       fi
@@ -114,10 +114,10 @@ for gpu_mode in "${GPU_MODES[@]}"; do
   fi
 
   if [ "$BOOTED" = 1 ]; then
-    SDK_VERSION="$(adb -s emulator-5554 shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r' || true)"
-    ABI="$(adb -s emulator-5554 shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r' || true)"
-    GLES_VERSION="$(adb -s emulator-5554 shell getprop ro.opengles.version 2>/dev/null | tr -d '\r' || true)"
-    CPUINFO="$(adb -s emulator-5554 shell cat /proc/cpuinfo 2>/dev/null | tr -d '\r' || true)"
+    SDK_VERSION="$(timeout 10 adb -s emulator-5554 shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r' || true)"
+    ABI="$(timeout 10 adb -s emulator-5554 shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r' || true)"
+    GLES_VERSION="$(timeout 10 adb -s emulator-5554 shell getprop ro.opengles.version 2>/dev/null | tr -d '\r' || true)"
+    CPUINFO="$(timeout 10 adb -s emulator-5554 shell cat /proc/cpuinfo 2>/dev/null | tr -d '\r' || true)"
     if [ "$SDK_VERSION" = "22" ] && [ "$ABI" = "armeabi-v7a" ] \
       && [[ "$GLES_VERSION" =~ ^[0-9]+$ ]] && [ "$GLES_VERSION" -ge 131072 ] \
       && echo "$CPUINFO" | grep -qi 'Features.*neon'; then
@@ -142,8 +142,8 @@ fi
 
 printf '%s\n' "$BOOTED_MODE" > "$GPU_MODE_FILE"
 sed -i "s/^hw.gpu.mode=.*/hw.gpu.mode=$BOOTED_MODE/" "$AVD_DIR/config.ini"
-adb -s emulator-5554 shell settings put global device_provisioned 1
-adb -s emulator-5554 shell settings put secure user_setup_complete 1
+timeout 10 adb -s emulator-5554 shell settings put global device_provisioned 1
+timeout 10 adb -s emulator-5554 shell settings put secure user_setup_complete 1
 adb -s emulator-5554 shell getprop ro.opengles.version
 stop_emulator
 
