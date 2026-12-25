@@ -2725,6 +2725,13 @@ unsafe extern "C" {
         output_capacity: u32,
         error_field_id: *mut u32,
     ) -> i32;
+    fn pavo_gles2_submit_frame_v1(
+        handle: *mut c_void,
+        frame: *const horizon_client_render::gles2_frame_v1::PavoGles2FrameV1,
+        derived: *const horizon_client_render::gles2_frame_v1::PavoGles2FrameV1Derived,
+        error_field_id: *mut u32,
+        error_pass_id: *mut u32,
+    ) -> i32;
 }
 
 /// Thin safe owner for the C++ GLES2 backend. Every method must be called on
@@ -2858,6 +2865,45 @@ impl Backend {
             }
         }
         Ok(NativeFrameFieldViews { fields: native_fields, _frame: std::marker::PhantomData })
+    }
+
+    /// Submit one complete Frame v1 packet. The native consumer owns field
+    /// decoding, fail-closed preflight, resource preparation, clear and pass order.
+    /// All derived slices and the FrameArena must outlive this synchronous call.
+    pub(crate) fn submit_frame_v1(
+        &self,
+        frame: &horizon_client_render::gles2_frame_v1::PavoGles2FrameV1,
+        derived: &horizon_client_render::gles2_frame_v1::PavoGles2FrameV1Derived,
+        generation: WindowGeneration,
+    ) -> Result<(), String> {
+        let handle = self.check_owner()?;
+        let expected_generation = u32::try_from(generation.get())
+            .map_err(|_| "EGL window generation exceeds the Frame v1 ABI range".to_owned())?;
+        if self.active_generation != Some(generation)
+            || frame.window_generation != expected_generation
+            || derived.window_generation != expected_generation
+            || derived.frame_id != frame.frame_id
+        {
+            return Err("Frame v1 submit requested for a stale or mismatched frame generation".to_owned());
+        }
+        let mut error_field_id = 0u32;
+        let mut error_pass_id = 0u32;
+        let code = unsafe {
+            pavo_gles2_submit_frame_v1(
+                handle,
+                frame,
+                derived,
+                &mut error_field_id,
+                &mut error_pass_id,
+            )
+        };
+        if code != 0 {
+            return Err(format!(
+                "Native Frame v1 submit failed with code {code} at field {error_field_id}, pass {error_pass_id}: {}",
+                self.native_error()
+            ));
+        }
+        Ok(())
     }
 
     pub(crate) fn initialize(
