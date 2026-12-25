@@ -998,14 +998,14 @@ jobs:
           sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
 
       - name: Prepare pinned official Minecraft resources for public APK
-        if: ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
+        if: ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-resource-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
         working-directory: ${{ runner.temp }}/horizon-078
         env:
           CARGO_BUILD_JOBS: 2
         run: python3 tools/android_prepare.py
 
       - name: Measure pinned vanilla 26.3 Android 5 HUD atlas
-        if: ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
+        if: ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-resource-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
         working-directory: ${{ runner.temp }}/horizon-078
         env:
           CARGO_BUILD_JOBS: 2
@@ -1014,6 +1014,15 @@ jobs:
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/dist"
           cargo test --locked -p horizon-client-render --lib android5_pinned_26_3_hud_atlas_dimensions -- --ignored --nocapture 2>&1 | tee "$GITHUB_WORKSPACE/dist/ANDROID5-HUD-ATLAS-MEASUREMENT.txt"
+
+      - name: Upload Android 5 HUD atlas measurement
+        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-resource-validation]')
+        uses: actions/upload-artifact@v4
+        with:
+          name: pavohorizon-android5-hud-atlas-${{ github.sha }}
+          path: dist/ANDROID5-HUD-ATLAS-MEASUREMENT.txt
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Build optimized public ARMv7 API-22 GLES2 APK
         if: steps.live_renderer_gate.outcome == 'success' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))

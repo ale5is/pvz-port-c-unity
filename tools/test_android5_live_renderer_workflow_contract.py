@@ -78,6 +78,26 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("steps.live_renderer_gate.outcome == 'success'", measure)
         self.assertIn("steps.live_renderer_gate.outcome == 'success'", build)
 
+    def test_resource_validation_measures_the_full_atlas_without_building_an_apk(self):
+        prepare_start = self.workflow.index("- name: Prepare pinned official Minecraft resources for public APK")
+        measure_start = self.workflow.index("- name: Measure pinned vanilla 26.3 Android 5 HUD atlas")
+        apk_start = self.workflow.index("- name: Build optimized public ARMv7 API-22 GLES2 APK")
+        sdk_start = self.workflow.index("- name: Install Android 35 packaging SDK")
+        prepare = self.workflow[prepare_start:measure_start]
+        measure = self.workflow[measure_start:apk_start]
+        sdk_end = self.workflow.index("\n      - name:", sdk_start + 1)
+        sdk_install = self.workflow[sdk_start:sdk_end]
+        resource_marker = "contains(github.event.head_commit.message, '[android5-resource-validation]')"
+        self.assertIn(resource_marker, prepare)
+        self.assertIn(resource_marker, measure)
+        self.assertNotIn(resource_marker, sdk_install)
+        self.assertIn("- name: Upload Android 5 HUD atlas measurement", self.workflow)
+        upload_start = self.workflow.index("- name: Upload Android 5 HUD atlas measurement")
+        upload = self.workflow[upload_start:]
+        self.assertIn(resource_marker, upload)
+        self.assertIn("dist/ANDROID5-HUD-ATLAS-MEASUREMENT.txt", upload)
+        self.assertNotIn(resource_marker, self.workflow[apk_start:])
+
     def test_public_apk_path_installs_android_sdk_manager_before_sdkmanager_calls(self):
         setup_start = self.workflow.index("- name: Install API-22 NDK and Rust ARMv7 target")
         configure_start = self.workflow.index("- name: Configure ARMv7 Android API-22 cross-compilation")
