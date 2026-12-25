@@ -57,10 +57,12 @@ jobs:
 
   build-tools:
     needs: prepare-android-environment
+    if: ${{ always() && needs['prepare-android-environment'].result != 'cancelled' }}
     uses: ./.github/workflows/crash1-ondevice-tools-armv7.yml
 
   build-compiler:
     needs: prepare-android-environment
+    if: ${{ always() && needs['prepare-android-environment'].result != 'cancelled' }}
     uses: ./.github/workflows/crash1-ondevice-clang-armv7.yml
 
   package-bootstrap:
