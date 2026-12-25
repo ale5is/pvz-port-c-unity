@@ -43,8 +43,7 @@ def main() -> None:
     require("android5_hud_atlas_bytes(width, height)?" in hud
             and "android5_gui_atlas_byte_budget_accepts_4096_square" in hud
             and "android5_gui_atlas_budget_rejects_oversized_and_overflowing_dimensions" in hud
-            and "if usize::BITS == 32" in hud
-            and "limit is 64 MiB" in hud
+            and 'assert!(largest.to_string().contains("byte size overflow"));' in hud
             and "android5_pinned_26_3_hud_atlas_dimensions" in hud
             and '#[ignore = "requires the prepared pinned Minecraft 26.3 resource tree"]' in hud
             and "HORIZON_ANDROID5_HUD_ATLAS_RESOURCES" in hud

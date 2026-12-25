@@ -158,6 +158,16 @@ replace_once(
 )
 replace_once(
     hud,
+    """        if usize::BITS == 32 {
+            assert!(largest.to_string().contains("byte size overflow"));
+        } else {
+            assert!(largest.to_string().contains("limit is 64 MiB"));
+        }""",
+    "        assert!(largest.to_string().contains(\"byte size overflow\"));",
+    "Check RGBA byte multiplication overflow on both 32-bit and 64-bit hosts",
+)
+replace_once(
+    hud,
     "    #[test]\n    fn mobile_atlas_retains_font_and_dynamic_slots() {",
     """    #[test]
     #[ignore = "requires the prepared pinned Minecraft 26.3 resource tree"]
