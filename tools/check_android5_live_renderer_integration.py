@@ -785,6 +785,8 @@ else:
     ):
         if marker not in egl:
             blockers.append("GLES2 PackInputs fail-closed helper/test is missing from the EGL runtime: " + marker)
+    # This tuple is checked against the render-transaction slice only; regression-test
+    # function names are validated against native_build in the dedicated test-marker loop below.
     for marker in (
         "let unsupported = if frame.title",
         "else if frame.hud.blur_at != 0",
@@ -816,7 +818,6 @@ else:
         "let frame_crumbling_sprite = super::gles2_native::decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)?;",
         "crumbling_sprite_supported(frame_crumbling_sprite)",
         "entity_passes_unsupported(frame.entity_spans.len(), frame.shadow_only.len())",
-        "entity_spans_fail_closed_but_vanilla_shadow_only_geometry_is_inert",
         "entity_quad_metadata_is_valid",
         "beacon_layers_supported(frame.entities)",
         "entity_vertices_are_finite",

@@ -998,11 +998,22 @@ jobs:
           sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
 
       - name: Prepare pinned official Minecraft resources for public APK
-        if: steps.live_renderer_gate.outcome == 'success' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
+        if: ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
         working-directory: ${{ runner.temp }}/horizon-078
         env:
           CARGO_BUILD_JOBS: 2
         run: python3 tools/android_prepare.py
+
+      - name: Measure pinned vanilla 26.3 Android 5 HUD atlas
+        if: ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
+        working-directory: ${{ runner.temp }}/horizon-078
+        env:
+          CARGO_BUILD_JOBS: 2
+          HORIZON_ANDROID5_HUD_ATLAS_RESOURCES: ${{ runner.temp }}/horizon-078/.local/horizon-client/26.3
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          cargo test --locked -p horizon-client-render --lib android5_pinned_26_3_hud_atlas_dimensions -- --ignored --nocapture 2>&1 | tee "$GITHUB_WORKSPACE/dist/ANDROID5-HUD-ATLAS-MEASUREMENT.txt"
 
       - name: Build optimized public ARMv7 API-22 GLES2 APK
         if: steps.live_renderer_gate.outcome == 'success' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
@@ -1123,7 +1134,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pavohorizon-android5-emulator-log-${{ github.sha }}
-          path: dist/android5-api22-emulator-*
+          path: |
+            dist/android5-api22-emulator-*
+            dist/ANDROID5-HUD-ATLAS-MEASUREMENT.txt
           if-no-files-found: ignore
           retention-days: 14
 

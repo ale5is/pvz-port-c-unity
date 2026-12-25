@@ -944,9 +944,10 @@ longer a blocker:
 
 - **Frame/pass parity:** Frame v1 ABI and a staged Runtime consumer exist, but
   not every Frame field/material family has a GLES2 pass. Non-empty shader-pack
-  `EntitySpan`/`shadow_only`, OIT/HDR, unsupported hand/entity materials,
-  optional water reflection, menu blur and unsupported post effects still reject
-  before framebuffer clear.
+  `EntitySpan`, OIT/HDR, unsupported hand/entity materials, optional water
+  reflection, menu blur and unsupported post effects still reject before
+  framebuffer clear. `shadow_only` is inert for vanilla when no native pack
+  shadow pass is active; active shader-pack inputs remain fail-closed.
 - **Visual coverage:** vanilla block-entity geometry, admitted entity overlays,
   particle overlay 15 and selected special passes are connected, but end-to-end
   WGPU reference-image parity for all entity, block-entity, particle and hand
@@ -2456,7 +2457,7 @@ glam type, Vec, Option, enum or reference to a C struct.
 | 48 | lightning | lightning::Input<'a> | LIGHTNING_INPUT_V1 | Bolt slice (at F64[3], seed i64) plus uv F32[2]; reject non-empty bolt list initially |
 | 49 | additive | &'a [Vertex] | ENTITY_VERTEX_SLICE | Additive material stream; reject non-empty initially |
 | 50 | see_through | &'a [Vertex] | ENTITY_VERTEX_SLICE | Depth-disabled text stream; reject non-empty initially |
-| 51 | shadow_only | &'a [Vertex] | ENTITY_VERTEX_SLICE | Shadow-only entity stream; reject non-empty initially |
+| 51 | shadow_only | &'a [Vertex] | ENTITY_VERTEX_SLICE | Inert for vanilla without a native pack shadow pass; active pack inputs remain rejected by field57 before clear |
 | 52 | celestial | &'a [Vertex] | ENTITY_VERTEX_SLICE | Daytime Overworld sun/moon and End flash use the shared celestial shader after their respective backgrounds; overlay 2, supported tier values, zero normals, no OIT/reserved bits and normalized UVs. |
 | 53 | stars | Option<(Mat4, f32)> | OPTIONAL_STARS_V1 | F32[16] matrix + brightness F32; reject Some initially |
 | 54 | hand | &'a [Vertex] | ENTITY_VERTEX_SLICE | Validated first-person hand/item stream; supported vanilla entity/glint overlays are drawn after see-through text |
@@ -5511,11 +5512,15 @@ The Android 5 resource bootstrap now gives the shared HUD/entity/weather atlas
 a 4096-pixel upper bound instead of the former fixed 2048-pixel ceiling. This
 preserves the full-resolution GUI and its 2047×1024 dynamic text slot; it does
 not claim every GLES2 device supports 4096. The native HUD upload still queries
-the live `GL_MAX_TEXTURE_SIZE` and rejects an oversized atlas. The pinned
-vanilla 26.3 GUI requires 4096×4096, so CPU RGBA size is checked before
-allocation and capped at 64 MiB; the matching GLES2 texture adds another
-64 MiB. This bounded 128 MiB combined atlas footprint is separate from the
-terrain and VBO recovery budgets. Final dimensions and CPU bytes are logged
+the live `GL_MAX_TEXTURE_SIZE` and rejects an oversized atlas.
+The 64 MiB CPU RGBA limit (4096×4096) is a provisional ceiling, not a measured
+requirement of the full pinned 26.3 resource set. The launcher-only emulator
+smoke log showed 4096×3072 (48 MiB), but that does not include the full game
+resource tree. The opt-in APK-validation CI path is configured to prepare the exact pinned 26.3 resources and run the same
+Android `HudAtlas::pack_with_limit` / `fit_mobile_atlas` / `mobile_layout` path,
+recording pre-fit decoded bytes, post-fit bytes, final dimensions and allocated
+CPU bytes before APK compilation. The GPU texture uses the same final dimensions;
+Mali-450 GPU allocation still requires hardware measurement. Final dimensions and CPU bytes are logged
 for device-side memory review.
 
 Runtime also detects active shader packs through the pinned `PackInputs`

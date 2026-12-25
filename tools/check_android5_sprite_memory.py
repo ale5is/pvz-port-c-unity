@@ -29,6 +29,7 @@ def main() -> None:
     patcher = (ROOT / "patches/horizon-078/android5-sprite-policy.py").read_text(encoding="utf-8")
     native_patcher = (ROOT / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
     android5_patch = (ROOT / "tools/android5_patch.py").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github/workflows/pavohorizon-078-android22-diagnostic.yml").read_text(encoding="utf-8")
     tests = sprites[sprites.index("#[cfg(test)]\nmod tests"):]
 
     require('"horizon/ui-text".into(),\n            2047,\n            1024,\n            vec![0; 2047 * 1024 * 4]' in hud,
@@ -40,12 +41,36 @@ def main() -> None:
             and "configure_atlas_limit(4096)" in android5_patch,
             "Android 5 shared HUD atlas must use the checked 4096px ceiling and 64 MiB CPU budget")
     require("android5_hud_atlas_bytes(width, height)?" in hud
-            and "android5_vanilla_gui_atlas_fits_the_64_mib_cpu_budget" in hud
+            and "android5_gui_atlas_byte_budget_accepts_4096_square" in hud
             and "android5_gui_atlas_budget_rejects_oversized_and_overflowing_dimensions" in hud
+            and "if usize::BITS == 32" in hud
+            and "limit is 64 MiB" in hud
+            and "android5_pinned_26_3_hud_atlas_dimensions" in hud
+            and '#[ignore = "requires the prepared pinned Minecraft 26.3 resource tree"]' in hud
+            and "HORIZON_ANDROID5_HUD_ATLAS_RESOURCES" in hud
             and "bytes > MAX_ANDROID5_HUD_ATLAS_BYTES" in hud
             and "GUI atlas byte size overflow" in hud
             and "Android 5 shared GUI atlas:" in hud,
-            "Android 5 HUD atlas allocation must test the 4096px vanilla budget, reject oversize/overflow before allocation, and report dimensions")
+            "Android 5 HUD atlas must enforce checked bytes and measure the real pinned 26.3 resource tree")
+    require("fn pack(root: &Path, defaults: &Path, folders: &[&str], full: bool) -> Result<Self> {" in hud
+            and "let mobile_limit = Some(crate::android_runtime::atlas_limit().min(MAX_ATLAS_SIZE));" in hud
+            and "let mobile_limit = None;" in hud
+            and "Self::pack_with_limit(root, defaults, folders, full, mobile_limit)" in hud
+            and "fn pack_with_limit(" in hud
+            and "mobile_limit: Option<u32>" in hud
+            and "let atlas_limit = mobile_limit.unwrap_or(MAX_ATLAS_SIZE);" in hud
+            and "Self::fit_mobile_atlas(&mut images, &mut gui_sizes, &flags, limit)?;" in hud
+            and "pre_fit_image_bytes" in hud and "post_fit_image_bytes" in hud,
+            "Android production and the host measurement test must share fit_mobile_atlas and mobile_layout while preserving desktop defaults")
+    prepare_step = workflow.index("- name: Prepare pinned official Minecraft resources for public APK")
+    measure_step = workflow.index("- name: Measure pinned vanilla 26.3 Android 5 HUD atlas")
+    build_step = workflow.index("- name: Build optimized public ARMv7 API-22 GLES2 APK")
+    require(prepare_step < measure_step < build_step
+            and "HORIZON_ANDROID5_HUD_ATLAS_RESOURCES:" in workflow
+            and "android5_pinned_26_3_hud_atlas_dimensions" in workflow
+            and "--ignored --nocapture" in workflow
+            and "dist/ANDROID5-HUD-ATLAS-MEASUREMENT.txt" in workflow,
+            "CI must measure the prepared 26.3 atlas with the real Android packing path before building the APK and retain the report")
     require("GUI texture '{name}' ({image_width}x{image_height}) exceeds mobile atlas width {width}" in hud,
             "mobile atlas width errors must identify the offending texture and dimensions")
 

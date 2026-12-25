@@ -67,6 +67,17 @@ class WorkflowContractTests(unittest.TestCase):
         guarded = self.workflow + f"\n      - name: Prepare official game tables and resources\n        {DIAGNOSTIC_GATE}\n      - name: Build API-22 ARMv7 diagnostic APK\n        {DIAGNOSTIC_GATE}\n      - name: Upload API-22 ARMv7 diagnostic APK\n        {DIAGNOSTIC_GATE}\n"
         self.assertFalse(any("Diagnostic APK workflow" in item for item in workflow_contract_blockers(guarded)))
 
+    def test_pinned_atlas_measurement_runs_even_when_gameplay_gate_is_incomplete(self):
+        prepare_start = self.workflow.index("- name: Prepare pinned official Minecraft resources for public APK")
+        measure_start = self.workflow.index("- name: Measure pinned vanilla 26.3 Android 5 HUD atlas")
+        build_start = self.workflow.index("- name: Build optimized public ARMv7 API-22 GLES2 APK")
+        prepare = self.workflow[prepare_start:measure_start]
+        measure = self.workflow[measure_start:build_start]
+        build = self.workflow[build_start:]
+        self.assertNotIn("steps.live_renderer_gate.outcome == 'success'", prepare)
+        self.assertNotIn("steps.live_renderer_gate.outcome == 'success'", measure)
+        self.assertIn("steps.live_renderer_gate.outcome == 'success'", build)
+
     def test_android5_emulator_smoke_uses_ps_not_unavailable_pidof(self):
         self.assertIn("adb shell ps", self.workflow)
         self.assertIn("grep -F dev.horizon.android.dev", self.workflow)
