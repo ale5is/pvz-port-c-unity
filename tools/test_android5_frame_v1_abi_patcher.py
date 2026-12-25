@@ -217,6 +217,8 @@ pub mod gfx {
             "pub const FRAME_V1_DERIVED_ABI_VERSION: u32 = 1;",
             "pub const FRAME_V1_DERIVED_HAS_TITLE_MVP: u32 = 1 << 0;",
             "std::mem::offset_of!(PavoGles2FrameV1Derived, frame_id)",
+            "pub fn borrowed_slice_v1<T>",
+            "pub fn borrowed_bytes_v1(bytes: &[u8], element_stride: u32)",
         ):
             if marker not in generated:
                 raise AssertionError("generated Rust/C++ Frame v1 fixture is missing field 46: " + marker)
