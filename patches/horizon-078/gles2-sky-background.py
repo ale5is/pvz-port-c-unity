@@ -146,9 +146,17 @@ rt = once(rt, "let frame_clear = if frame_end_sky && !frame_sky_blocked",
 rt = once(rt, "        if frame_end_sky && !frame_sky_blocked {",
           "        if frame_end_sky && !frame_underwater && !frame_sky_blocked {",
           "underwater End sky visibility")
-rt = once(rt, "        if !frame_sky_blocked && !frame_celestial.is_empty() {",
-          "        if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty() {",
-          "underwater celestial visibility")
+celestial_gate = "        if !frame_sky_blocked && !frame_celestial.is_empty() {"
+celestial_gate_with_water = "        if !frame_underwater && !frame_sky_blocked && !frame_celestial.is_empty() {"
+native_celestial_gate = "        let draw_celestial = !frame_underwater && !frame_sky_blocked"
+if celestial_gate in rt:
+    rt = once(rt, celestial_gate, celestial_gate_with_water, "underwater celestial visibility")
+elif native_celestial_gate in rt and "NativeFrameEntityPassV1::Celestial" in rt:
+    # Native Frame v1 owns the celestial draw. The existing bool is the
+    # pre-clear/submit gate; do not resurrect the removed Rust Vec batch.
+    pass
+elif celestial_gate_with_water not in rt:
+    raise SystemExit("underwater celestial visibility: native Frame gate or legacy Rust gate is missing")
 rt = once(rt, '        let frame_fog_data = super::gles2_native::decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)?;\n',
           '        let frame_fog_data = super::gles2_native::decode_frame_v1_optional_fogdata(native_frame_fields.field(27)?, 27)?;\n        let sky_fog_end = frame_fog_data.map_or(frame_distance.min(512.0), |fog| fog.sky_end);\n        let cloud_fog_end = frame_fog_data.map_or(2048.0, |fog| fog.cloud_end);\n', "sky fog ends")
 pre_draw = """        let native_fog_color = resolved_frame_fog.color;
