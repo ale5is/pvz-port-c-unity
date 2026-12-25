@@ -46,11 +46,11 @@ if [ -s "$GPU_MODE_FILE" ]; then
 fi
 GPU_MODES=()
 case "$PREFERRED_GPU" in
-  swiftshader|swiftshader_indirect)
+  swiftshader|swiftshader_indirect|host)
     GPU_MODES+=("$PREFERRED_GPU")
     ;;
 esac
-for mode in swiftshader_indirect swiftshader; do
+for mode in swiftshader_indirect swiftshader host; do
   if [[ ! " ${GPU_MODES[*]} " == *" $mode "* ]]; then
     GPU_MODES+=("$mode")
   fi
