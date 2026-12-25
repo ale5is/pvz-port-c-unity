@@ -32,6 +32,7 @@ if not re.search(
     raise SystemExit("Generated production GLES2 entity shader must preserve additive blending and WGPU alpha-component blending")
 vanilla = (root / "crates/horizon-client-render/src/overlay.rs").read_text(encoding="utf-8")
 native_build = (repo / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
+native_frame_header = (repo / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_frame_v1.h").read_text(encoding="utf-8")
 beacon = (root / "crates/horizon-client-render/src/block_entity_render.rs").read_text(encoding="utf-8")
 entity_wgsl = (root / "crates/horizon-client-render/src/entity.wgsl").read_text(encoding="utf-8")
 gfx = (root / "crates/horizon-client-render/src/gfx.rs").read_text(encoding="utf-8")
@@ -40,15 +41,16 @@ entity_batch = (root / "crates/horizon-client-render/src/gfx/entity_batch.rs").r
 
 entity_guard = "frame.entities.iter().any(|vertex| !entity_overlay_supported(vertex.layer))"
 additive_guard = "frame.additive.iter().any(|vertex| !additive_entity_overlay_supported(vertex.layer))"
-filter_list = "&[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36]"
 material_error = "entity overlays outside supported vanilla materials, additive geometry outside the vanilla dragon-eye overlay, or see-through geometry outside the vanilla name-tag overlay"
-if runtime.count(entity_guard) != 1 or runtime.count(additive_guard) != 1 or runtime.count(filter_list) != 1 or runtime.count(material_error) != 1:
+if runtime.count(entity_guard) != 1 or runtime.count(additive_guard) != 1 or runtime.count(material_error) != 1:
     raise SystemExit("GLES2 Runtime must admit the exact vanilla entity/additive overlay set and preserve inert SDR HDR/OIT metadata")
 metadata_guard = "if !super::gles2_native::entity_quad_metadata_is_valid(frame.entities)"
 if runtime.find(metadata_guard) < 0 or runtime.find(metadata_guard) > runtime.find(entity_guard):
     raise SystemExit("GLES2 Runtime must reject reserved/mixed per-quad metadata before applying the SDR-inert tier/OIT overlay allowlist")
-if "frame_glint_alpha, frame_glint_ticks, true, false, false, false, false," not in runtime:
-    raise SystemExit("GLES2 Runtime must submit Frame.additive through the additive fs_celestial-equivalent entity mode")
+if "NativeFrameEntityPassV1::Additive" not in native_build:
+    raise SystemExit("GLES2 Runtime must submit Frame.additive through the native additive entity material pass")
+if "frame_entity_hand_overlay_supported" not in native_frame_header or "overlay == 0u || overlay == 1u || overlay == 7u || overlay == 8u" not in native_frame_header:
+    raise SystemExit("Native GLES2 hand pass must admit the exact vanilla hand overlay set")
 if "overlay != 1 && overlay != 5" in runtime or "&[0, 7, 8, 9, 10, 36]" in runtime:
     raise SystemExit("GLES2 Runtime still rejects or drops vanilla OverlayTexture material groups")
 for marker in (

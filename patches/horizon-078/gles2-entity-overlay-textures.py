@@ -40,8 +40,6 @@ def main() -> None:
         "frame.additive.iter()\n            .any(|vertex| (vertex.layer & 0x01ff_ffff) != 0)",
     )
     new_additive_guard = "frame.additive.iter().any(|vertex| !additive_entity_overlay_supported(vertex.layer))"
-    old_filters = ("&[0, 7, 8, 9, 10, 36]",)
-    new_filter = "&[0, 1, 5, 6, 7, 8, 9, 10, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 36]"
     old_errors = (
         "entity overlays outside vanilla default, hurt-red, TNT-flash, creeper-swell, beacon beam, item-glint, armor-glint, End portal, water-mask, shadow, particle, translucent-item, text, breaking-crack or EnergySwirl materials; HDR tiers or OIT materials",
         "entity overlays other than item-glint, armor-glint, vanilla End portals, water mask, entity shadows, translucent-layer particles, translucent items, polygon-offset text, breaking cracks and vanilla energy swirls; HDR tiers or OIT materials",
@@ -50,7 +48,6 @@ def main() -> None:
 
     source = replace_known(source, old_entity_guards, new_entity_guard, "entity overlay predicate")
     source = replace_known(source, old_additive_guards, new_additive_guard, "additive dragon-eye predicate")
-    source = replace_known(source, old_filters, new_filter, "hand overlay filter")
     source = replace_known(source, old_errors, new_error, "entity material diagnostic")
 
     if source != original:

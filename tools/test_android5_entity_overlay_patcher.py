@@ -30,7 +30,7 @@ def main() -> None:
         root = Path(temp)
         generated = root / RELATIVE
         generated.parent.mkdir(parents=True, exist_ok=True)
-        generated.write_text("\n".join(("if !super::gles2_native::entity_quad_metadata_is_valid(frame.entities)", OLD_ENTITY_PREDICATE, OLD_ADDITIVE_PREDICATE, OLD_FILTER, OLD_ERROR, "frame_glint_alpha, frame_glint_ticks, true, false, false, false, false,")) + "\n", encoding="utf-8")
+        generated.write_text("\n".join(("if !super::gles2_native::entity_quad_metadata_is_valid(frame.entities)", OLD_ENTITY_PREDICATE, OLD_ADDITIVE_PREDICATE, OLD_ERROR, "NativeFrameEntityPassV1::Additive")) + "\n", encoding="utf-8")
         overlay_source = root / "crates/horizon-client-render/src/overlay.rs"
         overlay_source.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(UPSTREAM / "crates/horizon-client-render/src/overlay.rs", overlay_source)
