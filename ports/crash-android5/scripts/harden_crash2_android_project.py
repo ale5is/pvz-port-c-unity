@@ -606,12 +606,6 @@ def main() -> None:
     public int onStartCommand(Intent intent, int flags, int startId) {
 """,
         """    @Override
-    public void onDestroy() {
-        worker.shutdown();
-        super.onDestroy();
-    }
-
-    @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
 """,
     )
