@@ -105,13 +105,30 @@ jobs:
               ! [[ "$GLES_VERSION" =~ ^[0-9]+$ ]] || [ "$GLES_VERSION" -lt 131072 ] ||
               ! echo "$CPUINFO" | grep -qi 'Features.*neon'; then
               echo "QEMU1 booted an incompatible guest: sdk=$SDK_VERSION abi=$ABI gles=$GLES_VERSION"
-              adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$pid" 2>/dev/null || true
+              adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+              kill -TERM -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
+              sleep 2
+              kill -KILL -- "-$pid" 2>/dev/null || true
               wait "$pid" 2>/dev/null || true
               rm -f "$RUNNER_TEMP/crash1-api22-qemu1.pid"
+              find "$HOME/.android/avd/crash1-api22-armv7.avd" -maxdepth 1 -type f -name '*.lock' -delete || true
+              rm -f "$HOME/.android/avd/crash1-api22-armv7.ini.lock"
               return 1
             fi
             echo "$CPUINFO" | grep -i -m 1 'Features.*neon'
-            bash "$GITHUB_WORKSPACE/ports/crash-android5/scripts/run_android_gles2_smoke.sh"
+            if ! GLES_SMOKE_LOG="$RUNNER_TEMP/crash1-api22-qemu1-gles2-$gpu_mode.log" \
+              bash "$GITHUB_WORKSPACE/ports/crash-android5/scripts/run_android_gles2_smoke.sh"; then
+              echo "The Android guest booted but failed the real EGL/GLES2 smoke test in mode $gpu_mode."
+              adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+              kill -TERM -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
+              sleep 2
+              kill -KILL -- "-$pid" 2>/dev/null || true
+              wait "$pid" 2>/dev/null || true
+              rm -f "$RUNNER_TEMP/crash1-api22-qemu1.pid"
+              find "$HOME/.android/avd/crash1-api22-armv7.avd" -maxdepth 1 -type f -name '*.lock' -delete || true
+              rm -f "$HOME/.android/avd/crash1-api22-armv7.ini.lock"
+              return 1
+            fi
             echo "CRASH1_API22_ARMV7_QEMU1_BOOT_OK gpu=$gpu_mode"
             return 0
           }
@@ -123,8 +140,15 @@ jobs:
         if: always()
         run: |
           if [ -f "$RUNNER_TEMP/crash1-api22-qemu1.pid" ]; then
-            adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$(cat "$RUNNER_TEMP/crash1-api22-qemu1.pid")" 2>/dev/null || true
+            pid="$(cat "$RUNNER_TEMP/crash1-api22-qemu1.pid")"
+            adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+            kill -TERM -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
+            sleep 2
+            kill -KILL -- "-$pid" 2>/dev/null || true
+            rm -f "$RUNNER_TEMP/crash1-api22-qemu1.pid"
           fi
+          find "$HOME/.android/avd/crash1-api22-armv7.avd" -maxdepth 1 -type f -name '*.lock' -delete || true
+          rm -f "$HOME/.android/avd/crash1-api22-armv7.ini.lock"
 
       - name: Upload QEMU1 probe logs
         if: always()
