@@ -43,7 +43,7 @@ runs:
           ~/.android/sdk/emulator-classic-28.0.25
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r21
+        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r22
 
     - name: Install pinned Android command-line tools if absent
       id: cmdline
@@ -69,7 +69,7 @@ runs:
       shell: bash
       env:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
-        CACHE_KEY: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r21
+        CACHE_KEY: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r22
         CMDLINE_REPAIRED: ${{ steps.cmdline.outputs.repair }}
         GH_TOKEN: ${{ github.token }}
       run: |
@@ -348,75 +348,14 @@ runs:
           "$HEADLESS_EMULATOR" -help 2>&1 | grep -q 'classic'
         echo "Crash1 Android 5.1 SDK, ARMv7 image, QEMU1 engine and software GLES2 dependencies validated."
 
-    - name: Warm API 22 ARMv7 AVD and shut it down cleanly
+    - name: Warm and validate API 22 ARMv7 AVD with a working GLES2 renderer
       if: ${{ inputs.boot-emulator == 'true' }}
       shell: bash
       env:
         CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
         CACHE_REPAIRED: ${{ steps.components.outputs.cache-repaired }}
       run: |
-        set -euo pipefail
-        EMU_LOG="$RUNNER_TEMP/crash1-api22-avd-warm.log"
-        WIPE_DATA=()
-        if [ "$CACHE_HIT" != "true" ] || [ "$CACHE_REPAIRED" = "true" ]; then
-          WIPE_DATA=(-wipe-data)
-        fi
-        AVD_DIR="$HOME/.android/avd/crash1-api22-armv7.avd"
-        EMU_PID=""
-        cleanup() {
-          if [ -n "$EMU_PID" ] && kill -0 "$EMU_PID" 2>/dev/null; then
-            adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$EMU_PID" 2>/dev/null || true
-            wait "$EMU_PID" 2>/dev/null || true
-          fi
-          find "$HOME/.android/avd/crash1-api22-armv7.avd" -maxdepth 1 -type f -name '*.lock' -delete || true
-          rm -f "$HOME/.android/avd/crash1-api22-armv7.ini.lock"
-        }
-        trap cleanup EXIT
-        adb start-server
-        env LD_LIBRARY_PATH="$CRASH1_EMULATOR_LIBS" \
-          ANDROID_QT_LIB_PATH="$CRASH1_LEGACY_QT_ROOT" \
-          QT_QPA_PLATFORM_PLUGIN_PATH="$CRASH1_LEGACY_QT_ROOT/plugins" \
-          QT_QPA_PLATFORM=offscreen \
-          "$CRASH1_EMULATOR" \
-          -engine classic -avd crash1-api22-armv7 -port 5554 \
-          -verbose -no-window -no-audio -no-boot-anim "${WIPE_DATA[@]}" \
-          -no-snapshot-load -no-snapshot-save -gpu swiftshader_indirect \
-          -qemu -cpu cortex-a8 > "$EMU_LOG" 2>&1 &
-        EMU_PID=$!
-        BOOTED=0
-        for attempt in $(seq 1 360); do
-          if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
-            BOOTED=1
-            break
-          fi
-          if ! kill -0 "$EMU_PID" 2>/dev/null; then break; fi
-          sleep 5
-        done
-        if [ "$BOOTED" != 1 ]; then
-          cat "$EMU_LOG"
-          adb devices -l
-          exit 1
-        fi
-        test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 22
-        test "$(adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r')" = armeabi-v7a
-        GLES_VERSION="$(adb -s emulator-5554 shell getprop ro.opengles.version | tr -d '\r')"
-        if ! [[ "$GLES_VERSION" =~ ^[0-9]+$ ]] || [ "$GLES_VERSION" -lt 131072 ]; then
-          echo "Android guest does not advertise OpenGL ES 2.0 or newer: $GLES_VERSION" >&2
-          exit 1
-        fi
-        CPUINFO="$(adb -s emulator-5554 shell cat /proc/cpuinfo | tr -d '\r')"
-        echo "$CPUINFO" | grep -i -m 1 'Features.*neon'
-        bash "$GITHUB_WORKSPACE/ports/crash-android5/scripts/run_android_gles2_smoke.sh"
-        adb -s emulator-5554 shell settings put global device_provisioned 1
-        adb -s emulator-5554 shell settings put secure user_setup_complete 1
-        adb -s emulator-5554 emu kill
-        wait "$EMU_PID" || true
-        EMU_PID=""
-        trap - EXIT
-        find "$AVD_DIR" -maxdepth 1 -type f -name '*.lock' -delete
-        rm -f "$HOME/.android/avd/crash1-api22-armv7.ini.lock"
-        test -s "$AVD_DIR/userdata-qemu.img"
-        echo "CRASH1_API22_ARMV7_QEMU1_AVD_WARMED_AND_SHUT_DOWN_CLEANLY"
+        bash "$GITHUB_WORKSPACE/ports/crash-android5/scripts/warm_android22_armv7_avd.sh"
 
     - name: Save verified Android 5.1 ARMv7 environment cache
       if: ${{ inputs.boot-emulator == 'true' && (steps.android-cache.outputs.cache-hit != 'true' || steps.components.outputs.cache-repaired == 'true') }}
@@ -435,7 +374,7 @@ runs:
           ~/.android/sdk/emulator-classic-28.0.25
           ~/.android/avd/crash1-api22-armv7.avd
           ~/.android/avd/crash1-api22-armv7.ini
-        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r21
+        key: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r22
 
     - name: Upload Android environment boot diagnostics
       if: always()
@@ -443,11 +382,11 @@ runs:
       with:
         name: crash1-android22-environment-diagnostics
         path: |
-          ${{ runner.temp }}/crash1-api22-avd-warm.log
+          ${{ runner.temp }}/crash1-api22-avd-warm-*.log
           ${{ runner.temp }}/crash1-emulator-version.txt
           ${{ runner.temp }}/crash1-legacy-emulator-version.txt
           ${{ runner.temp }}/crash1-headless-emulator-version.txt
           ${{ runner.temp }}/crash1-emulator-ldd.txt
-          ${{ runner.temp }}/crash1-android22-gles2-smoke.log
+          ${{ runner.temp }}/crash1-android22-gles2-smoke-*.log
         if-no-files-found: ignore
         retention-days: 14
