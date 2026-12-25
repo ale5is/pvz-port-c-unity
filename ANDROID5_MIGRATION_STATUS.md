@@ -1,5 +1,11 @@
 # Android 5.1 GLES2 migration status
 
+## Native Frame v1 consumer still blocks phase 1 (2026-12-25)
+
+- The current runtime still calls `pavo_gles2_frame_v1_read_fields`, receives 71 borrowed field views in Rust, and performs pass decoding/orchestration there. This validates the descriptor but does **not** satisfy the branch rule requiring the descriptor to reach a native C++ Frame consumer.
+- `pavo_gles2_submit_frame_v1` is not implemented. The Rust-owned `Runtime::render_terrain_and_hud` remains a partial transaction; the Loading ? Game readiness gate must stay closed until the native consumer validates and consumes the required fields/passes in C++.
+- The inline-profile fix below is a valid independent correction, but it does not close this consumer requirement. Do not treat the current Frame path as phase-one complete.
+
 ## Phase 1 ARMv7 and full-resource validation path (2026-12-25)
 
 - The workflow now supports `[android5-resource-validation]`: it prepares the exact pinned 26.3 resources, measures the complete HUD atlas through the same Android `pack_with_limit`/mobile-fit path, and uploads the measurement without installing the packaging SDK, building an APK or launching an emulator.

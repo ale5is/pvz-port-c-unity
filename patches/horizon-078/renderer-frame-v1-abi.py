@@ -3500,7 +3500,7 @@ mod tests {{
             blur_at: 18,
             // Game::hud resolves these CPU-only profile requests before Frame encoding.
             // Field 35 intentionally carries only the resulting vertices/patches.
-            inline_profiles: vec![()],
+            inline_profiles: vec![serde_json::Value::Null],
         }};
         for index in 0..24u32 {{
             batch.vertices.push(HudVertex {{

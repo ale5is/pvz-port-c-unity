@@ -1016,7 +1016,7 @@ jobs:
           cargo test --locked -p horizon-client-render --lib android5_pinned_26_3_hud_atlas_dimensions -- --ignored --nocapture 2>&1 | tee "$GITHUB_WORKSPACE/dist/ANDROID5-HUD-ATLAS-MEASUREMENT.txt"
 
       - name: Upload Android 5 HUD atlas measurement
-        if: always() && github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-resource-validation]')
+        if: success() && github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-resource-validation]')
         uses: actions/upload-artifact@v4
         with:
           name: pavohorizon-android5-hud-atlas-${{ github.sha }}

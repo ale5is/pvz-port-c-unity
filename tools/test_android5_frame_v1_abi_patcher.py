@@ -69,7 +69,7 @@ pub mod hud {
         pub vertices: Vec<HudVertex>, pub scale: f32, pub width: f32, pub height: f32,
         pub patches: Vec<font::Patch>, pub blends: Vec<(std::ops::Range<u32>, Blend)>,
         pub end_portal: EndPortalFill, pub glint_alpha: f32, pub game_time: f32,
-        pub blur_at: u32, pub inline_profiles: Vec<()>,
+        pub blur_at: u32, pub inline_profiles: Vec<serde_json::Value>,
     }
 }
 pub mod mesher {
@@ -200,7 +200,7 @@ pub mod gfx {
         (root / "Cargo.toml").write_text(
             "[package]\nname = \"frame-v1-abi-fixture\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n"
             "[lib]\npath = \"crates/horizon-client-render/src/lib.rs\"\n\n"
-            "[dependencies]\nbytemuck = { version = \"1.24\", features = [\"derive\"] }\nglam = \"0.30\"\n\n"
+            "[dependencies]\nbytemuck = { version = \"1.24\", features = [\"derive\"] }\nglam = \"0.30\"\nserde_json = \"1\"\n\n"
             "[dev-dependencies]\nsha2 = \"0.10.9\"\n",
             encoding="utf-8",
         )

@@ -94,6 +94,7 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("- name: Upload Android 5 HUD atlas measurement", self.workflow)
         upload_start = self.workflow.index("- name: Upload Android 5 HUD atlas measurement")
         upload = self.workflow[upload_start:]
+        self.assertIn("if: success()", upload)
         self.assertIn(resource_marker, upload)
         self.assertIn("dist/ANDROID5-HUD-ATLAS-MEASUREMENT.txt", upload)
         self.assertNotIn(resource_marker, self.workflow[apk_start:])
