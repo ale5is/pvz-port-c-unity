@@ -24,9 +24,11 @@ clean_locks() {
 stop_emulator() {
   if [ -n "$EMU_PID" ]; then
     adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
-    kill -TERM -- "-$EMU_PID" 2>/dev/null || kill "$EMU_PID" 2>/dev/null || true
+    pkill -TERM -f '[e]mulator64-arm' 2>/dev/null || true
+    kill -TERM "$EMU_PID" 2>/dev/null || true
     sleep 2
-    kill -KILL -- "-$EMU_PID" 2>/dev/null || true
+    pkill -KILL -f '[e]mulator64-arm' 2>/dev/null || true
+    kill -KILL "$EMU_PID" 2>/dev/null || true
     wait "$EMU_PID" 2>/dev/null || true
     EMU_PID=""
   fi
@@ -65,7 +67,7 @@ for gpu_mode in "${GPU_MODES[@]}"; do
 
   adb kill-server >/dev/null 2>&1 || true
   adb start-server
-  setsid env LD_LIBRARY_PATH="$CRASH1_EMULATOR_LIBS" \
+  env LD_LIBRARY_PATH="$CRASH1_EMULATOR_LIBS" \
     ANDROID_QT_LIB_PATH="$CRASH1_LEGACY_QT_ROOT" \
     QT_QPA_PLATFORM_PLUGIN_PATH="$CRASH1_LEGACY_QT_ROOT/plugins" \
     QT_QPA_PLATFORM=offscreen \
