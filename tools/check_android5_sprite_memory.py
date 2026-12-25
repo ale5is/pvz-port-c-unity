@@ -36,13 +36,16 @@ def main() -> None:
     require("android5_mobile_ui_text_slot_fits_the_4096px_atlas_with_gutter" in hud
             and "android5_mobile_ui_atlas_widens_when_2048_cannot_fit_without_scaling_ui" in hud,
             "mobile UI atlas needs regression tests for the 4096px ceiling and full-resolution widening")
-    require("MAX_ANDROID5_HUD_ATLAS_BYTES: usize = 48 * 1024 * 1024" in android5_patch
+    require("MAX_ANDROID5_HUD_ATLAS_BYTES: usize = 64 * 1024 * 1024" in android5_patch
             and "configure_atlas_limit(4096)" in android5_patch,
-            "Android 5 shared HUD atlas must use the checked 4096px ceiling and 48 MiB CPU budget")
-    require("atlas_bytes > MAX_ANDROID5_HUD_ATLAS_BYTES" in hud
+            "Android 5 shared HUD atlas must use the checked 4096px ceiling and 64 MiB CPU budget")
+    require("android5_hud_atlas_bytes(width, height)?" in hud
+            and "android5_vanilla_gui_atlas_fits_the_64_mib_cpu_budget" in hud
+            and "android5_gui_atlas_budget_rejects_oversized_and_overflowing_dimensions" in hud
+            and "bytes > MAX_ANDROID5_HUD_ATLAS_BYTES" in hud
             and "GUI atlas byte size overflow" in hud
             and "Android 5 shared GUI atlas:" in hud,
-            "Android 5 HUD atlas allocation must be overflow-checked, budgeted and report its dimensions")
+            "Android 5 HUD atlas allocation must test the 4096px vanilla budget, reject oversize/overflow before allocation, and report dimensions")
     require("GUI texture '{name}' ({image_width}x{image_height}) exceeds mobile atlas width {width}" in hud,
             "mobile atlas width errors must identify the offending texture and dimensions")
 

@@ -99,11 +99,11 @@ These components still require full call-site integration and feature parity. Ex
 
 The current clean-source chain installs the event-thread GLES2 Game backend and transfers the same EGL Runtime from Loading to Game after `start_game`; the live-renderer readiness checker passed in #1991 and #1999. Game retains its concrete WGPU sidecar for desktop-only services; Android has no WGPU fallback. Runs #1991 and #1999 passed the Game consumer checks, including active backend routing for entity/block-entity extraction, animated block-entity ticks, campfire particle visitation, surface lifecycle and UI sizing, plus fresh ARMv7/API-22 native-library cross-compilation. #1999 completed host audit/contract 28/28 and Android integration/build 79/79. These checks validate generated source, host contracts and target compilation, not physical gameplay.
 
-Frame coverage remains partial. Native consumers include the terrain/entity/weather/cloud/water-mask/selection-outline/glowing-entity-outline/hand/HUD subset, field-44 dynamic lights, field-45 colored lights, field-46 emissive terrain layers, field-48 vanilla lightning, field-53 stars, field-56 screen quads, field-58 world border, field-60 game time and field-61 End portal/gateway sprites, plus EnergySwirl overlay 34 and Beacon overlay 6. Generic vanilla particles are wired through `ParticleEngine` into the shared entity vertex/span stream; shader-pack `entity_spans`/`shadow_only`, HDR/OIT, post-processing, optional shader-pack water-plane reflection, remaining entity/hand material parity and other unsupported Frame families remain fail-closed before framebuffer clear. The 71-field ABI schema being validated does not imply that every field or render stage has a native consumer.
+Frame coverage remains partial. Native consumers include the terrain/entity/weather/cloud/water-mask/selection-outline/glowing-entity-outline/hand/HUD subset, field-44 dynamic lights, field-45 colored lights, field-46 emissive terrain layers, field-48 vanilla lightning, field-53 stars, field-56 screen quads, field-58 world border, field-60 game time and field-61 End portal/gateway sprites, plus EnergySwirl overlay 34 and Beacon overlay 6. Generic vanilla particles are wired through `ParticleEngine` into the shared entity vertex/span stream; shader-pack `entity_spans`, HDR/OIT, post-processing, optional shader-pack water-plane reflection, remaining entity/hand material parity and other unsupported Frame families remain fail-closed before framebuffer clear. `shadow_only` is ignored when no native shader-pack shadow pass is active; it contains only the first-person local-player model, which vanilla WGPU also omits in that mode. The 71-field ABI schema being validated does not imply that every field or render stage has a native consumer.
 
 Remaining work:
 
-1. Complete the remaining Frame v1 producer/decoder/native-consumer/pass contracts, especially unsupported entity material groups, block-entity material/animation parity, shader-pack spans/shadow-only, HDR/OIT and post effects. Implement one complete pass family at a time and retain pre-clear fail-closed validation.
+1. Complete the remaining Frame v1 producer/decoder/native-consumer/pass contracts, especially unsupported entity material groups, block-entity material/animation parity, shader-pack entity spans and shadow-map support, HDR/OIT and post effects. Implement one complete pass family at a time and retain pre-clear fail-closed validation.
 2. Continue mandatory clean-upstream host Rust, C++17 and GLSL ES 1.00 checks through GitHub Actions. This Windows host lacks `link.exe`, a C++ compiler and `glslangValidator`, so do not claim those native compile tests ran locally.
 3. APK packaging and Android 5.1/Mali-450 runtime validation remain separate, authorization-gated work. #1991, #1995 and #1999 produced only native ARMv7 libraries; #1995 artifact `17616447350` and #1999 artifact `17617243407` were independently inspected and hash-verified. No APK, device install, visual parity, RAM/thermal measurement or 60 FPS result is established.
 
@@ -5511,8 +5511,11 @@ The Android 5 resource bootstrap now gives the shared HUD/entity/weather atlas
 a 4096-pixel upper bound instead of the former fixed 2048-pixel ceiling. This
 preserves the full-resolution GUI and its 2047×1024 dynamic text slot; it does
 not claim every GLES2 device supports 4096. The native HUD upload still queries
-the live `GL_MAX_TEXTURE_SIZE` and rejects an oversized atlas. CPU RGBA size is
-checked before allocation and capped at 48 MiB, with the final dimensions logged
+the live `GL_MAX_TEXTURE_SIZE` and rejects an oversized atlas. The pinned
+vanilla 26.3 GUI requires 4096×4096, so CPU RGBA size is checked before
+allocation and capped at 64 MiB; the matching GLES2 texture adds another
+64 MiB. This bounded 128 MiB combined atlas footprint is separate from the
+terrain and VBO recovery budgets. Final dimensions and CPU bytes are logged
 for device-side memory review.
 
 Runtime also detects active shader packs through the pinned `PackInputs`
