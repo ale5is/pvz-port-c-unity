@@ -1091,12 +1091,15 @@ jobs:
       - name: Smoke-test x86 APK on Android 5.1/API-22 emulator
         if: steps.live_renderer_gate.outcome == 'success' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk))
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: 22
           target: default
           arch: x86
           profile: Nexus 5
-          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -camera-back none
+          emulator-boot-timeout: 1200
+          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -memory 1024
           disable-animations: true
           script: |
             set -euo pipefail
@@ -1107,9 +1110,9 @@ jobs:
             adb shell ps > "$GITHUB_WORKSPACE/dist/android5-api22-emulator-processes.txt"
             grep -F dev.horizon.android.dev "$GITHUB_WORKSPACE/dist/android5-api22-emulator-processes.txt"
             adb shell dumpsys activity activities | grep -F dev.horizon.android.dev
-            adb shell screencap -p /sdcard/pavo-android5.png
-            adb pull /sdcard/pavo-android5.png "$GITHUB_WORKSPACE/dist/android5-api22-emulator-screen.png"
+            adb exec-out screencap -p > "$GITHUB_WORKSPACE/dist/android5-api22-emulator-screen.png"
             test -s "$GITHUB_WORKSPACE/dist/android5-api22-emulator-screen.png"
+            adb shell dumpsys meminfo dev.horizon.android.dev > "$GITHUB_WORKSPACE/dist/android5-api22-emulator-meminfo.txt"
             adb logcat -d > "$GITHUB_WORKSPACE/dist/android5-api22-emulator-logcat.txt"
             if grep -E "FATAL EXCEPTION|Fatal signal [0-9]+|SIGSEGV" "$GITHUB_WORKSPACE/dist/android5-api22-emulator-logcat.txt"; then
               exit 1

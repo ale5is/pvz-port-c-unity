@@ -28,12 +28,21 @@ def main() -> None:
     build = (SOURCE / "tools/android_build.py").read_text(encoding="utf-8")
     patcher = (ROOT / "patches/horizon-078/android5-sprite-policy.py").read_text(encoding="utf-8")
     native_patcher = (ROOT / "patches/horizon-078/gles2-native-build.py").read_text(encoding="utf-8")
+    android5_patch = (ROOT / "tools/android5_patch.py").read_text(encoding="utf-8")
     tests = sprites[sprites.index("#[cfg(test)]\nmod tests"):]
 
     require('"horizon/ui-text".into(),\n            2047,\n            1024,\n            vec![0; 2047 * 1024 * 4]' in hud,
             "Android 5 runtime UI text slot must leave the mobile atlas packing gutter")
-    require("android5_mobile_ui_text_slot_fits_the_2048px_atlas_with_gutter" in hud,
-            "mobile UI text slot needs a regression test at the GLES2 2048px limit")
+    require("android5_mobile_ui_text_slot_fits_the_4096px_atlas_with_gutter" in hud
+            and "android5_mobile_ui_atlas_widens_when_2048_cannot_fit_without_scaling_ui" in hud,
+            "mobile UI atlas needs regression tests for the 4096px ceiling and full-resolution widening")
+    require("MAX_ANDROID5_HUD_ATLAS_BYTES: usize = 48 * 1024 * 1024" in android5_patch
+            and "configure_atlas_limit(4096)" in android5_patch,
+            "Android 5 shared HUD atlas must use the checked 4096px ceiling and 48 MiB CPU budget")
+    require("atlas_bytes > MAX_ANDROID5_HUD_ATLAS_BYTES" in hud
+            and "GUI atlas byte size overflow" in hud
+            and "Android 5 shared GUI atlas:" in hud,
+            "Android 5 HUD atlas allocation must be overflow-checked, budgeted and report its dimensions")
     require("GUI texture '{name}' ({image_width}x{image_height}) exceeds mobile atlas width {width}" in hud,
             "mobile atlas width errors must identify the offending texture and dimensions")
 

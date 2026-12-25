@@ -171,6 +171,10 @@ The `layer` value also has semantic flags. The high `OPAQUE_LAYER` bit is used f
 
 The source also supports multiple sprite arrays after the first 2048 layers. An ES2 atlas builder cannot assume the layer index is below 2048; it must cover all `texture_layers` or return a clear unsupported-resource error. Device memory and maximum texture dimensions must be checked before allocating the packed atlas.
 
+### Shared HUD / entity / weather atlas on Android 5
+
+The shared `HudAtlas` is a separate RGBA texture from the block-terrain atlas. Android 5 configures a **4096-pixel upper bound** before resource loading so full-resolution GUI textures and dynamic UI slots are not rejected by an arbitrary 2048-pixel software ceiling. This is not a claim that every GLES2 device supports 4096: `Gles2HudRenderer::upload_texture` queries the live `GL_MAX_TEXTURE_SIZE` and rejects either dimension if it exceeds the actual context limit. The runtime `horizon/ui-text` slot remains 2047×1024 with its one-pixel packing gutter; GUI pixels are not downscaled to make the atlas fit. Before allocating the CPU RGBA buffer, Android checks width×height×4 with checked arithmetic and rejects atlases above 48 MiB. The build logs the final dimensions and CPU byte budget so the 1 GiB target can be audited from device evidence.
+
 ### Geometry conversion and ordering
 
 The first adapter should copy the two existing mesh lists independently:

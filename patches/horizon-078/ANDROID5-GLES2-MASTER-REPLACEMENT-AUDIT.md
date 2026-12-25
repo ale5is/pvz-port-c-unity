@@ -5507,6 +5507,14 @@ resource-pack `core/text` shader. Since the native HUD program does not execute
 that shader, Runtime rejects the frame before clear when it is present instead
 of rendering resource-pack text with the vanilla fallback shader.
 
+The Android 5 resource bootstrap now gives the shared HUD/entity/weather atlas
+a 4096-pixel upper bound instead of the former fixed 2048-pixel ceiling. This
+preserves the full-resolution GUI and its 2047×1024 dynamic text slot; it does
+not claim every GLES2 device supports 4096. The native HUD upload still queries
+the live `GL_MAX_TEXTURE_SIZE` and rejects an oversized atlas. CPU RGBA size is
+checked before allocation and capped at 48 MiB, with the final dimensions logged
+for device-side memory review.
+
 Runtime also detects active shader packs through the pinned `PackInputs`
 contract (`biome != 0` or `biome_known`), which is distinct from post-effect
 requests and entity spans. Since this partial backend does not execute shader

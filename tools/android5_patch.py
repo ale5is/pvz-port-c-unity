@@ -75,6 +75,12 @@ replace_once(
 )
 replace_once(
     hud,
+    "pub const GLYPH_ROWS: u32 = 512;\n",
+    "pub const GLYPH_ROWS: u32 = 512;\n#[cfg(target_os = \"android\")]\nconst MAX_ANDROID5_HUD_ATLAS_BYTES: usize = 48 * 1024 * 1024;\n",
+    "Bound the Android 5 shared HUD atlas to a 48 MiB CPU RGBA allocation",
+)
+replace_once(
+    hud,
     "            let Some((top, x, index, y)) = best else {\n                return Err(\"A GUI texture exceeds the mobile atlas width\".into());\n            };",
     "            let Some((top, x, index, y)) = best else {\n                let (name, image_width, image_height, _) = images\n                    .iter()\n                    .find(|(_, image_width, _, _)| image_width.saturating_add(1) > width)\n                    .expect(\"mobile atlas has no image that fits its width\");\n                return Err(format!(\"GUI texture '{name}' ({image_width}x{image_height}) exceeds mobile atlas width {width}\").into());\n            };",
     "Report the exact image and dimensions when a mobile atlas sprite cannot fit",
@@ -82,16 +88,41 @@ replace_once(
 replace_once(
     hud,
     "    #[test]\n    fn mobile_atlas_retains_font_and_dynamic_slots() {",
-    "    #[test]\n    fn android5_mobile_ui_text_slot_fits_the_2048px_atlas_with_gutter() {\n        let images = vec![(\"horizon/ui-text\".into(), 2047, 1024, Vec::new())];\n        let (width, placements, bottom) = HudAtlas::mobile_layout(&images, 2048).unwrap();\n        assert_eq!(width, 2048);\n        assert_eq!(placements, vec![(0, 0)]);\n        assert_eq!(bottom, 1025);\n\n        let oversized = vec![(\"horizon/ui-text\".into(), 2048, 1024, Vec::new())];\n        let error = HudAtlas::mobile_layout(&oversized, 2048).unwrap_err();\n        assert!(error.to_string().contains(\"2048x1024\"));\n    }\n\n    #[test]\n    fn mobile_atlas_retains_font_and_dynamic_slots() {",
-    "Prove the Android 5 runtime text slot fits the 2048px atlas and reports oversize textures",
+    "    #[test]\n    fn android5_mobile_ui_text_slot_fits_the_4096px_atlas_with_gutter() {\n        let images = vec![(\"horizon/ui-text\".into(), 2047, 1024, Vec::new())];\n        let (width, placements, bottom) = HudAtlas::mobile_layout(&images, 4096).unwrap();\n        assert_eq!(width, 4096);\n        assert_eq!(placements, vec![(0, 0)]);\n        assert_eq!(bottom, 1025);\n\n        let oversized = vec![(\"horizon/ui-text\".into(), 4096, 1024, Vec::new())];\n        let error = HudAtlas::mobile_layout(&oversized, 4096).unwrap_err();\n        assert!(error.to_string().contains(\"4096x1024\"));\n    }\n\n    #[test]\n    fn android5_mobile_ui_atlas_widens_when_2048_cannot_fit_without_scaling_ui() {\n        let images = vec![\n            (\"horizon/ui-text\".into(), 2047, 1024, Vec::new()),\n            (\"gui/panel-a\".into(), 2047, 1024, Vec::new()),\n            (\"gui/panel-b\".into(), 2047, 1024, Vec::new()),\n        ];\n        assert!(HudAtlas::mobile_layout(&images, 2048).is_err());\n        let (width, placements, bottom) = HudAtlas::mobile_layout(&images, 4096).unwrap();\n        assert_eq!(width, 4096);\n        assert_eq!(placements.len(), images.len());\n        assert!(bottom + GLYPH_ROWS <= 4096);\n    }\n\n    #[test]\n    fn mobile_atlas_retains_font_and_dynamic_slots() {",
+    "Prove the full-resolution Android 5 UI atlas uses a 4096px ceiling and widens instead of shrinking UI",
+)
+replace_once(
+    hud,
+    "        let height = (glyph_region + GLYPH_ROWS).next_multiple_of(1024);\n        let mut pixels = vec![0u8; (width * height * 4) as usize];\n",
+    """        let height = (glyph_region + GLYPH_ROWS).next_multiple_of(1024);
+        let atlas_bytes = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or("GUI atlas byte size overflow")?;
+        #[cfg(target_os = "android")]
+        if atlas_bytes > MAX_ANDROID5_HUD_ATLAS_BYTES {
+            return Err(format!(
+                "Android 5 shared GUI atlas requires {} MiB ({}x{}); limit is {} MiB",
+                atlas_bytes / (1024 * 1024), width, height,
+                MAX_ANDROID5_HUD_ATLAS_BYTES / (1024 * 1024),
+            ).into());
+        }
+        #[cfg(target_os = "android")]
+        log::info!(
+            "Android 5 shared GUI atlas: {}x{} ({} MiB CPU RGBA; 4096px max side)",
+            width, height, atlas_bytes / (1024 * 1024),
+        );
+        let mut pixels = vec![0u8; atlas_bytes];
+""",
+    "Check atlas byte arithmetic and cap the Android 5 shared HUD atlas before allocating pixels",
 )
 
 android_main = root / "crates/horizon-client/src/android_main.rs"
 replace_once(
     android_main,
     "    init_logging();\n    let Some(home) = app.internal_data_path() else {",
-    "    init_logging();\n    horizon_client::android_runtime::configure_atlas_limit(2048);\n    let Some(home) = app.internal_data_path() else {",
-    "Set a 2048px atlas ceiling before Android launcher resources load",
+    "    init_logging();\n    horizon_client::android_runtime::configure_atlas_limit(4096);\n    let Some(home) = app.internal_data_path() else {",
+    "Allow a 4096px GLES2 atlas upper bound; native upload verifies the real GL_MAX_TEXTURE_SIZE",
 )
 
 manifest = root / "packaging/android/AndroidManifest.xml"
@@ -179,4 +210,4 @@ replace_once(
 
 
 
-print("Applied Android 5 API-22 patch (SAF API 26 removed; OpenSL ES audio; narrator explicitly unavailable; GLES2 required and selected by default; HUD atlas capped at 2048px; libc++ packaged; Android API-22 getifaddrs shim linked).")
+print("Applied Android 5 API-22 patch (SAF API 26 removed; OpenSL ES audio; narrator explicitly unavailable; GLES2 required and selected by default; shared HUD atlas capped at 4096px/48 MiB with native GL_MAX_TEXTURE_SIZE validation; libc++ packaged; Android API-22 getifaddrs shim linked).")
