@@ -1,5 +1,12 @@
 # Android 5.1 GLES2 migration status
 
+## Verified ARMv7 library and full-resource atlas measurement (2026-12-25)
+
+- GitHub Actions run [#51754528507](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51754528507), commit `70a2087e2ff54ed9b123d34a98a3a1b5df9e1ee4`, completed successfully. Host audit/contracts: **29/29**. Android source-integration and ARMv7/resource job: success; optional x86/APK/emulator steps were skipped by this run's validation marker.
+- Native artifact [17838040214](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51754528507/artifacts/17838040214), 27,455,130-byte ZIP, SHA-256 `7855f1ac7d4cbeece93cbe6ea43bc730964e2fbad8613709ac8794aed3167782`. It contains `libhorizon_android.so` (49,736,788 bytes; ELF32 ARM/EABI5; SHA-256 `3a82ab7f9afdaf5bc78415bec4aae33ec994e91c2003c3b475edca27010dcda2`) and `libc++_shared.so` (1,301,936 bytes; SHA-256 `4df8b2e81690dd1393a94f65c18b41e5b91494b10b21415823a94ab6bb81018a`). Build metadata confirms NDK 27.2.12479018 and Android API 22.
+- Full pinned 26.3 resource measurement artifact [17837687737](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51754528507/artifacts/17837687737), SHA-256 `5e3928211ead57a1e5ee392c00f774425a08e40249ccd6781b09059db1ffd5e3`: 4,457 GUI atlas images; 65,372,080 bytes before fit and 53,244,284 bytes after fit. The final shared RGBA atlas is 4096×4096, requiring a 67,108,864-byte (64 MiB) allocation.
+- This proves the ARMv7 native library build and the complete resource/atlas measurement only. The artifact metadata explicitly says no APK was built and no device test was performed. No world-entry, gameplay, Mali-450 allocation, audio, or target-phone performance result is claimed.
+
 ## Native Frame v1 consumer still blocks phase 1 (2026-12-25)
 
 - The current runtime still calls `pavo_gles2_frame_v1_read_fields`, receives 71 borrowed field views in Rust, and performs pass decoding/orchestration there. This validates the descriptor but does **not** satisfy the branch rule requiring the descriptor to reach a native C++ Frame consumer.
@@ -11,7 +18,7 @@
 - The workflow now supports `[android5-resource-validation]`: it prepares the exact pinned 26.3 resources, measures the complete HUD atlas through the same Android `pack_with_limit`/mobile-fit path, and uploads the measurement without installing the packaging SDK, building an APK or launching an emulator.
 - This marker can be combined with `[armv7-validation]` so one run both compiles/links the API-22 ARMv7 native library and measures the complete resource atlas. APK packaging remains a separate `[android5-apk-validation]` action and is not part of this phase.
 - The APK path now provisions `android-actions/setup-android@v3` before calling `sdkmanager`; the earlier missing-command failure was a workflow setup defect, not a Rust/C++ compile failure.
-- The combined ARMv7/resource validation is being requested separately; until its artifacts and logs are inspected, no new ARMv7 build or full-pack atlas result is claimed.
+- The combined ARMv7/resource validation is complete in run [#51754528507](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51754528507); verified artifact and exact full-pack atlas measurements are recorded in the section above. APK packaging and emulator/gameplay validation remain separate.
 
 ## Frame v1 HUD inline-profile handoff (2026-12-25)
 
