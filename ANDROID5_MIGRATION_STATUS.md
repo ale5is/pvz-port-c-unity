@@ -1,5 +1,12 @@
 # Android 5.1 GLES2 migration status
 
+## Frame v1 HUD inline-profile handoff (2026-12-25)
+
+- `HudBatch.inline_profiles` is CPU-side profile-resolution metadata, not draw data. The pinned `Game::hud` resolves it through `resolve_inline_profiles(&batch.inline_profiles)` before returning the batch; the resulting skin atlas slots and HUD vertices/patches are what the renderer needs.
+- The Frame v1 encoder and GLES2 adapter previously rejected every non-empty `inline_profiles` list, so a chat component containing a player head could fail the whole frame even after Game had already resolved the skin. The wire format intentionally omits that metadata and now preserves the generated geometry instead.
+- Removed the redundant encoder, Frame preflight and GLES2 rebind rejections. Added Rust round-trip coverage with non-empty profile metadata and a GLES2 adapter test proving resolved profile geometry survives rebind. The title-panorama patcher no longer reinstalls the obsolete profile gate.
+- Verified locally: Frame v1 generated Rust/arena tests pass; GLES2 HUD adapter tests **10/10** pass on the pinned Horizon source; Frame schema matches all **71** pinned fields; HUD consumer and workflow contract tests pass. This is source/unit evidence, not visual chat/profile rendering on Mali-450.
+
 ## Current API-22 build and emulator validation (2026-12-25)
 
 - Full diagnostic run [#51723642188](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51723642188), commit `69e12951137fabe934b0cca054488a3aaa2fc6b3`, built and uploaded both ARMv7 and x86 APKs in artifact [17826373047](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51723642188/artifacts/17826373047) (71,055,503 bytes); the ARMv7 native-library artifact is [17825682008](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51723642188/artifacts/17825682008). The APKs were built, not gameplay-validated.
