@@ -68,7 +68,7 @@ runs:
       id: components
       shell: bash
       env:
-        CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
+        CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit || 'false' }}
         CACHE_KEY: crash1-android22-linux-x64-sdk22-ndk28.2.13676358-cmake3.22.1-bt34.0.0-api22-googleapis-armv7-emulator29.0.11-qemu1-arm28.0.25-build5598178-5395263-cortex-a8-neon-gles2-avd-r22
         CMDLINE_REPAIRED: ${{ steps.cmdline.outputs.repair }}
         GH_TOKEN: ${{ github.token }}
