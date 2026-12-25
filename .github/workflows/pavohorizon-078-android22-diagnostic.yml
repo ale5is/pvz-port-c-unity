@@ -255,6 +255,11 @@ jobs:
             tools/gles2-hud-prototype/app/src/test/cpp/gles2_energy_swirl_contract_test.cpp \
             -o "$RUNNER_TEMP/gles2-energy-swirl-contract-test"
           "$RUNNER_TEMP/gles2-energy-swirl-contract-test"
+          c++ -std=c++17 -Wall -Wextra -Werror -pedantic \
+            -I tools/gles2-hud-prototype/app/src/main/cpp \
+            tools/gles2-hud-prototype/app/src/test/cpp/gles2_frame_v1_entity_decode_test.cpp \
+            -o "$RUNNER_TEMP/gles2-frame-v1-entity-decode-test"
+          "$RUNNER_TEMP/gles2-frame-v1-entity-decode-test"
 
       - name: Extract backend-neutral Frame contract into pinned upstream source
         run: python3 patches/horizon-078/renderer-frame-contract.py /tmp/pavo-horizon-upstream

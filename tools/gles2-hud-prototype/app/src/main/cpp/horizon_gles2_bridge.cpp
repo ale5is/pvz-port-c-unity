@@ -13,6 +13,12 @@
 #include <new>
 #include <string>
 
+static_assert(sizeof(pavo::gles2::abi_v1::FrameEntityVertexV1Native) == sizeof(PavoGles2EntityVertex),
+    "Frame v1 native entity decoder must match the GLES2 renderer vertex ABI");
+static_assert(offsetof(PavoGles2EntityVertex, glint_uv) ==
+              offsetof(pavo::gles2::abi_v1::FrameEntityVertexV1Native, glint_uv),
+    "Frame v1 native entity decoder glint UV offset must match the renderer");
+
 struct PavoGles2Handle {
     pavo::Gles2TerrainRenderer renderer;
     pavo::Gles2HudRenderer hud_renderer;

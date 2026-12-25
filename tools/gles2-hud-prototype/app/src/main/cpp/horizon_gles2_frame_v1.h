@@ -6,6 +6,8 @@
 #include <type_traits>
 #include <limits>
 #include <cmath>
+#include <array>
+#include <algorithm>
 
 namespace pavo::gles2::abi_v1 {
 
@@ -1010,6 +1012,205 @@ public:
 private:
     const PavoGles2FrameV1* frame_ = nullptr;
 };
+
+// One converted entity quad, not a frame-sized duplicate. The Frame v1 source
+// remains borrowed from Rust; the native consumer reuses this six-vertex
+// scratch for each ordered material batch and submits it before decoding the
+// next batch. Layout is intentionally identical to Gles2TerrainVertex.
+struct FrameEntityVertexV1Native {
+    float position[3];
+    float uv[2];
+    float atlas_origin[2];
+    float atlas_scale[2];
+    std::uint8_t color[4];
+    std::uint8_t emission;
+    std::uint8_t material_flags;
+    std::uint8_t light[2];
+    float opaque_layer;
+    float entity_tier;
+    float glint_uv[2];
+};
+static_assert(offsetof(FrameEntityVertexV1Native, uv) == 12);
+static_assert(offsetof(FrameEntityVertexV1Native, atlas_origin) == 20);
+static_assert(offsetof(FrameEntityVertexV1Native, atlas_scale) == 28);
+static_assert(offsetof(FrameEntityVertexV1Native, color) == 36);
+static_assert(offsetof(FrameEntityVertexV1Native, emission) == 40);
+static_assert(offsetof(FrameEntityVertexV1Native, light) == 42);
+static_assert(offsetof(FrameEntityVertexV1Native, opaque_layer) == 44);
+static_assert(offsetof(FrameEntityVertexV1Native, entity_tier) == 48);
+static_assert(offsetof(FrameEntityVertexV1Native, glint_uv) == 52);
+static_assert(sizeof(FrameEntityVertexV1Native) == 60);
+
+enum class FrameEntityDecodeError : std::uint32_t {
+    Ok = 0, InvalidArguments, InvalidPayload, NonFinite, ReservedLayerBits,
+    MixedQuadMetadata, UnsupportedMaterialBatch, InvalidBeaconMetadata,
+    InvalidDynamicLights
+};
+
+inline float frame_entity_read_f32_le(const std::uint8_t* bytes, std::size_t offset) noexcept {
+    const std::uint32_t bits = read_u32_le(bytes, static_cast<std::uint32_t>(offset));
+    float value = 0.0f;
+    std::memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+inline float frame_entity_snorm8(std::int8_t value) noexcept {
+    return static_cast<float>(value < -127 ? -127 : value) / 127.0f;
+}
+
+// Decode exactly one quad from a borrowed 44-byte-per-vertex Frame field.
+// `output` receives Horizon's [0,1,2,2,3,0] triangle order. The caller can
+// immediately draw this one batch using the existing retained native VBO;
+// no Vec containing all Frame.entities is allocated or copied.
+inline FrameEntityDecodeError decode_frame_entity_quad_v1(
+    const std::uint8_t* payload, std::size_t payload_bytes,
+    std::size_t quad_index, const std::uint8_t* dynamic_light_bytes,
+    std::size_t dynamic_light_payload_bytes,
+    std::size_t dynamic_light_count, const std::uint16_t* overlay_filter,
+    std::size_t overlay_filter_count,
+    std::array<FrameEntityVertexV1Native, 6>* output,
+    bool* included) noexcept {
+    if (output) *output = {};
+    if (included) *included = false;
+    if (!output || !included || (payload_bytes && !payload) ||
+        (dynamic_light_count && !dynamic_light_bytes) ||
+        (overlay_filter_count && !overlay_filter) || dynamic_light_count > 16u ||
+        payload_bytes % 176u != 0u || quad_index >= payload_bytes / 176u ||
+        dynamic_light_payload_bytes != dynamic_light_count * 16u)
+        return FrameEntityDecodeError::InvalidArguments;
+
+    std::array<std::array<float, 4>, 16> decoded_lights{};
+    for (std::size_t light = 0; light < dynamic_light_count; ++light) {
+        const std::size_t offset = light * 16u;
+        const float x = frame_entity_read_f32_le(dynamic_light_bytes, offset + 0u);
+        const float y = frame_entity_read_f32_le(dynamic_light_bytes, offset + 4u);
+        const float z = frame_entity_read_f32_le(dynamic_light_bytes, offset + 8u);
+        const float level = frame_entity_read_f32_le(dynamic_light_bytes, offset + 12u);
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+            !std::isfinite(level) || level < 1.0f || level > 15.0f ||
+            std::floor(level) != level)
+            return FrameEntityDecodeError::InvalidDynamicLights;
+        decoded_lights[light] = {x, y, z, level};
+    }
+
+    constexpr std::size_t kSourceStride = 44u;
+    constexpr std::size_t kTriangleOrder[6] = {0u, 1u, 2u, 2u, 3u, 0u};
+    const std::size_t base = quad_index * 4u * kSourceStride;
+    std::array<FrameEntityVertexV1Native, 4> quad{};
+    std::uint32_t quad_layer = 0u;
+    std::uint32_t quad_light = 0u;
+    std::uint32_t quad_color = 0u;
+    bool quad_culls_back = false;
+
+    for (std::size_t vertex_index = 0; vertex_index < 4u; ++vertex_index) {
+        const std::uint8_t* record = payload + base + vertex_index * kSourceStride;
+        float position[3] = {
+            frame_entity_read_f32_le(record, 0u),
+            frame_entity_read_f32_le(record, 4u),
+            frame_entity_read_f32_le(record, 8u)};
+        float uv[2] = {
+            frame_entity_read_f32_le(record, 12u),
+            frame_entity_read_f32_le(record, 16u)};
+        float glint_uv[2] = {
+            frame_entity_read_f32_le(record, 36u),
+            frame_entity_read_f32_le(record, 40u)};
+        if (!std::isfinite(position[0]) || !std::isfinite(position[1]) ||
+            !std::isfinite(position[2]) || !std::isfinite(uv[0]) ||
+            !std::isfinite(uv[1]) || !std::isfinite(glint_uv[0]) ||
+            !std::isfinite(glint_uv[1]))
+            return FrameEntityDecodeError::NonFinite;
+
+        const std::uint32_t layer = read_u32_le(record, 20u);
+        const std::uint32_t color = read_u32_le(record, 24u);
+        const std::uint32_t packed_light = read_u32_le(record, 28u);
+        std::int8_t normal[4]{};
+        std::memcpy(normal, record + 32u, sizeof(normal));
+        if ((layer & 0xfe000000u) != 0u)
+            return FrameEntityDecodeError::ReservedLayerBits;
+        const float cull_value = frame_entity_snorm8(normal[3]);
+        const bool culls_back = cull_value > 0.0f && cull_value < 0.5f;
+        if (vertex_index == 0u) {
+            quad_layer = layer;
+            quad_light = packed_light;
+            quad_color = color;
+            quad_culls_back = culls_back;
+        } else if (layer != quad_layer || culls_back != quad_culls_back) {
+            return FrameEntityDecodeError::MixedQuadMetadata;
+        }
+
+        const std::uint32_t overlay = layer & 0xffffu;
+        const bool beacon = overlay == 6u;
+        const bool crumbling = overlay == 11u || overlay == 12u;
+        const bool energy_swirl = overlay == 34u;
+        const bool packed_uv_metadata = beacon || crumbling || energy_swirl;
+        if (beacon && (normal[0] != 0 || normal[1] != 0 || normal[2] != 0 || normal[3] != 0 ||
+                       color != quad_color || packed_light != quad_light))
+            return FrameEntityDecodeError::InvalidBeaconMetadata;
+        if (crumbling && color != 0xffffffffu)
+            return FrameEntityDecodeError::UnsupportedMaterialBatch;
+        if (energy_swirl && (normal[0] != 0 || normal[1] != 0 || normal[2] != 0 || normal[3] != 0 ||
+                             color != quad_color || packed_light != quad_light))
+            return FrameEntityDecodeError::MixedQuadMetadata;
+        if (vertex_index == 0u && overlay_filter_count == 0u &&
+            (crumbling || energy_swirl))
+            return FrameEntityDecodeError::UnsupportedMaterialBatch;
+
+        const std::uint32_t beacon_origin = packed_light & 0xffffu;
+        const std::uint32_t beacon_range = packed_light >> 16u;
+        if (beacon && (beacon_range == 0u ||
+                       static_cast<std::uint64_t>(beacon_origin) + beacon_range > 65536u))
+            return FrameEntityDecodeError::InvalidBeaconMetadata;
+
+        float dynamic_block_light = 0.0f;
+        if (!packed_uv_metadata) {
+            for (std::size_t light = 0; light < dynamic_light_count; ++light) {
+                const float dx = position[0] - decoded_lights[light][0];
+                const float dy = position[1] - decoded_lights[light][1];
+                const float dz = position[2] - decoded_lights[light][2];
+                const float level = decoded_lights[light][3] - std::sqrt(dx * dx + dy * dy + dz * dz);
+                dynamic_block_light = std::max(dynamic_block_light, level);
+            }
+        }
+        const float block_light = packed_uv_metadata ? 0.0f :
+            std::max(static_cast<float>((packed_light >> 8u) & 0xffu),
+                     std::clamp(dynamic_block_light, 0.0f, 15.0f) * 16.0f);
+        const auto rounded_block = static_cast<std::uint8_t>(std::floor(block_light + 0.5f));
+        FrameEntityVertexV1Native native{};
+        std::copy(position, position + 3, native.position);
+        std::copy(uv, uv + 2, native.uv);
+        native.atlas_origin[0] = packed_uv_metadata ? 0.0f : frame_entity_snorm8(normal[0]);
+        native.atlas_origin[1] = packed_uv_metadata ? 0.0f : frame_entity_snorm8(normal[1]);
+        native.atlas_scale[0] = packed_uv_metadata ? 0.0f : frame_entity_snorm8(normal[2]);
+        native.atlas_scale[1] = packed_uv_metadata ? 0.0f : frame_entity_snorm8(normal[3]);
+        native.color[0] = static_cast<std::uint8_t>(color & 0xffu);
+        native.color[1] = static_cast<std::uint8_t>((color >> 8u) & 0xffu);
+        native.color[2] = static_cast<std::uint8_t>((color >> 16u) & 0xffu);
+        native.color[3] = static_cast<std::uint8_t>((color >> 24u) & 0xffu);
+        native.emission = 0u;
+        native.material_flags = static_cast<std::uint8_t>(layer & 0xffu);
+        native.light[0] = packed_uv_metadata ? 0u : static_cast<std::uint8_t>(packed_light & 0xffu);
+        native.light[1] = packed_uv_metadata ? 0u : rounded_block;
+        native.opaque_layer = static_cast<float>(overlay);
+        native.entity_tier = static_cast<float>((layer >> 16u) & 0xffu);
+        if (packed_uv_metadata) {
+            native.glint_uv[0] = static_cast<float>(packed_light & 0xffffu) / 65535.0f;
+            native.glint_uv[1] = static_cast<float>(packed_light >> 16u) / 65535.0f;
+        } else {
+            std::copy(glint_uv, glint_uv + 2, native.glint_uv);
+        }
+        quad[vertex_index] = native;
+    }
+
+    bool selected = overlay_filter_count == 0u;
+    const auto overlay = static_cast<std::uint16_t>(quad_layer & 0xffffu);
+    for (std::size_t index = 0; index < overlay_filter_count; ++index)
+        selected = selected || overlay_filter[index] == overlay;
+    if (!selected) return FrameEntityDecodeError::Ok;
+    for (std::size_t index = 0; index < 6u; ++index)
+        (*output)[index] = quad[kTriangleOrder[index]];
+    *included = true;
+    return FrameEntityDecodeError::Ok;
+}
 
 #if defined(__arm__) && UINTPTR_MAX == UINT32_MAX
 static_assert(sizeof(PavoSliceV1) == 20, "ARMv7 PavoSliceV1 size");
