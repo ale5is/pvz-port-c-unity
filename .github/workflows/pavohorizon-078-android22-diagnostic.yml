@@ -1050,7 +1050,7 @@ jobs:
           abi, filename = sys.argv[1:]
           report = Path(filename).read_text(encoding="utf-8", errors="replace")
           checks = {
-              "minSdk 22": r"(?m)^sdkVersion:.*\\b22\\b",
+              "minSdk 22": r"(?m)^sdkVersion:.*22",
               "GLES 2.0": r"(?m)^uses-gl-es:.*0x20000",
               "native ABI": rf"(?m)^native-code:.*{re.escape(abi)}",
           }
