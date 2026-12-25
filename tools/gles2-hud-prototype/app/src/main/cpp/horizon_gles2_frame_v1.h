@@ -44,6 +44,74 @@ struct alignas(8) PavoGles2FrameV1 {
     const PavoFrameFieldV1* fields;
 };
 
+// Borrowed per-frame inputs derived by Rust but consumed synchronously by the
+// native GLES2 frame transaction. No pointer may be retained after submit.
+constexpr std::uint32_t kFrameV1DerivedAbiVersion = 1u;
+constexpr std::uint32_t kFrameV1DerivedHasTitleMvp = 1u << 0;
+constexpr std::uint32_t kFrameV1DerivedHudAtlasChanged = 1u << 1;
+constexpr std::uint32_t kFrameV1DerivedHudGlintChanged = 1u << 2;
+constexpr std::uint32_t kFrameV1DerivedHudArmorChanged = 1u << 3;
+constexpr std::uint32_t kFrameV1DerivedKnownFlags =
+    kFrameV1DerivedHasTitleMvp | kFrameV1DerivedHudAtlasChanged |
+    kFrameV1DerivedHudGlintChanged | kFrameV1DerivedHudArmorChanged;
+
+struct alignas(8) PavoGles2FrameV1Derived {
+    std::uint32_t struct_size;
+    std::uint32_t abi_version;
+    std::uint32_t window_generation;
+    std::uint32_t flags;
+    std::uint64_t frame_id;
+    float clear_color[4];
+    float world_mvp[16];
+    float hand_mvp[16];
+    float crosshair_mvp[16];
+    float title_mvp[16];
+    float sky_inverse_view[16];
+    float fog_color[4];
+    float fog_range[2];
+    float sunrise_fan[4];
+    float aspect;
+    float tan_half_fov;
+    float sky_fog_end;
+    float cloud_fog_end;
+    float section_distance;
+    std::uint64_t chunk_fade_ms;
+    std::int32_t world_min_y;
+    std::uint32_t apply_visibility;
+    PavoSliceV1 visible_keys;
+    PavoSliceV1 lightmap_rgba;
+    PavoSliceV1 weather_vertices;
+    PavoSliceV1 cloud_vertices;
+    float cloud_offset[3];
+    float cloud_colors[16];
+    float white_uv[2];
+    PavoSliceV1 lightning_vertices;
+    PavoSliceV1 outline_primary;
+    PavoSliceV1 outline_secondary;
+    float outline_width;
+    PavoSliceV1 end_sky_vertices;
+    PavoSliceV1 hud_atlas_rgba;
+    std::uint32_t hud_atlas_width;
+    std::uint32_t hud_atlas_height;
+    PavoSliceV1 hud_glint_rgba;
+    std::uint32_t hud_glint_width;
+    std::uint32_t hud_glint_height;
+    PavoSliceV1 hud_armor_rgba;
+    std::uint32_t hud_armor_width;
+    std::uint32_t hud_armor_height;
+    PavoSliceV1 animated_hud_patches;
+    std::uint64_t hud_atlas_revision;
+    std::uint64_t hud_glint_revision;
+    std::uint64_t hud_armor_revision;
+};
+
+static_assert(alignof(PavoGles2FrameV1Derived) == 8,
+              "Frame v1 derived descriptor must remain 8-byte aligned");
+static_assert(offsetof(PavoGles2FrameV1Derived, frame_id) == 16,
+              "Frame v1 derived descriptor frame id offset changed");
+static_assert(sizeof(PavoSliceV1) == (sizeof(void*) == 8 ? 24u : 20u),
+              "Frame v1 borrowed slice layout changed");
+
 // Embedded composite headers. Offsets are byte offsets from the parent arena;
 // bools are canonical u32 values and nested slices carry only offset + count.
 struct NestedSliceRefV1 { std::uint32_t offset; std::uint32_t element_count; };
