@@ -406,6 +406,7 @@ runs:
         fi
         CPUINFO="$(adb -s emulator-5554 shell cat /proc/cpuinfo | tr -d '\r')"
         echo "$CPUINFO" | grep -i -m 1 'Features.*neon'
+        bash "$GITHUB_WORKSPACE/ports/crash-android5/scripts/run_android_gles2_smoke.sh"
         adb -s emulator-5554 shell settings put global device_provisioned 1
         adb -s emulator-5554 shell settings put secure user_setup_complete 1
         adb -s emulator-5554 emu kill
@@ -447,5 +448,6 @@ runs:
           ${{ runner.temp }}/crash1-legacy-emulator-version.txt
           ${{ runner.temp }}/crash1-headless-emulator-version.txt
           ${{ runner.temp }}/crash1-emulator-ldd.txt
+          ${{ runner.temp }}/crash1-android22-gles2-smoke.log
         if-no-files-found: ignore
         retention-days: 14
