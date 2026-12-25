@@ -123,6 +123,7 @@ jobs:
 
       - name: Configure Crash 3 Android 5.1 runtime (API 22 / ARMv7)
         run: |
+          set -euo pipefail
           python3 "$GITHUB_WORKSPACE/ports/crash-android5/scripts/apply_psxrecomp_android5.py" \
             build/psxrecomp-crash3 build/crash3-game
           grep -q 'set_target_properties(psx-runtime PROPERTIES OUTPUT_NAME main)' \
@@ -153,7 +154,9 @@ jobs:
             -DPSX_ENABLE_VULKAN=OFF \
             -DPSX_RECOMP_UI=OFF \
             -DPSX_SETUP_WIZARD=OFF \
-            -DPSX_REWIND=OFF
+            -DPSX_REWIND=OFF 2>&1 | tee build/crash3-cmake-configure.log
+          grep -Fq "psxrecomp: using pre-fetched SDL3 source $GITHUB_WORKSPACE/build/SDL3" \
+            build/crash3-cmake-configure.log
 
       - name: Build Android shared runtime host
         run: |
