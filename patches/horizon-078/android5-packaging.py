@@ -48,7 +48,17 @@ def apply(root: Path) -> None:
     g2 = replace_exact(g, "getOrElse('28').toInteger()", "getOrElse('22').toInteger()", "Gradle minSdk default")
     m2 = replace_exact(m, 'android:glEsVersion="0x00030000"', 'android:glEsVersion="0x00020000"', "required GLES version")
     m2 = replace_exact(m2, 'android:label="Horizon Android"', 'android:label="PavoHorizon"', "application label")
-    b2 = replace_exact(b, "min_sdk = 27 if legacy else 28", "min_sdk = 22 if legacy else 28", "legacy NDK compiler API floor")
+    min_sdk_pristine = "    min_sdk = 27 if legacy else 28"
+    min_sdk_android5_patch = "    min_sdk = 22 if args.abi == 'armeabi-v7a' else (27 if legacy else 28)"
+    min_sdk_api22 = "    min_sdk = 22 if legacy else 28"
+    if min_sdk_pristine in b:
+        b2 = replace_exact(b, min_sdk_pristine, min_sdk_api22, "pristine legacy NDK compiler API floor")
+    elif min_sdk_android5_patch in b:
+        b2 = replace_exact(b, min_sdk_android5_patch, min_sdk_api22, "intermediate ARMv7-only NDK compiler API floor")
+    elif min_sdk_api22 in b:
+        b2 = b
+    else:
+        raise SystemExit("Expected one known pristine, Android5 ARMv7-only, or API-22 legacy NDK compiler API floor")
     feature_old = "    features = ['--no-default-features', '--features', 'audio'] if legacy else []"
     feature_new = "    features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if legacy else []"
     sprite_policy_old = "    features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])"
@@ -80,7 +90,7 @@ def apply(root: Path) -> None:
         "ABI-matched libc++_shared packaging",
     )
 
-    if "0x00030000" in m2 or "min_sdk = 27 if legacy else 28" in b2:
+    if "0x00030000" in m2 or min_sdk_pristine in b2 or min_sdk_android5_patch in b2:
         raise SystemExit("Android 5 packaging patch did not close all API/GLES3 declarations")
     for path, before, after in ((gradle, g, g2), (manifest, m, m2), (builder, b, b2)):
         if before != after:

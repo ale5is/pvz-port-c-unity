@@ -1086,7 +1086,8 @@ jobs:
             adb logcat -c
             adb shell monkey -p dev.horizon.android.dev 1
             sleep 25
-            adb shell pidof dev.horizon.android.dev
+            adb shell ps > "$GITHUB_WORKSPACE/dist/android5-api22-emulator-processes.txt"
+            grep -F dev.horizon.android.dev "$GITHUB_WORKSPACE/dist/android5-api22-emulator-processes.txt"
             adb shell dumpsys activity activities | grep -F dev.horizon.android.dev
             adb shell screencap -p /sdcard/pavo-android5.png
             adb pull /sdcard/pavo-android5.png "$GITHUB_WORKSPACE/dist/android5-api22-emulator-screen.png"

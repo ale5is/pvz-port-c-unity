@@ -65,6 +65,11 @@ class WorkflowContractTests(unittest.TestCase):
         guarded = self.workflow + f"\n      - name: Prepare official game tables and resources\n        {DIAGNOSTIC_GATE}\n      - name: Build API-22 ARMv7 diagnostic APK\n        {DIAGNOSTIC_GATE}\n      - name: Upload API-22 ARMv7 diagnostic APK\n        {DIAGNOSTIC_GATE}\n"
         self.assertFalse(any("Diagnostic APK workflow" in item for item in workflow_contract_blockers(guarded)))
 
+    def test_android5_emulator_smoke_uses_ps_not_unavailable_pidof(self):
+        self.assertIn("adb shell ps", self.workflow)
+        self.assertIn("grep -F dev.horizon.android.dev", self.workflow)
+        self.assertNotIn("adb shell pidof", self.workflow)
+
     def test_unprotected_diagnostic_step_is_rejected(self):
         unguarded = self.workflow + "\n      - name: Build API-22 ARMv7 diagnostic APK\n        if: github.event_name == 'push'\n"
         self.assertTrue(any("complete guarded prepare/build/upload" in item for item in workflow_contract_blockers(unguarded)))

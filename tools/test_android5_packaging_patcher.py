@@ -19,7 +19,7 @@ def fixture(root: Path) -> None:
         '<manifest><uses-feature android:glEsVersion="0x00030000" android:required="true"/>'
         '<application android:label="Horizon Android"/></manifest>\n', encoding="utf-8")
     (root / "tools/android_build.py").write_text(
-        "legacy = True\nmin_sdk = 27 if legacy else 28\n"
+        "legacy = True\n    min_sdk = 22 if args.abi == 'armeabi-v7a' else (27 if legacy else 28)\n"
         "    features = ['--no-default-features', '--features', 'audio,android5-low-memory'] if args.abi == 'armeabi-v7a' else (['--no-default-features', '--features', 'audio'] if legacy else [])\n"
         "    assets = ROOT / '.local/android/gradle-assets'\n", encoding="utf-8")
 
@@ -56,6 +56,38 @@ def run() -> None:
             pass
         else:
             raise AssertionError("unknown GLES manifest must fail closed")
+
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        fixture(root)
+        builder = root / "tools/android_build.py"
+        builder.write_text(
+            builder.read_text(encoding="utf-8").replace(
+                "min_sdk = 22 if args.abi == 'armeabi-v7a' else (27 if legacy else 28)",
+                "min_sdk = 27 if legacy else 28",
+            ),
+            encoding="utf-8",
+        )
+        MODULE.apply(root)
+        assert "min_sdk = 22 if legacy else 28" in builder.read_text(encoding="utf-8"), "pristine NDK API floor was not normalized"
+
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        fixture(root)
+        builder = root / "tools/android_build.py"
+        builder.write_text(
+            builder.read_text(encoding="utf-8").replace(
+                "min_sdk = 22 if args.abi == 'armeabi-v7a' else (27 if legacy else 28)",
+                "min_sdk = 23 if legacy else 28",
+            ),
+            encoding="utf-8",
+        )
+        try:
+            MODULE.apply(root)
+        except SystemExit:
+            pass
+        else:
+            raise AssertionError("unknown NDK API floor must fail closed")
 
 
 if __name__ == "__main__":
