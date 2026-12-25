@@ -69,7 +69,9 @@ struct alignas(8) PavoGles2FrameV1Derived {
     float sky_inverse_view[16];
     float fog_color[4];
     float fog_range[2];
-    float sunrise_fan[4];
+    float sky_color[3];
+    float sunrise[4];
+    float sunrise_fan[128];
     float aspect;
     float tan_half_fov;
     float sky_fog_end;
@@ -82,6 +84,7 @@ struct alignas(8) PavoGles2FrameV1Derived {
     PavoSliceV1 lightmap_rgba;
     PavoSliceV1 weather_vertices;
     PavoSliceV1 cloud_vertices;
+    PavoSliceV1 stars_vertices;
     float cloud_offset[3];
     float cloud_colors[16];
     float white_uv[2];
