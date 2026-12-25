@@ -106,9 +106,6 @@ diff --git a/android/app/src/main/java/io/github/crash2recomp/BuildService.java 
 @@ -233 +233 @@
 -        args.add("-L/system/lib64");
 +        args.add("-L/system/lib");
-@@ -243 +243 @@
--        appendLog(log, "compile command: " + String.join(" ", args));
-+        appendLog(log, "compile command: " + android.text.TextUtils.join(" ", args));
 @@ -248 +248 @@
 -                "ARM64 compilation failed (exit " + result + "). Open Log for details, then retry.");
 +                "ARMv7 compilation failed (exit " + result + "). Open Log for details, then retry.");
