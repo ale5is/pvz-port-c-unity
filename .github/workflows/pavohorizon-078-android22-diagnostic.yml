@@ -1040,11 +1040,29 @@ jobs:
             apk=".local/android/apk/$abi/horizon-android-public.apk"
             test -s "$apk"
             aapt2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
-            "$aapt2" dump badging "$apk" > "$GITHUB_WORKSPACE/dist/$abi-badging.txt"
-            grep -F "sdkVersion:'22'" "$GITHUB_WORKSPACE/dist/$abi-badging.txt"
-            grep -F "uses-gl-es: '0x20000'" "$GITHUB_WORKSPACE/dist/$abi-badging.txt"
-            grep -F "native-code: '$abi'" "$GITHUB_WORKSPACE/dist/$abi-badging.txt"
-            unzip -l "$apk" | grep -F "lib/$abi/libc++_shared.so"
+            badging="$GITHUB_WORKSPACE/dist/$abi-badging.txt"
+            "$aapt2" dump badging "$apk" | tee "$badging"
+            python3 - "$abi" "$badging" <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          abi, filename = sys.argv[1:]
+          report = Path(filename).read_text(encoding="utf-8", errors="replace")
+          checks = {
+              "minSdk 22": r"(?m)^sdkVersion:\s*['\\"]?22['\\"]?\\s*$",
+              "GLES 2.0": r"(?m)^uses-gl-es:\s*['\\"]?0x20000['\\"]?\\s*$",
+              "native ABI": rf"(?m)^native-code:.*['\\"]?{re.escape(abi)}['\\"]?",
+          }
+          failed = [label for label, pattern in checks.items() if not re.search(pattern, report)]
+          if failed:
+              print(f"APK metadata validation failed for {abi}: {', '.join(failed)}", file=sys.stderr)
+              print("--- aapt2 badging output ---", file=sys.stderr)
+              print(report, file=sys.stderr)
+              raise SystemExit(1)
+          print(f"PASS: {abi} APK declares minSdk 22, GLES 2.0 and its matching ABI")
+          PY
+            unzip -Z1 "$apk" | grep -Fx "lib/$abi/libc++_shared.so"
             cp "$apk" "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-Android5-API22-$abi.apk"
           done
           (cd "$GITHUB_WORKSPACE/dist" && sha256sum *.apk > SHA256SUMS.txt)
