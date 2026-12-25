@@ -85,7 +85,7 @@ for gpu_mode in "${GPU_MODES[@]}"; do
 
   READY=0
   BOOTED=0
-  for attempt in $(seq 1 180); do
+  for attempt in $(seq 1 60); do
     if adb devices | grep -q 'emulator-5554.*device'; then
       READY=1
       break
@@ -99,7 +99,7 @@ for gpu_mode in "${GPU_MODES[@]}"; do
   done
 
   if [ "$READY" = 1 ]; then
-    for attempt in $(seq 1 180); do
+    for attempt in $(seq 1 120); do
       if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
         BOOTED=1
         break
