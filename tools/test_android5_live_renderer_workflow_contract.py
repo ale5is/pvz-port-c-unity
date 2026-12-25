@@ -9,6 +9,8 @@ from android5_workflow_contract import workflow_contract_blockers
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
 PINNED_MANIFEST_PATCHER = ROOT / "patches/horizon-078/android5-prepare-pinned-manifest.py"
+LIVE_RENDERER_CHECKER = ROOT / "tools/check_android5_live_renderer_integration.py"
+LINE_RENDERER = ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2-line-renderer.cpp"
 DIAGNOSTIC_GATE = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
 
 
@@ -69,6 +71,15 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("adb shell ps", self.workflow)
         self.assertIn("grep -F dev.horizon.android.dev", self.workflow)
         self.assertNotIn("adb shell pidof", self.workflow)
+
+    def test_live_renderer_gate_matches_the_actual_single_line_wgpu_blend_call(self):
+        checker = LIVE_RENDERER_CHECKER.read_text(encoding="utf-8")
+        line_renderer = LINE_RENDERER.read_text(encoding="utf-8")
+        expected = "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);"
+        self.assertIn(expected, " ".join(line_renderer.split()))
+        self.assertIn(expected, checker)
+        self.assertIn('line_cpp_normalized = " ".join(line_cpp.split())', checker)
+        self.assertNotIn(expected + ";", checker)
 
     def test_unprotected_diagnostic_step_is_rejected(self):
         unguarded = self.workflow + "\n      - name: Build API-22 ARMv7 diagnostic APK\n        if: github.event_name == 'push'\n"

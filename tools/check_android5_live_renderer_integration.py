@@ -2828,18 +2828,20 @@ else:
     ):
         if marker not in hand_header + hand_bridge_header + hand_bridge + hand_native_rs:
             blockers.append("First-person depth-clear bridge is missing " + marker)
+    line_cpp_normalized = " ".join(line_cpp.split())
     for marker in (
         "constexpr float corners[6] = {0.0f, 1.0f, 2.0f, 2.0f, 1.0f, 3.0f};",
         "glDrawArrays(GL_TRIANGLES",
         "glDepthFunc(GL_GEQUAL);",
         "glDepthMask(depth_write ? GL_TRUE : GL_FALSE);",
-        "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,\n                                    GL_ONE, GL_ONE_MINUS_SRC_ALPHA);;",
         "a_argb.bgra",
         "linear_fog(v_spherical",
         "staging_.reserve(line_count * 54u)",
     ):
         if marker not in line_cpp:
             blockers.append("GLES2 line renderer differs from the vanilla line/depth/fog contract: " + marker)
+    if "glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);" not in line_cpp_normalized:
+        blockers.append("GLES2 line renderer must preserve WGPU alpha-over blend factors for color and alpha")
     if "GL_LINES" in line_cpp or "glLineWidth" in line_cpp or "glLineWidth" in line_header:
         blockers.append("GLES2 outline/debug renderer must use portable triangles, not GL_LINES/wide GL lines")
     for field_id in (32, 33, 34):
