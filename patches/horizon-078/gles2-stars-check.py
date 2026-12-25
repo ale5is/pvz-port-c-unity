@@ -63,7 +63,7 @@ def check_sources(upstream):
         "self.renderer.prepare_stars(&self.star_vertices)?",
         "self.renderer.draw_stars(&matrix, brightness)?", "pavo_gles2_prepare_stars",
         "pavo_gles2_draw_stars", "stars_renderer.prepare", "stars_renderer.draw",
-        "stars draw after celestial before terrain",
+        "stars draw before dark disc",
     ):
         require(marker in patcher, "Frame v1 stars patcher missing: " + marker)
     for marker in (
@@ -152,6 +152,10 @@ impl Runtime {
         let frame_underwater = super::gles2_native::decode_frame_v1_bool32(native_frame_fields.field(17)?, 17)?;
         self.renderer.prepare_weather(&self.weather_scratch)?;
         self.begin_frame(generation, frame_clear)?;
+        // Horizon draws the dark disc after celestial bodies and night stars.
+        if draw_dark_disc {
+            self.renderer.draw_sky_background(&sky_inverse_view, aspect, frame_view.tan_half_fov, &native_fog_color, &frame_sky.sky_color, &frame_sky.sunrise_color, &sky_sunrise_fan, sky_fog_end, cloud_fog_end, true)?;
+        }
         // Match Horizon's entity ordering around the opaque and translucent terrain passes.
         self.draw_sections(generation, &native_mvp)?;
     }
@@ -180,9 +184,10 @@ def check_fixture():
         sky = runtime.index("self.begin_frame(generation, frame_clear)?")
         stars_prepare = runtime.index("self.renderer.prepare_stars(&self.star_vertices)?")
         stars_draw = runtime.index("self.renderer.draw_stars(&matrix, brightness)?")
+        dark_disc = runtime.index("self.renderer.draw_sky_background(", stars_draw)
         terrain = runtime.index("self.draw_sections(")
-        require(stars_prepare < sky < stars_draw < terrain,
-                "star VBO must be prepared before clear and stars drawn after clear before terrain")
+        require(stars_prepare < sky < stars_draw < dark_disc < terrain,
+                "star VBO must be prepared before clear; stars must draw after clear, before dark disc and terrain")
         for marker in (
             "decode_frame_v1_stars(native_frame_fields.field(53)?)?",
             "glam::Mat4::from_cols_array(&native_mvp) * glam::Mat4::from_cols_array(&rotation)",

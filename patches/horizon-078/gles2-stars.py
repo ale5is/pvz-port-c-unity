@@ -158,7 +158,14 @@ if visibility_counts == (0, 0):
 elif visibility_counts != (1, 1):
     raise SystemExit(f"Frame v1 sky visibility decoders: expected one each, found {visibility_counts}")
 rt = once(rt, "        self.renderer.prepare_weather(&self.weather_scratch)?;\n", "        self.renderer.prepare_weather(&self.weather_scratch)?;\n        if frame_stars.is_some() && frame_skybox && !frame_underwater && !frame_sky_blocked && !frame_end_sky {\n            self.renderer.prepare_stars(&self.star_vertices)?;\n        }\n", "pre-clear stars VBO preparation")
-rt = once(rt, "        // Match Horizon's entity ordering around the opaque and translucent terrain passes.\n", "        if let Some((matrix, brightness)) = frame_stars {\n            if frame_skybox && !frame_underwater && !frame_sky_blocked && !frame_end_sky {\n                self.renderer.draw_stars(&matrix, brightness)?;\n            }\n        }\n        // Match Horizon's entity ordering around the opaque and translucent terrain passes.\n", "stars draw after celestial before terrain")
+dark_disc_anchor = "        // Horizon draws the dark disc after celestial bodies and night stars.\n"
+stars_draw = """        if let Some((matrix, brightness)) = frame_stars {
+            if frame_skybox && !frame_underwater && !frame_sky_blocked && !frame_end_sky {
+                self.renderer.draw_stars(&matrix, brightness)?;
+            }
+        }
+"""
+rt = once(rt, dark_disc_anchor, stars_draw + dark_disc_anchor, "stars draw before dark disc")
 runtime.write_text(rt, encoding="utf-8")
 
-print("Installed Frame v1 vanilla night-stars pass; it draws after celestial bodies and before terrain.")
+print("Installed Frame v1 vanilla night-stars pass; it draws after celestial bodies and before the dark disc.")

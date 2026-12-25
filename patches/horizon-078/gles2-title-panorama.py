@@ -246,28 +246,20 @@ rt = in_method(rt, "    pub(crate) fn draw_pages_at(\n", "    pub(crate) fn pres
 # Game title: preflight resource/matrix before clear, then draw panorama before
 # any world pass and the HUD. All non-title Frame families keep their existing order.
 def patch_game_frame(method: str) -> str:
-    # The screen-pass patcher runs first and replaces the old screen/menu-blur
-    # rejection. Accept both its installed gate and the pristine pre-screen gate.
-    title_gate_variants = (
-        (
-            '        let unsupported = if frame.title {\n            Some("title panorama frames")\n        } else if !frame.post_effects.effects.is_empty()\n            || frame.menu_blur.is_some_and(|radius| radius > 0.0)\n        {\n            Some("post-processing or menu blur")\n',
-            '        let unsupported = if !frame.post_effects.effects.is_empty()\n            || frame.menu_blur.is_some_and(|radius| radius > 0.0)\n        {\n            Some("post-processing or menu blur")\n',
-        ),
-        (
-            '        let unsupported = if frame.title {\n            Some("title panorama frames")\n        } else if frame.hud.blur_at != 0 {\n',
-            '        let unsupported = if frame.hud.blur_at != 0 {\n',
-        ),
+    # Remove only the title-specific rejection and preserve the following
+    # fail-closed capability gate, regardless of whether screen-pass has
+    # already rewritten its post-effects/menu-blur condition.
+    title_gate_prefix = (
+        '        let unsupported = if frame.title {\n'
+        '            Some("title panorama frames")\n'
+        '        } else if '
     )
-    installed_title_gates = tuple(new_gate for _, new_gate in title_gate_variants)
-    if any(method.count(gate) == 1 for gate in installed_title_gates):
+    if method.count(title_gate_prefix) == 1:
+        method = method.replace(title_gate_prefix, '        let unsupported = if ', 1)
+    elif 'Some("title panorama frames")' not in method and method.count('let unsupported = if') == 1:
         pass
     else:
-        for old_gate, new_gate in title_gate_variants:
-            if method.count(old_gate) == 1:
-                method = method.replace(old_gate, new_gate, 1)
-                break
-        else:
-            raise SystemExit("Frame.title fail-closed gate: expected one pristine or screen-pass anchor")
+        raise SystemExit("Frame.title fail-closed gate: expected one title prefix or one already-installed capability gate")
     method = once(method, "        let drawable_size = self.egl.resize()?;\n", "        let drawable_size = self.egl.resize()?;\n        let title_view_proj = if frame.title {\n            self.ensure_title_panorama_current()?;\n            Some(title_panorama_view_proj(drawable_size[0], drawable_size[1], frame.yaw, frame.pitch)?)\n        } else { None };\n", "Game title panorama pre-clear validation")
     method = once(method, "        let framebuffer_size = self.begin_frame(generation, frame_clear)?;\n", "        let framebuffer_size = self.begin_frame(generation, frame_clear)?;\n        if let Some(view_proj) = title_view_proj.as_ref() {\n            self.renderer.draw_title_panorama(view_proj)?;\n        }\n", "Game title panorama draw")
     return method
