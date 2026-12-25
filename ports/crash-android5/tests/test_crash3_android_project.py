@@ -192,6 +192,10 @@ class Crash3AndroidProjectTests(unittest.TestCase):
         self.assertIn("catch (Exception | LinkageError error)", source)
         self.assertIn("Crash3-runtime.log", source)
         self.assertIn("Log.getStackTraceString(error)", source)
+        self.assertIn("protected void onDestroy()", source)
+        self.assertIn("boolean cleanExit = isFinishing()", source)
+        self.assertIn('"RUNTIME-IN-PROGRESS.txt"', source)
+        self.assertIn("if (marker.exists()) marker.delete()", source)
 
 
 if __name__ == "__main__":
