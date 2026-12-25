@@ -1212,6 +1212,51 @@ inline FrameEntityDecodeError decode_frame_entity_quad_v1(
     return FrameEntityDecodeError::Ok;
 }
 
+// FrameView overload: obtain the entity and dynamic-light payloads directly
+// from the validated descriptor. These are byte views, never typed aliases of
+// Rust-owned storage; all scalar reads above use memcpy-based little-endian
+// loads. Only the five vanilla entity material families use this 44-byte
+// vertex contract. Outline/shadow-only records have their own consumers.
+inline FrameEntityDecodeError decode_frame_entity_quad_v1(
+    const FrameViewV1& view, std::uint32_t entity_field_id,
+    std::size_t quad_index, const std::uint16_t* overlay_filter,
+    std::size_t overlay_filter_count,
+    std::array<FrameEntityVertexV1Native, 6>* output,
+    bool* included) noexcept {
+    if (output) *output = {};
+    if (included) *included = false;
+    if (!output || !included) return FrameEntityDecodeError::InvalidArguments;
+    const bool supported_field = entity_field_id == 39u || entity_field_id == 49u ||
+        entity_field_id == 50u || entity_field_id == 52u || entity_field_id == 54u;
+    if (!supported_field) {
+        return FrameEntityDecodeError::InvalidArguments;
+    }
+
+    const auto entity_id = static_cast<FrameFieldId>(entity_field_id);
+    const auto light_id = static_cast<FrameFieldId>(44u);
+    const std::uint8_t* entity_bytes = nullptr;
+    const std::uint8_t* light_bytes = nullptr;
+    std::uint32_t entity_count = 0u, entity_stride = 0u;
+    std::uint32_t light_count = 0u, light_stride = 0u;
+    if (!view.read_array_bytes(entity_id, kExpectedValueTypes[entity_field_id],
+                               &entity_bytes, &entity_count, &entity_stride) ||
+        entity_stride != 44u || (entity_count & 3u) != 0u ||
+        !view.read_array_bytes(light_id, kExpectedValueTypes[44u],
+                               &light_bytes, &light_count, &light_stride) ||
+        light_stride != 16u || light_count > 16u)
+        return FrameEntityDecodeError::InvalidPayload;
+    const std::uint64_t entity_bytes_count = static_cast<std::uint64_t>(entity_count) * entity_stride;
+    const std::uint64_t light_bytes_count = static_cast<std::uint64_t>(light_count) * light_stride;
+    if (entity_bytes_count > kMaxFieldBytes || light_bytes_count > kMaxFieldBytes ||
+        entity_bytes_count > std::numeric_limits<std::size_t>::max() ||
+        light_bytes_count > std::numeric_limits<std::size_t>::max())
+        return FrameEntityDecodeError::InvalidPayload;
+    return decode_frame_entity_quad_v1(
+        entity_bytes, static_cast<std::size_t>(entity_bytes_count), quad_index,
+        light_bytes, static_cast<std::size_t>(light_bytes_count), light_count,
+        overlay_filter, overlay_filter_count, output, included);
+}
+
 #if defined(__arm__) && UINTPTR_MAX == UINT32_MAX
 static_assert(sizeof(PavoSliceV1) == 20, "ARMv7 PavoSliceV1 size");
 static_assert(alignof(PavoSliceV1) == 4, "ARMv7 PavoSliceV1 alignment");

@@ -159,6 +159,36 @@ int main(int argc, char** argv) {
         !read_and_compare(view, FrameFieldId::Sky, 15u, sky, "sky F32[32]"))
         return 1;
 
+    // Exercise the native quad decoder through FrameViewV1 itself. The helper
+    // must borrow field 39 and field 44 bytes directly rather than creating a
+    // Rust-layout vertex array or aliasing wire bytes as float records.
+    const std::uint16_t entity_overlay_filter[] = {7u};
+    std::array<FrameEntityVertexV1Native, 6> native_entity_quad{};
+    bool native_entity_included = false;
+    if (!require(decode_frame_entity_quad_v1(
+            view, 39u, 0u, entity_overlay_filter, 1u,
+            &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::Ok &&
+            native_entity_included,
+            "FrameViewV1 direct entity quad decode failed")) return 1;
+    if (!require(native_entity_quad[0].position[0] == 1.25f &&
+                 native_entity_quad[0].position[1] == -2.5f &&
+                 native_entity_quad[0].position[2] == 3.75f &&
+                 native_entity_quad[0].uv[0] == 0.125f &&
+                 native_entity_quad[0].uv[1] == 0.875f &&
+                 native_entity_quad[0].color[0] == 0x78u &&
+                 native_entity_quad[0].color[1] == 0x56u &&
+                 native_entity_quad[0].color[2] == 0x34u &&
+                 native_entity_quad[0].color[3] == 0x12u &&
+                 native_entity_quad[0].light[0] == 0xe0u &&
+                 native_entity_quad[0].opaque_layer == 7.0f &&
+                 native_entity_quad[5].position[0] == 1.25f,
+                 "FrameViewV1 direct entity quad conversion changed wire values or triangle order")) return 1;
+    if (!require(decode_frame_entity_quad_v1(
+            view, 40u, 0u, entity_overlay_filter, 1u,
+            &native_entity_quad, &native_entity_included) == FrameEntityDecodeError::InvalidArguments &&
+            !native_entity_included,
+            "glowing outline field 40 must remain on its dedicated decoder")) return 1;
+
     const auto require_record = [&](std::uint32_t id, std::uint32_t count,
                                     std::uint32_t stride, std::uint32_t bytes,
                                     const char* name) {
