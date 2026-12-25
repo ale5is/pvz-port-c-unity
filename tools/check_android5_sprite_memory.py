@@ -40,6 +40,7 @@ def main() -> None:
     require("MAX_ANDROID5_HUD_ATLAS_BYTES: usize = 64 * 1024 * 1024" in android5_patch
             and "configure_atlas_limit(4096)" in android5_patch,
             "Android 5 shared HUD atlas must use the checked 4096px ceiling and 64 MiB CPU budget")
+    # This diagnostic label belongs to the patcher source, not generated Rust HUD code.
     require("android5_hud_atlas_bytes(width, height)?" in hud
             and "android5_gui_atlas_byte_budget_accepts_4096_square" in hud
             and "android5_gui_atlas_budget_rejects_oversized_and_overflowing_dimensions" in hud
