@@ -86,10 +86,12 @@ jobs:
             fi
             SDK_VERSION="$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r' || true)"
             ABI="$(adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r' || true)"
+            GLES_VERSION="$(adb -s emulator-5554 shell getprop ro.opengles.version | tr -d '\r' || true)"
             CPUINFO="$(adb -s emulator-5554 shell cat /proc/cpuinfo | tr -d '\r' || true)"
             if [ "$SDK_VERSION" != "22" ] || [ "$ABI" != "armeabi-v7a" ] ||
+              ! [[ "$GLES_VERSION" =~ ^[0-9]+$ ]] || [ "$GLES_VERSION" -lt 131072 ] ||
               ! echo "$CPUINFO" | grep -qi 'Features.*neon'; then
-              echo "QEMU1 booted an incompatible guest: sdk=$SDK_VERSION abi=$ABI"
+              echo "QEMU1 booted an incompatible guest: sdk=$SDK_VERSION abi=$ABI gles=$GLES_VERSION"
               adb -s emulator-5554 emu kill >/dev/null 2>&1 || kill "$pid" 2>/dev/null || true
               wait "$pid" 2>/dev/null || true
               rm -f "$RUNNER_TEMP/crash1-api22-qemu1.pid"
