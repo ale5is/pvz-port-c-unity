@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import unittest
 
 
@@ -77,6 +78,32 @@ class Crash1StorageRecoveryTests(unittest.TestCase):
         copy_asset = self.method("private void copyAsset(", "private void copyAssetTree(")
         self.assertIn("gameRoot.getUsableSpace() < 128L * 1024L * 1024L", copy_uri)
         self.assertIn("gameRoot.getUsableSpace() < 128L * 1024L * 1024L", copy_asset)
+
+    def test_imported_disc_names_match_runtime_config_paths(self):
+        bin_match = re.search(r'private static final String BIN_NAME = "([^"]+)";', self.source)
+        cue_match = re.search(r'private static final String CUE_NAME = "([^"]+)";', self.source)
+        self.assertIsNotNone(bin_match)
+        self.assertIsNotNone(cue_match)
+        bin_name = bin_match.group(1)
+        cue_name = cue_match.group(1)
+
+        config_path = SOURCE.parents[7] / "prepare_android_game_config.py"
+        config_script = config_path.read_text(encoding="utf-8")
+        exe_path = re.search(r'^ANDROID_EXE_PATH = "([^"]+)"$', config_script, re.MULTILINE)
+        cue_path = re.search(r'^ANDROID_CUE_PATH = "([^"]+)"$', config_script, re.MULTILINE)
+        self.assertIsNotNone(exe_path)
+        self.assertIsNotNone(cue_path)
+        self.assertEqual(exe_path.group(1), f"disc/{bin_name}.boot.exe")
+        self.assertEqual(cue_path.group(1), f"disc/{cue_name}")
+
+        importer = self.method("private String importDisc(", "private boolean generatedReady()")
+        self.assertIn("new File(staging, CUE_NAME)", importer)
+        self.assertIn("rewriteCueBinReference(cueText, originalBinName)", importer)
+        config_rewriter = self.method(
+            "private void rewriteGameConfig(", "private static String ensureRequiredTable("
+        )
+        self.assertIn(".append(BOOT_EXE_NAME)", config_rewriter)
+        self.assertIn(".append(CUE_NAME)", config_rewriter)
 
     def test_text_markers_use_rollback_safe_atomic_replacement(self):
         method = self.method("private void writeTextAtomically(", "private boolean recoverDirectorySwap(")

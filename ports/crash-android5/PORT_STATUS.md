@@ -153,3 +153,10 @@ The importer now checks provider-reported file sizes against private free space 
 
 
 - Extracted APK from run #51612234999: `Crash1-Android5-API22-ARMv7-touch-controls.apk`, 108,822,410 bytes, SHA-256 `f52a2ee60b1e22888b09507c90f6482bdde49fdbc5204cd6d158bca9a2d19d2b`. The downloaded artifact ZIP and inner APK both passed ZIP integrity checks; the APK contains only `armeabi-v7a` native libraries (`libmain.so`, `libSDL2.so`, `libc++_shared.so`) plus the bundled analyzer/recompiler/compiler. This remains the bootstrap package, not a precompiled playable game.
+### Latest Crash 1 continuation (2026-12-24 late session)
+
+- GitHub branch is clean at `879eb23e4ac0d3668b865743989131441133dc1f`; audit workflow [#51705088552](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51705088552) passed the API22/ARMv7/GLES2 runtime build, analyzer/recompiler checks, module ABI fixtures, config rewrite, and actual Java bootstrap compilation. Public CI remains stub-backed.
+- Android 5.1.1/API22 x86 test-only smoke imported the user's BIN/CUE into private storage; the 632,083,536-byte BIN SHA-256 matched the source. This is import evidence only, not SAF picker, ARMv7 compiler, or gameplay validation.
+- Added a regression test tying Java BIN/CUE import names and Java/Python config paths together. Local suite: 16/16 passed. The new test is included in the next audit run after push.
+- Local Emulator 37.3.10 QEMU2 cannot boot ARM AVDs; the temporary AVD/image were removed and the original x86 AVD configuration restored. No ARM hardware result is claimed.
+- Current source import/config paths agree; an older runtime log showing `disc/crash1.cue` is stale and must not drive a speculative path change. The Sony Presents-to-menu/level transition remains the primary runtime blocker.
