@@ -9,6 +9,11 @@ set -euo pipefail
 : "${CRASH1_LEGACY_QT_ROOT:?Legacy Qt plugin path is missing}"
 : "${CACHE_HIT:?CACHE_HIT input is missing}"
 : "${CACHE_REPAIRED:?CACHE_REPAIRED input is missing}"
+: "${CACHE_KEY:?CACHE_KEY input is missing}"
+: "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is missing}"
+: "${GITHUB_REF:?GITHUB_REF is missing}"
+: "${GH_TOKEN:?GH_TOKEN is missing}"
+: "${GITHUB_OUTPUT:?GITHUB_OUTPUT is missing}"
 
 AVD_NAME="crash1-api22-armv7"
 AVD_DIR="$HOME/.android/avd/$AVD_NAME.avd"
