@@ -21,6 +21,7 @@ ANDROID_MEMORY_INIT = {
 ANDROID_BSS_MIRRORS = {
     "cd_sync_byte": "0x8005587C",
     "cd_ready_byte": "0x8005587D",
+    "cd_command_byte": "0x800555C1",
 }
 ANDROID_TIMING = {
     "rcnt_tick_addr": "0x80034520",

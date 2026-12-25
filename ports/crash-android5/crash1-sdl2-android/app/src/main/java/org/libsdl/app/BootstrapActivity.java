@@ -52,7 +52,7 @@ public final class BootstrapActivity extends Activity {
     private static final String CUE_NAME = "Crash Bandicoot (USA).cue";
     private static final String BOOT_EXE_NAME = BIN_NAME + ".boot.exe";
     private static final String TOOL_VERSION = "ps1recomp-49c4a516-armv7-api22-v1";
-    private static final String RUNTIME_CONFIG_VERSION = "crash1-runtime-config-v3";
+    private static final String RUNTIME_CONFIG_VERSION = "crash1-runtime-config-v4";
     private static final String CLANG_VERSION = "llvmorg-20.1.8-ndk28.2.13676358-armv7-api22-elf-only-v4";
     private static final String MODULE_BUILD_VERSION = "pavo-module-v3-cxx20-o0-fmt-header-only-bsymbolic-functions-runtime-fingerprint";
     private static final Pattern CUE_FILE = Pattern.compile(
@@ -671,7 +671,8 @@ public final class BootstrapActivity extends Activity {
         });
         rewritten = ensureRequiredTable(rewritten, "bss_mirrors", new String[][] {
             {"cd_sync_byte", "\"0x8005587C\""},
-            {"cd_ready_byte", "\"0x8005587D\""}
+            {"cd_ready_byte", "\"0x8005587D\""},
+            {"cd_command_byte", "\"0x800555C1\""}
         });
         rewritten = ensureRequiredTable(rewritten, "timing", new String[][] {
             {"rcnt_tick_addr", "\"0x80034520\""},

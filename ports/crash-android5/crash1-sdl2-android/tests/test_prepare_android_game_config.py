@@ -101,6 +101,20 @@ path = "/private/build/Crash Bandicoot (USA).bin.boot.exe"
                 MODULE.prepare_config(source, destination)
             self.assertFalse(destination.exists())
 
+    def test_rejects_conflicting_cd_command_mirror(self):
+        source_text = (
+            '[binary]\npath = "/private/game.exe"\n\n'
+            '[bss_mirrors]\ncd_command_byte = "0x80000000"\n'
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "analyzer.toml"
+            destination = root / "game.toml"
+            source.write_text(source_text, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "conflicts with the required Android runtime value"):
+                MODULE.prepare_config(source, destination)
+            self.assertFalse(destination.exists())
+
     def test_rejects_conflicting_required_runtime_mapping(self):
         source_text = "[binary]\npath = \"/private/game.exe\"\n\n[memory_init]\n\"0x80055864\" = \"0xDEADBEEF\"\n"
         with tempfile.TemporaryDirectory() as temp:
