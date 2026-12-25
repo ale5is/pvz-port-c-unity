@@ -107,10 +107,10 @@ for gpu_mode in "${GPU_MODES[@]}"; do
   fi
 
   if [ "$BOOTED" = 1 ]; then
-    SDK_VERSION="$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')"
-    ABI="$(adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r')"
-    GLES_VERSION="$(adb -s emulator-5554 shell getprop ro.opengles.version | tr -d '\r')"
-    CPUINFO="$(adb -s emulator-5554 shell cat /proc/cpuinfo | tr -d '\r')"
+    SDK_VERSION="$(adb -s emulator-5554 shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r' || true)"
+    ABI="$(adb -s emulator-5554 shell getprop ro.product.cpu.abi 2>/dev/null | tr -d '\r' || true)"
+    GLES_VERSION="$(adb -s emulator-5554 shell getprop ro.opengles.version 2>/dev/null | tr -d '\r' || true)"
+    CPUINFO="$(adb -s emulator-5554 shell cat /proc/cpuinfo 2>/dev/null | tr -d '\r' || true)"
     if [ "$SDK_VERSION" = "22" ] && [ "$ABI" = "armeabi-v7a" ] \
       && [[ "$GLES_VERSION" =~ ^[0-9]+$ ]] && [ "$GLES_VERSION" -ge 131072 ] \
       && echo "$CPUINFO" | grep -qi 'Features.*neon'; then
