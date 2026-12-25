@@ -132,7 +132,7 @@ jobs:
             echo "CRASH1_API22_ARMV7_QEMU1_BOOT_OK gpu=$gpu_mode"
             return 0
           }
-          for gpu_mode in swiftshader_indirect swiftshader off; do
+          for gpu_mode in swiftshader_indirect swiftshader host; do
             if boot_attempt "$gpu_mode"; then exit 0; fi
           done
           exit 1
