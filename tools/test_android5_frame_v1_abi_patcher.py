@@ -213,6 +213,10 @@ pub mod gfx {
         for marker in (
             "let emissive_layers = [[3u32, 9u32, 0u32, 0u32]];",
             "emissive_layers: &emissive_layers",
+            "pub struct PavoGles2FrameV1Derived",
+            "pub const FRAME_V1_DERIVED_ABI_VERSION: u32 = 1;",
+            "pub const FRAME_V1_DERIVED_HAS_TITLE_MVP: u32 = 1 << 0;",
+            "std::mem::offset_of!(PavoGles2FrameV1Derived, frame_id)",
         ):
             if marker not in generated:
                 raise AssertionError("generated Rust/C++ Frame v1 fixture is missing field 46: " + marker)
