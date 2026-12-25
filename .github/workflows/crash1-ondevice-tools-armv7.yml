@@ -23,17 +23,15 @@ jobs:
           path: build/ps1-recomp
           submodules: recursive
 
-      - name: Apply ARMv7-safe generated-code diagnostics patch
+      - name: Apply the audited PS1Recomp Android and Crash 1 patch stack
         run: |
-          git -C build/ps1-recomp apply --unidiff-zero --check \
-            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-armv7-generated-code.patch"
-          git -C build/ps1-recomp apply --unidiff-zero \
-            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-armv7-generated-code.patch"
-          git -C build/ps1-recomp apply --unidiff-zero --check \
-            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-libapi-dmacallback.patch"
-          git -C build/ps1-recomp apply --unidiff-zero \
-            "$GITHUB_WORKSPACE/ports/crash-android5/patches/ps1recomp-libapi-dmacallback.patch"
-
+          set -euo pipefail
+          for patch in ps1recomp-crash1-android5-complete.patch; do
+            git -C build/ps1-recomp apply --unidiff-zero --check \
+              "$GITHUB_WORKSPACE/ports/crash-android5/patches/$patch"
+            git -C build/ps1-recomp apply --unidiff-zero \
+              "$GITHUB_WORKSPACE/ports/crash-android5/patches/$patch"
+          done
       - name: Disable unrelated PS1 runtime target for tool-only build
         run: |
           python3 - <<'PY'

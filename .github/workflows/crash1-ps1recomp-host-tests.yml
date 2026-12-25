@@ -1,0 +1,101 @@
+name: Crash 1 PS1Recomp host tests
+
+on:
+  push:
+    branches:
+      - port/crash-trilogy-android5-armv7
+    paths:
+      - 'ports/crash-android5/patches/**'
+      - '.github/workflows/crash1-ps1recomp-host-tests.yml'
+  pull_request:
+    paths:
+      - 'ports/crash-android5/patches/**'
+      - '.github/workflows/crash1-ps1recomp-host-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ps1recomp-host-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out Crash 1 port
+        uses: actions/checkout@v4
+
+      - name: Install PS1Recomp host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake ninja-build pkg-config \
+            libsdl2-dev libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev \
+            libasound2-dev libpulse-dev libudev-dev libdbus-1-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxinerama-dev libxi-dev libxss-dev libwayland-dev \
+            libxkbcommon-dev libdecor-0-dev libgbm-dev
+
+      - name: Check out pinned official PS1Recomp
+        run: |
+          git clone --recurse-submodules https://github.com/PS1Recomp/ps1-recomp.git build/ps1-recomp
+          git -C build/ps1-recomp checkout 49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1
+          git -C build/ps1-recomp submodule update --init --recursive
+
+      - name: Apply audited Crash 1 Android patch stack
+        run: |
+          set -euo pipefail
+          for patch in ps1recomp-crash1-android5-complete.patch; do
+            git -C build/ps1-recomp apply --unidiff-zero --check \
+              "$GITHUB_WORKSPACE/ports/crash-android5/patches/$patch"
+            git -C build/ps1-recomp apply --unidiff-zero \
+              "$GITHUB_WORKSPACE/ports/crash-android5/patches/$patch"
+          done
+
+      - name: Prepare Crash 1 golden config fixture
+        run: |
+          mkdir -p build/ps1-recomp/configs
+          cp build/ps1-recomp/configs/examples/crash.toml build/ps1-recomp/configs/crash.toml
+
+      - name: Configure host test build
+        run: |
+          cmake -S build/ps1-recomp -B build/ps1-recomp/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DPS1RECOMP_BUILD_TESTS=ON \
+            -DPS1RECOMP_BUILD_INTERFACE=OFF \
+            -DPS1RECOMP_BUILD_RUNTIME=ON \
+            -DPS1RECOMP_USE_STUB=ON \
+            -DPS1RECOMP_REQUIRE_GAME_C=OFF \
+            -DSDL_VULKAN=OFF
+
+      - name: Build runtime, analyzer, recompiler, and test suites
+        run: |
+          cmake --build build/ps1-recomp/build --parallel 4 --target \
+            ps1Runtime ps1Analyzer ps1Recomp \
+            ps1Runtime_tests ps1Runtime_e2e_tests \
+            ps1Analyzer_tests ps1Recomp_tests
+
+      - name: Run GoogleTest suites
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+          PS1RECOMP_DATA_DIR: ${{ github.workspace }}/build/ps1-recomp/ps1Analyzer/data
+          PS1RECOMP_TEST_ROMS: ${{ github.workspace }}/build/ps1-recomp/test_roms
+        run: |
+          set -euo pipefail
+          mkdir -p build/ps1-recomp/build/test-logs
+          cd build/ps1-recomp/build/ps1Test
+          for test in ps1Runtime_tests ps1Runtime_e2e_tests ps1Analyzer_tests ps1Recomp_tests; do
+            bin="./${test}"
+            if [ ! -x "$bin" ]; then
+              echo "Missing test binary: $bin" >&2
+              find .. -type f -name "$test" -print
+              exit 1
+            fi
+            "$bin" --gtest_brief=1 2>&1 | tee "../test-logs/${test}.log"
+          done
+      - name: Upload host test logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crash1-ps1recomp-host-test-logs
+          path: build/ps1-recomp/build/test-logs/

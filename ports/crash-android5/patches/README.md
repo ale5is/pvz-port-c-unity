@@ -7,8 +7,11 @@ This directory contains several independent Android port patch sets. The dguillo
 - `psxrecomp-android-armv7.patch`: adds the `linux-armv7` overlay ABI tag and ARMv7 Android target to the overlay compiler.
 - `psxrecomp-game-template-armv7.patch`: changes the game app ABI filters/cache path to ARMv7 and selects the CPU software renderer.
 - `ps1recomp-armv7-write-guard.patch`: isolates PS1Recomp's x86-64 Linux write-watch and stall-sampler diagnostics, including `execinfo`, `ucontext`, `REG_RIP`/`REG_EFL`, and `mprotect`, and supplies no-op write-guard hooks on ARM.
+- `ps1runtime-game-module.patch`: adds the versioned `pavo_game_get_api` shared-module ABI and dynamic loader so the Crash game module remains separate from the original PS1Recomp runtime.
+- `ps1recomp-armv7-generated-code.patch`: guards generated host-stack diagnostics so the on-device ARMv7 generator emits portable code; used by the Android analyzer/recompiler tool build.
 - `psxrecomp-android5-gles2.patch`: adds the Android-only SDL2 2.30.12 shared-library host, `libmain.so` target, app-private working directory and default `game.toml` entrypoint, and a GLES2 SDL_Renderer presentation path for PS1 VRAM. It also gates BIOS/GPU `execinfo` diagnostics and the generated dispatch stack trace for ARM, enables SDL's C sources, explicitly disables Vulkan for API 22, and leaves desktop SDL2/OpenGL selected on non-Android platforms.
 - `ps1recomp-libapi-dmacallback.patch`: adds the exact full-hash `libapi_DMACallback` signature and analyzer allowlist entry, then registers `libapi` aliases to the existing shared PSY-Q callback handlers. Full-hash matching is intentional because the masked import hash collides with unrelated slots.
+- `ps1recomp-crash1-android5-complete.patch`: consolidated Crash 1 Android 5.1 integration for the pinned PS1Recomp source. It combines the ARMv7 write-guard/generated-code guards, SDL2 GLES2 runtime, versioned game-module ABI, PSY-Q DMACallback import fix, and Crash 1 BIOS/event/DMA/CD/input/SPU/runtime diagnostics and tests. Apply this patch once; do not stack the individual PS1Recomp components around it.
 
 ## Apply
 
@@ -17,13 +20,11 @@ From a checkout of `dguillot-gh/psxrecomp-android` at the audited Android branch
 ```sh
 git apply /path/to/ports/crash-android5/patches/psxrecomp-android-armv7.patch
 ```
-
 From a game-project checkout created from the matching Android template (the example hunk uses the Tomba template paths):
 
 ```sh
 git apply /path/to/ports/crash-android5/patches/psxrecomp-game-template-armv7.patch
 ```
-
 ## Build assumptions
 
 - Android NDK clang wrapper: `armv7a-linux-androideabi22-clang` (pass its full path with the script's `--gcc` option).
@@ -42,14 +43,12 @@ The shared framework is PolyForm Noncommercial 1.0.0. Respect its license. These
 
 - `ps1recomp-armv7-write-guard.patch`: separate PS1Recomp patch that compiles out its x86-64 Linux single-step write-guard on non-x86 targets while preserving no-op hooks and the VBlank state variables. It does not change gameplay code. Patch applicability is checked separately against pinned PS1Recomp source.
 
-- The Crash 1 PS1Recomp patches apply in this order to `PS1Recomp/ps1-recomp` at `49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1`:
+- The individual PS1Recomp patches above are retained as reviewable historical components. All current Crash 1 workflows use the consolidated `ps1recomp-crash1-android5-complete.patch` against the exact upstream pin `49c4a5164149a0b0eeaf1299f7cffa56d5ee1df1`. Apply it once; do not apply the component patches before or after it:
 
 ```sh
-git apply --unidiff-zero /path/to/ps1recomp-armv7-write-guard.patch
-git apply --unidiff-zero /path/to/psxrecomp-android5-gles2.patch
-git apply --unidiff-zero /path/to/ps1recomp-libapi-dmacallback.patch
+git -C build/ps1-recomp apply --check ports/crash-android5/patches/ps1recomp-crash1-android5-complete.patch
+git -C build/ps1-recomp apply ports/crash-android5/patches/ps1recomp-crash1-android5-complete.patch
 ```
-
 - The Android patch fetches SDL2 at commit `8236e01a9f758d15927624925c6043f84d8a261f`, builds SDL2 shared + the runtime as `libmain.so`, and uses the SDL2 `opengles2` renderer. It expands only the active display rectangle (up to 640x480) from PS1 5551 VRAM to RGBA32 before upload; it does not use GLES3, desktop OpenGL, or Vulkan.
 - The Android patch keeps context-bearing hunks around `main_host.cpp` entrypoint and event handlers. Do not convert those hunks to zero-context: earlier zero-context placement could put the Android storage setup inside `nsw()` and move the default config assignment before its declaration. The workflow now asserts the exact function placement and desktop-only `SDL_GL_GetCurrentWindow()` guards after applying the patch.
 - The write-guard patch also guards `PS1_STALL_SAMPLE`'s `backtrace()` and `backtrace_symbols()` calls; those diagnostics are x86-64 Linux-only.

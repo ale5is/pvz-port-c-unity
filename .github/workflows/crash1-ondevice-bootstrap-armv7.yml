@@ -12,6 +12,7 @@ on:
       - '.github/actions/crash1-android22-env/**'
       - 'ports/crash-android5/crash1-sdl2-android/**'
       - 'ports/crash-android5/patches/ps1recomp-armv7-generated-code.patch'
+      - 'ports/crash-android5/patches/ps1recomp-crash1-android5-complete.patch'
       - 'ports/crash-android5/patches/ps1recomp-armv7-write-guard.patch'
       - 'ports/crash-android5/patches/ps1recomp-libapi-dmacallback.patch'
       - 'ports/crash-android5/patches/ps1runtime-game-module.patch'
@@ -95,7 +96,7 @@ jobs:
       - name: Apply Android 5.1 GLES2 and dynamic module ABI patches
         run: |
           set -euo pipefail
-          for patch in ps1recomp-armv7-write-guard.patch psxrecomp-android5-gles2.patch ps1runtime-game-module.patch ps1recomp-libapi-dmacallback.patch; do
+          for patch in ps1recomp-crash1-android5-complete.patch; do
             git -C build/ps1-recomp apply --unidiff-zero --check "$GITHUB_WORKSPACE/ports/crash-android5/patches/$patch"
             git -C build/ps1-recomp apply --unidiff-zero "$GITHUB_WORKSPACE/ports/crash-android5/patches/$patch"
           done
