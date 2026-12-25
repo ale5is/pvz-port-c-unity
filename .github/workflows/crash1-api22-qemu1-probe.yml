@@ -34,9 +34,9 @@ jobs:
           set -euo pipefail
           adb start-server
           echo "Legacy emulator GPU modes:"
-          env LD_LIBRARY_PATH="$CRASH1_LEGACY_EMULATOR_LIBS" \\
-            ANDROID_QT_LIB_PATH="$CRASH1_LEGACY_QT_ROOT" \\
-            QT_QPA_PLATFORM_PLUGIN_PATH="$CRASH1_LEGACY_QT_ROOT/plugins" \\
+          env LD_LIBRARY_PATH="$CRASH1_LEGACY_EMULATOR_LIBS" \
+            ANDROID_QT_LIB_PATH="$CRASH1_LEGACY_QT_ROOT" \
+            QT_QPA_PLATFORM_PLUGIN_PATH="$CRASH1_LEGACY_QT_ROOT/plugins" \
             "$CRASH1_LEGACY_EMULATOR" -help-gpu 2>&1 | tee "$RUNNER_TEMP/crash1-legacy-gpu-modes.txt" || true
           boot_attempt() {
             local gpu_mode="$1"
