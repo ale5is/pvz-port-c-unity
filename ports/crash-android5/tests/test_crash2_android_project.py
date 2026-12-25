@@ -70,6 +70,9 @@ def main() -> None:
     require(build, "A build is already running.", "duplicate BuildService starts are rejected")
     require(build, "stopSelfResult(latestStartId)", "service shutdown respects cancel and duplicate start IDs")
     require(build, "private volatile int latestStartId", "service tracks the newest start command")
+    if build.count("void onDestroy()") != 1:
+        raise SystemExit("Crash 2 lifecycle contract failed: BuildService must declare exactly one onDestroy method")
+    require(build, "worker.shutdownNow();", "service destruction interrupts any remaining worker tasks")
     require(build, "Build cancelled during toolchain staging.", "toolchain staging observes cancellation")
     require(build, 'new File(failureRoot, "BUILD-FAILED.txt")', "build failures survive app closure")
     require(build, "Log.getStackTraceString(error)", "build failure logs include a stack trace")
