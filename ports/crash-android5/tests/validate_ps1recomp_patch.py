@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Static invariants for the consolidated Crash 1 Android PS1Recomp patch."""
 from pathlib import Path
 import re
@@ -42,6 +42,7 @@ gpu = read("ps1Runtime/src/gpu/gpu.cpp")
 renderer = read("ps1Runtime/src/gpu/renderer_android.cpp")
 module = read("ps1Runtime/src/recomp_game_module.cpp")
 api = read("ps1Runtime/include/runtime/pavo_recomp_api.h")
+api_impl = read("ps1Runtime/src/pavo_recomp_api.cpp")
 allowlist = read("ps1Analyzer/src/psyq_hle_allowlist.cpp")
 signatures = read("ps1Analyzer/data/psyq_signatures.toml")
 metrics_test = read("ps1Test/runtime/test_metrics.cpp")
@@ -88,15 +89,16 @@ for match in re.finditer(r"SDL_GL_GetCurrentWindow\(\)", main):
 
 require("pavo_recomp_load_module" in main and "pavo_game_get_api" in module,
         "runtime dynamically loads the versioned game module")
-require("static_assert(sizeof(void *) == 4" in module,
+require("static_assert(sizeof(void *) == 4" in api_impl,
         "game module ABI is restricted to 32-bit pointers")
 for field in ("r", "pc", "hi", "lo", "cop0", "cop2d", "cop2c", "mem", "bios",
               "exception_pending", "exception_cause", "exception_pc"):
-    require(f"offsetof(pavo_recomp_context_v1, {field})" in module,
+    require(f"offsetof(pavo_recomp_context_v1, {field})" in api,
             f"module ABI validates context offset {field}")
-require("sizeof(probe) == sizeof(pavo_recomp_context_v1)" in module and
-        "if (!contextLayoutMatches()) return -2;" in module,
-        "module ABI fails closed on context size/layout mismatch")
+require("static_assert(sizeof(pavo_recomp_context_v1) == 480" in api and
+        "if (!opaque || opaque->exception_pending) return;" in module and
+        "pavo_raise_v1" in module,
+        "module ABI checks the fixed context layout and fails closed on invalid dispatch")
 require("PAVO_RECOMP_ABI_VERSION_V1" in api, "versioned module ABI is declared")
 
 require('"libapi_DMACallback"' in allowlist and "98437abac53d9e33" in signatures,
