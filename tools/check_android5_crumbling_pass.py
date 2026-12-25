@@ -13,6 +13,7 @@ CPP = (NATIVE / "gles2_terrain_renderer.cpp").read_text(encoding="utf-8")
 HEADER = (NATIVE / "gles2_terrain_renderer.h").read_text(encoding="utf-8")
 BRIDGE = (NATIVE / "horizon_gles2_bridge.cpp").read_text(encoding="utf-8")
 BRIDGE_HEADER = (NATIVE / "horizon_gles2_bridge.h").read_text(encoding="utf-8")
+FRAME_HEADER = (NATIVE / "horizon_gles2_frame_v1.h").read_text(encoding="utf-8")
 WGSL = (UPSTREAM / "crates/horizon-client-render/src/entity.wgsl").read_text(encoding="utf-8")
 BREAKING = (UPSTREAM / "crates/horizon-client-render/src/breaking.rs").read_text(encoding="utf-8")
 GFX = (UPSTREAM / "crates/horizon-client-render/src/gfx.rs").read_text(encoding="utf-8")
@@ -46,19 +47,20 @@ require(GFX, "slope_scale: 1.0,", "vanilla crumbling slope depth bias")
 
 # Frame v1 field 62 and entity field 39 remain the only inputs; no ABI extension.
 require(BUILD, "decode_frame_v1_atlas_rects::<4>(native_frame_fields.field(62)?, 62)", "Frame field 62 decode")
-require(BUILD, "frame_entities.iter().any(|vertex| (vertex.layer & 0xffff) == 11)", "opaque crumbling selection")
-require(BUILD, "frame_entities.iter().any(|vertex| (vertex.layer & 0xffff) == 12)", "translucent crumbling selection")
+require(BUILD, "NativeFrameEntityPassV1::CrumblingOpaque", "opaque crumbling native material pass")
+require(BUILD, "NativeFrameEntityPassV1::CrumblingTranslucent", "translucent crumbling native material pass")
 require(BUILD, "pub(crate) fn crumbling_sprite_supported", "field 62 sprite rectangle validation")
 require(BUILD, "pub(crate) fn crumbling_layers_supported", "per-quad stage-origin validation")
-require(BUILD, "(vertex.light & 0xffff) as f32 / 65535.0", "low-word stage origin transport")
-require(BUILD, "(vertex.light >> 16) as f32 / 65535.0", "high-word stage origin transport")
-require(BUILD, "let packed_uv_metadata = crumbling || energy_swirl || beacon;", "shared packed UV metadata classification for destroy stages, energy swirls and beacon")
-require(BUILD, "atlas_origin: if packed_uv_metadata { [0.0; 2] }", "discard unused block-entity normals for unlit cracks, energy swirls and beacon")
+require(FRAME_HEADER, "const bool crumbling = overlay == 11u || overlay == 12u;", "native destroy-stage overlay classification")
+require(FRAME_HEADER, "const bool packed_uv_metadata = beacon || end_portal || crumbling || energy_swirl;", "shared packed UV metadata classification for destroy stages, End Portal, energy swirls and beacon")
+require(FRAME_HEADER, "native.atlas_origin[0] = packed_uv_metadata ? 0.0f", "discard unused block-entity normals for unlit native materials")
+require(FRAME_HEADER, "native.glint_uv[0] = static_cast<float>(packed_light & 0xffffu) / 65535.0f;", "low-word stage origin transport")
+require(FRAME_HEADER, "native.glint_uv[1] = static_cast<float>(packed_light >> 16u) / 65535.0f;", "high-word stage origin transport")
 require(BUILD, "source[2].normal[0] = 1;", "block-entity breaking source-normal fixture")
 require(BUILD, "assert_eq!(vertex.atlas_origin, [0.0; 2]);", "block-entity normal discard test")
-require(BUILD, "atlas_scale: if packed_uv_metadata { [0.0; 2] }", "discard unused block-entity normals for unlit cracks, energy swirls and beacon")
+require(FRAME_HEADER, "native.atlas_scale[0] = packed_uv_metadata ? 0.0f", "discard unused block-entity normals for unlit cracks, energy swirls and beacon")
 require(BUILD, "Crumbling overlays require their dedicated ordered material pass", "generic entity pass fail-closed guard")
-require(BUILD, "pavo_gles2_draw_crumbling_batch", "Rust/C ABI crumbling draw")
+require(BUILD, "draw_frame_entity_pass_v1", "Rust/C ABI native Frame v1 crumbling draw")
 
 # The CPU resolves the 16-bit stage origin against the real atlas dimensions,
 # copies that rectangle into a small stage texture, and leaves only local UVs
@@ -134,10 +136,10 @@ for marker in ("glBlendFuncSeparate", "GL_DEPTH_FUNC", "GL_DEPTH_WRITEMASK", "GL
     require(CPP, marker, "TerrainDrawBindings crumbling state restoration")
 require(HEADER, "bool crumbling = false, bool translucent_crumbling = false", "native draw API material flags")
 require(HEADER, "bool prepare_crumbling_atlas(GLuint entity_atlas_texture", "pre-clear stage texture preparation API")
-require(BRIDGE_HEADER, "pavo_gles2_draw_crumbling_batch", "C ABI declaration")
-require(BRIDGE_HEADER, "pavo_gles2_prepare_crumbling_atlas", "pre-clear FFI declaration")
-require(BRIDGE, "extern \"C\" int pavo_gles2_draw_crumbling_batch", "C ABI implementation")
-require(BRIDGE, "extern \"C\" int pavo_gles2_prepare_crumbling_atlas", "pre-clear FFI implementation")
+require(BRIDGE_HEADER, "pavo_gles2_draw_frame_entity_pass_v1", "C ABI native Frame v1 material draw declaration")
+require(BRIDGE_HEADER, "pavo_gles2_prepare_frame_crumbling_atlas_v1", "pre-clear Frame v1 atlas FFI declaration")
+require(BRIDGE, "pavo_gles2_draw_frame_entity_pass_v1", "C ABI native Frame v1 material draw implementation")
+require(BRIDGE, "pavo_gles2_prepare_frame_crumbling_atlas_v1", "pre-clear Frame v1 atlas FFI implementation")
 require(BRIDGE, "Destroy-stage textures larger than 64x64 are unsupported", "mediump resource-pack fail-closed policy")
 
 vertex_shader = shader("kVertexShader")
@@ -171,9 +173,11 @@ crumbling_atlas_sample = translucent_shader.find("vec4 texel = texture2D(u_terra
 crumbling_fog = translucent_shader.find("float environmental_span =", crumbling_atlas_sample)
 if crumbling_atlas_sample < 0 or crumbling_fog < crumbling_atlas_sample:
     raise SystemExit("FAIL: ordinary entity fog must remain after the crumbling/shared-atlas sample; ignore the earlier End portal fog branch")
-require(BUILD, "prepare_crumbling_atlas(\n                &self.entity_scratch, &frame_crumbling_sprite_size,", "Frame preflight stage-atlas preparation")
-require(BUILD, "assert_eq!(vertex.atlas_origin, [0.0; 2]);", "block-entity normal payload is discarded for unlit crack material")
-require(BUILD, "&frame_entities, &[], &mut self.entity_scratch, &[11, 12]", "pre-clear conversion of all breaking quads")
+require(BUILD, "self.renderer.prepare_frame_crumbling_atlas_v1(&native_frame_fields)?;", "native Frame v1 pre-clear stage-atlas preparation")
+require(FRAME_HEADER, "if (crumbling && color != 0xffffffffu)", "native vanilla white crack tint validation")
+require(BRIDGE, "const auto& entity_field = fields[38u];", "pre-clear borrowed field 39 scan")
+require(BRIDGE, "const auto& sprite_field = fields[61u];", "pre-clear borrowed field 62 scan")
+require(BRIDGE, "unique_stage_count >= unique_origins.size()", "native ten-unique-stage cap")
 require(HUD_PATCHER, "self.renderer.upload_hud_patches(&frame_hud)?;", "shared-atlas patches uploaded before stage sprite copies")
 ordered(HUD_PATCHER, (
     "self.renderer.ensure_hud_initialized(&frame_hud)?;",
@@ -182,23 +186,26 @@ ordered(HUD_PATCHER, (
 ), "HUD initialization, patch upload and patch ownership transfer")
 ordered(BUILD, (
     "self.renderer.ensure_hud_initialized(&frame_hud)?;",
-    "&frame_entities, &[], &mut self.entity_scratch, &[11, 12]",
-    "self.renderer.prepare_crumbling_atlas(\n                &self.entity_scratch, &frame_crumbling_sprite_size,",
+    "self.renderer.prepare_frame_crumbling_atlas_v1(&native_frame_fields)?;",
     "self.renderer.prepare_weather(&self.weather_scratch)?;",
     "let framebuffer_size = self.begin_frame(generation, frame_clear)?;",
 ), "HUD atlas initialization, crumbling sprite pre-copy and frame clear")
 
 # Vanilla ordering is intentionally split across the opaque and translucent phases.
 ordered(BUILD, (
-    "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[32, 33]",
-    "if has_opaque_crumbling {",
-    "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[14]",
-    "&frame_entities, &frame_dynamic_lights, &mut self.entity_scratch, &[13]",
+    "NativeFrameEntityPassV1::Default",
+    "NativeFrameEntityPassV1::Text",
+    "NativeFrameEntityPassV1::TranslucentItem",
+    "NativeFrameEntityPassV1::CrumblingOpaque",
+    "NativeFrameEntityPassV1::Shadow",
+    "NativeFrameEntityPassV1::WaterMask",
 ), "opaque crumbling before shadow and water-mask batches")
 ordered(BUILD, (
     "self.draw_sections(generation, &native_mvp, &frame_camera, &native_fog_color, &native_fog_range, frame_section_distance, chunk_fade_ms, false, true)?;",
+    "NativeFrameEntityPassV1::TranslucentParticle",
     "if frame_outline_after_terrain && !outline_primary.is_empty()",
-    "if has_translucent_crumbling {",
+    "NativeFrameEntityPassV1::CrumblingTranslucent",
+    "if let Some((uniform, white_uv)) = cloud_draw",
     "if !self.weather_scratch.is_empty()",
 ), "translucent crumbling after translucent terrain/outlines and before weather")
 
