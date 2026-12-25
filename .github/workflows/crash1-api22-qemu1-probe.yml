@@ -34,7 +34,7 @@ jobs:
       - name: Test the Android Emulator 29.0.11 headless launcher with the 28.0.25 QEMU1 engine and GPU modes
         run: |
           set -euo pipefail
-          adb start-server
+          timeout 15 adb start-server
           echo "Legacy emulator GPU modes:"
           env LD_LIBRARY_PATH="$CRASH1_LEGACY_EMULATOR_LIBS" \
             ANDROID_QT_LIB_PATH="$CRASH1_LEGACY_QT_ROOT" \
@@ -47,7 +47,7 @@ jobs:
             local ready=0
             local booted=0
             rm -f "$RUNNER_TEMP/crash1-api22-qemu1.pid"
-            adb kill-server >/dev/null 2>&1 || true
+            timeout 5 adb kill-server >/dev/null 2>&1 || true
             adb start-server
             env LD_LIBRARY_PATH="$CRASH1_EMULATOR_LIBS" \
               ANDROID_QT_LIB_PATH="$CRASH1_LEGACY_QT_ROOT" \
@@ -71,7 +71,7 @@ jobs:
             done
             if [ "$ready" = 1 ]; then
               for attempt in $(seq 1 120); do
-                if [ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+                if [ "$(timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
                   booted=1
                   break
                 fi
@@ -87,7 +87,7 @@ jobs:
               echo "QEMU1 boot failed with GPU mode: $gpu_mode"
               tail -n 500 "$log" || true
               adb devices -l || true
-              adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
+              timeout 5 adb -s emulator-5554 emu kill >/dev/null 2>&1 || true
               pkill -TERM -f '[e]mulator64-arm' 2>/dev/null || true
               kill -TERM "$pid" 2>/dev/null || true
               sleep 2
@@ -99,10 +99,10 @@ jobs:
               rm -f "$RUNNER_TEMP/crash1-api22-qemu1.pid"
               return 1
             fi
-            SDK_VERSION="$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r' || true)"
-            ABI="$(adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r' || true)"
-            GLES_VERSION="$(adb -s emulator-5554 shell getprop ro.opengles.version | tr -d '\r' || true)"
-            CPUINFO="$(adb -s emulator-5554 shell cat /proc/cpuinfo | tr -d '\r' || true)"
+            SDK_VERSION="$(timeout 10 adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r' || true)"
+            ABI="$(timeout 10 adb -s emulator-5554 shell getprop ro.product.cpu.abi | tr -d '\r' || true)"
+            GLES_VERSION="$(timeout 10 adb -s emulator-5554 shell getprop ro.opengles.version | tr -d '\r' || true)"
+            CPUINFO="$(timeout 10 adb -s emulator-5554 shell cat /proc/cpuinfo | tr -d '\r' || true)"
             if [ "$SDK_VERSION" != "22" ] || [ "$ABI" != "armeabi-v7a" ] ||
               ! [[ "$GLES_VERSION" =~ ^[0-9]+$ ]] || [ "$GLES_VERSION" -lt 131072 ] ||
               ! echo "$CPUINFO" | grep -qi 'Features.*neon'; then
