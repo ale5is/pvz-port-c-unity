@@ -271,7 +271,7 @@ def check(repo_root: Path, upstream_root: Path) -> list[str]:
     _need(errors, "self.cloud_texture = (0, 0, Vec::new());" not in resume,
           "resume discards the retained cloud source bitmap")
     cloud_prepare_start = runtime.find("let cloud_draw = if let Some(clouds)", render_start)
-    cloud_end = runtime.find("if has_crumbling", cloud_prepare_start)
+    cloud_end = runtime.find("let framebuffer_size = self.begin_frame(generation, frame_clear)?;", cloud_prepare_start)
     cloud_prepare = runtime[render_start:cloud_end] if render_start >= 0 and cloud_end > cloud_prepare_start else ""
     preparation_boundary = cloud_prepare.find(
         "// Detect and restore a lost EGL context before deciding whether the\n"
