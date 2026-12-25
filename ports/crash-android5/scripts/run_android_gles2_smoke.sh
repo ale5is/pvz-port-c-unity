@@ -16,8 +16,8 @@ test -s "$SOURCE"
 "$CLANG" -std=c11 -O2 -Wall -Wextra -Werror -fPIE -pie \
   "$SOURCE" -o "$BINARY" -Wl,--no-undefined -lEGL -lGLESv2
 
-adb wait-for-device
-adb push "$BINARY" "$REMOTE"
-adb shell chmod 0755 "$REMOTE"
-adb shell "$REMOTE" | tee "$GLES_SMOKE_LOG"
+timeout 30 adb wait-for-device
+timeout 60 adb push "$BINARY" "$REMOTE"
+timeout 30 adb shell chmod 0755 "$REMOTE"
+timeout 60 adb shell "$REMOTE" | tee "$GLES_SMOKE_LOG"
 grep -Fq 'EGL_GLES2_OK' "$GLES_SMOKE_LOG"
