@@ -23,11 +23,26 @@ public final class Crash3Activity extends SDLActivity {
             File data = new File(new File(getFilesDir(), "Pavo"), "Crash3");
             File log = new File(data, "Crash3-runtime.log");
             try (FileOutputStream output = new FileOutputStream(log, true)) {
-                output.write(("\\nCrash 3 Java activity startup failed\\n"
+                output.write(("\nCrash 3 Java activity startup failed\n"
                         + Log.getStackTraceString(error)).getBytes(StandardCharsets.UTF_8));
                 output.getFD().sync();
             } catch (Exception ignored) { }
             finish();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        boolean cleanExit = isFinishing();
+        try {
+            super.onDestroy();
+        } finally {
+            if (cleanExit) {
+                File marker = new File(
+                        new File(new File(getFilesDir(), "Pavo"), "Crash3"),
+                        "RUNTIME-IN-PROGRESS.txt");
+                if (marker.exists()) marker.delete();
+            }
         }
     }
 }
