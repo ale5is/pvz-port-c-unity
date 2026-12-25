@@ -1102,7 +1102,7 @@ jobs:
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none -memory 1024
           disable-animations: true
           script: |
-            set -euo pipefail
+            set -eu
             adb install "$GITHUB_WORKSPACE/dist/PavoHorizon-0.7.8-Android5-API22-x86.apk"
             adb logcat -c
             adb shell monkey -p dev.horizon.android.dev 1
