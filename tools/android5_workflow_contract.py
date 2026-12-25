@@ -6,6 +6,8 @@ def workflow_contract_blockers(diagnostic_workflow: str) -> list[str]:
     validation_job_condition = "if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.run_validation) }}"
     diagnostic_only_condition = "if: github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_diagnostic_apk"
     armv7_push_build_condition = "if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library)"
+    android_sdk_setup_step = "- name: Install API-22 NDK and Rust ARMv7 target for the explicitly requested library build"
+    apk_push_build_condition = "github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')"
     armv7_build_command = 'cargo "+$RUST_TOOLCHAIN" build --release --manifest-path crates/horizon-android/Cargo.toml --target armv7-linux-androideabi --lib --no-default-features --features audio,android5-low-memory'
     x86_push_build_condition = "if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[x86-api22-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_x86_library)"
     x86_build_command = 'cargo "+$RUST_TOOLCHAIN" build --release --manifest-path crates/horizon-android/Cargo.toml --target i686-linux-android --lib --no-default-features --features audio,android5-low-memory'
@@ -19,9 +21,14 @@ def workflow_contract_blockers(diagnostic_workflow: str) -> list[str]:
     if (
         "build_armv7_library:" not in diagnostic_workflow
         or diagnostic_workflow.count("inputs.run_validation && inputs.build_armv7_library") != 5
-        or diagnostic_workflow.count(armv7_push_build_condition) != 5
+        or diagnostic_workflow.count(armv7_push_build_condition) != 4
     ):
         blockers.append("ARMv7 compilation must require either the explicit manual input or the one-shot [armv7-validation] commit marker")
+    sdk_setup_start = diagnostic_workflow.find(android_sdk_setup_step)
+    sdk_setup_end = diagnostic_workflow.find("\n      - ", sdk_setup_start + 1) if sdk_setup_start >= 0 else -1
+    sdk_setup = diagnostic_workflow[sdk_setup_start:sdk_setup_end if sdk_setup_end >= 0 else len(diagnostic_workflow)]
+    if apk_push_build_condition not in sdk_setup or "uses: android-actions/setup-android@v3" not in sdk_setup:
+        blockers.append("The public APK push path must install Android SDK command-line tools before invoking sdkmanager")
     if diagnostic_workflow.count(armv7_build_command) != 1:
         blockers.append("The workflow must contain exactly one optimized release-profile API-22 ARMv7 native-library build command with the low-memory Android feature")
     if (

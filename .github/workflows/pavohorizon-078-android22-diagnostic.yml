@@ -898,7 +898,7 @@ jobs:
           python3 tools/test_android5_packaging_patcher.py
           python3 patches/horizon-078/android5-packaging.py "$RUNNER_TEMP/horizon-078"
       - name: Install API-22 NDK and Rust ARMv7 target for the explicitly requested library build
-        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
+        if: (github.event_name == 'push' && contains(github.event.head_commit.message, '[armv7-validation]')) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[android5-apk-validation]')) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_library) || (github.event_name == 'workflow_dispatch' && inputs.run_validation && inputs.build_armv7_apk)
         uses: android-actions/setup-android@v3
         with:
           # setup-android@v3 defaults to the removed SDK Manager `tools` package.

@@ -78,6 +78,17 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("steps.live_renderer_gate.outcome == 'success'", measure)
         self.assertIn("steps.live_renderer_gate.outcome == 'success'", build)
 
+    def test_public_apk_path_installs_android_sdk_manager_before_sdkmanager_calls(self):
+        setup_start = self.workflow.index("- name: Install API-22 NDK and Rust ARMv7 target")
+        configure_start = self.workflow.index("- name: Configure ARMv7 Android API-22 cross-compilation")
+        sdk_start = self.workflow.index("- name: Install Android 35 packaging SDK")
+        setup = self.workflow[setup_start:configure_start]
+        sdk_install = self.workflow[sdk_start:]
+        apk_marker = "contains(github.event.head_commit.message, '[android5-apk-validation]')"
+        self.assertIn(apk_marker, setup)
+        self.assertIn("inputs.build_armv7_apk", setup)
+        self.assertIn('sdkmanager --install "platforms;android-35"', sdk_install)
+
     def test_android5_emulator_smoke_uses_ps_not_unavailable_pidof(self):
         self.assertIn("adb shell ps", self.workflow)
         self.assertIn("grep -F dev.horizon.android.dev", self.workflow)

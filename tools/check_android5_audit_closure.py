@@ -932,9 +932,16 @@ def main() -> None:
         fail("Android 5 API-22 source integration must run on pushes or explicit validation dispatches")
     if ("build_armv7_library:" not in workflow
             or workflow.count("inputs.run_validation && inputs.build_armv7_library") != 5
-            or workflow.count(armv7_push_build_gate) != 5
+            or workflow.count(armv7_push_build_gate) != 4
             or workflow.count(armv7_build_command) != 1):
         fail("ARMv7/API-22 build and artifact steps must all require the manual input or one-shot [armv7-validation] commit marker")
+    sdk_setup_name = "- name: Install API-22 NDK and Rust ARMv7 target for the explicitly requested library build"
+    sdk_setup_start = workflow.find(sdk_setup_name)
+    sdk_setup_end = workflow.find("\n      - ", sdk_setup_start + 1) if sdk_setup_start >= 0 else -1
+    sdk_setup = workflow[sdk_setup_start:sdk_setup_end if sdk_setup_end >= 0 else len(workflow)]
+    if ("[android5-apk-validation]" not in sdk_setup
+            or "uses: android-actions/setup-android@v3" not in sdk_setup):
+        fail("public APK validation must provision Android SDK command-line tools before sdkmanager")
     if ("build_x86_library:" not in workflow
             or workflow.count("inputs.run_validation && inputs.build_x86_library") != 5
             or workflow.count(x86_push_build_gate) != 5
