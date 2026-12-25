@@ -1,5 +1,12 @@
 # Android 5.1 GLES2 migration status
 
+## Phase 1 ARMv7 and full-resource validation path (2026-12-25)
+
+- The workflow now supports `[android5-resource-validation]`: it prepares the exact pinned 26.3 resources, measures the complete HUD atlas through the same Android `pack_with_limit`/mobile-fit path, and uploads the measurement without installing the packaging SDK, building an APK or launching an emulator.
+- This marker can be combined with `[armv7-validation]` so one run both compiles/links the API-22 ARMv7 native library and measures the complete resource atlas. APK packaging remains a separate `[android5-apk-validation]` action and is not part of this phase.
+- The APK path now provisions `android-actions/setup-android@v3` before calling `sdkmanager`; the earlier missing-command failure was a workflow setup defect, not a Rust/C++ compile failure.
+- The combined ARMv7/resource validation is being requested separately; until its artifacts and logs are inspected, no new ARMv7 build or full-pack atlas result is claimed.
+
 ## Frame v1 HUD inline-profile handoff (2026-12-25)
 
 - `HudBatch.inline_profiles` is CPU-side profile-resolution metadata, not draw data. The pinned `Game::hud` resolves it through `resolve_inline_profiles(&batch.inline_profiles)` before returning the batch; the resulting skin atlas slots and HUD vertices/patches are what the renderer needs.

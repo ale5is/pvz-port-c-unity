@@ -176,10 +176,11 @@
         "hud-loading"
       ],
       "deliverables": [
-        "pavo_gles2_submit_frame_v1",
-        "single Rust→C++ frame transaction"
+        "Rust-owned Runtime::render_terrain_and_hud Frame v1 transaction",
+        "single synchronous Frame v1 validation with ordered per-pass native FFI calls"
       ],
-      "acceptance": "Bind/validate once; decode all 71 fields and nested arenas safely; preflight resources/capabilities before clear; execute full pass graph; propagate errors; present exactly once."
+      "acceptance": "Encode and validate the complete 71-field Frame v1 descriptor once; safely decode supported nested arenas; preflight resources and reject unsupported optional capabilities before clear; execute every supported vanilla pass in upstream order; propagate errors; present exactly once.",
+      "architecture_note": "Do not add a monolithic pavo_gles2_submit_frame_v1 C++ entrypoint: Rust owns the borrowed Horizon Frame, FrameArena lifetime, EGL event-thread Runtime and pass ordering. The native validator binds the complete descriptor once; Rust decodes supported pass inputs and calls synchronous C++ pass functions while the arena borrow remains live."
     },
     {
       "id": "egl-owner",
