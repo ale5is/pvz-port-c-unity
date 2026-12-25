@@ -170,7 +170,7 @@ pub struct PavoGles2FrameV1Derived {{
 
 const _: () = assert!(std::mem::align_of::<PavoGles2FrameV1Derived>() == 8);
 const _: () = assert!(std::mem::offset_of!(PavoGles2FrameV1Derived, frame_id) == 16);
-const _: () = assert!(std::mem::size_of::<PavoSliceV1>() == if usize::BITS == 64 { 24 } else { 20 });
+const _: () = assert!(std::mem::size_of::<PavoSliceV1>() == if usize::BITS == 64 {{ 24 }} else {{ 20 }});
 
 pub const FIELD_VALUE_TYPES: [u32; FIELD_COUNT] = [{types}];
 pub const FIELD_STRIDES: [u32; FIELD_COUNT] = [{strides}];
