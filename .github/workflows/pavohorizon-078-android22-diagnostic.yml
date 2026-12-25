@@ -1050,9 +1050,9 @@ jobs:
           abi, filename = sys.argv[1:]
           report = Path(filename).read_text(encoding="utf-8", errors="replace")
           checks = {
-              "minSdk 22": r"(?m)^sdkVersion:.*22",
-              "GLES 2.0": r"(?m)^uses-gl-es:.*0x20000",
-              "native ABI": rf"(?m)^native-code:.*{re.escape(abi)}",
+              "minSdk 22": r"(?m)^\\s*minSdkVersion:.*\\b22\\b",
+              "GLES 2.0": r"(?m)^\\s*uses-gl-es:.*0x20000",
+              "native ABI": rf"(?m)^\\s*native-code:.*{re.escape(abi)}",
           }
           failed = [label for label, pattern in checks.items() if not re.search(pattern, report)]
           if failed:
