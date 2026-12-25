@@ -48,6 +48,14 @@ int pavo_gles2_frame_v1_read_fields(
     PavoGles2FrameFieldViewV1* output,
     std::uint32_t output_capacity,
     std::uint32_t* error_field_id);
+// Validates and consumes one complete Frame v1 transaction in native GLES2.
+// All borrowed spans are used synchronously and must remain alive until return.
+int pavo_gles2_submit_frame_v1(
+    PavoGles2Handle* handle,
+    const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
+    const pavo::gles2::abi_v1::PavoGles2FrameV1Derived* derived,
+    std::uint32_t* error_field_id,
+    std::uint32_t* error_pass_id);
 PavoGles2Handle* pavo_gles2_create();
 void pavo_gles2_destroy(PavoGles2Handle* handle);
 void pavo_gles2_abandon(PavoGles2Handle* handle);
