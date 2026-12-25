@@ -1,6 +1,6 @@
 # Crash Bandicoot 1–3 — Android 5.1 / ARMv7 port status
 
-Last verified: 2026-12-24
+Last verified: 2026-12-25
 Target: Philips QM152E class device, Android 5.1/API 22, `armeabi-v7a`, Mali-450, OpenGL ES 2.0, 1 GiB RAM.
 
 ## Repository safety
@@ -160,3 +160,10 @@ The importer now checks provider-reported file sizes against private free space 
 - Added a regression test tying Java BIN/CUE import names and Java/Python config paths together. Local suite: 16/16 passed. The new test is included in the next audit run after push.
 - Local Emulator 37.3.10 QEMU2 cannot boot ARM AVDs; the temporary AVD/image were removed and the original x86 AVD configuration restored. No ARM hardware result is claimed.
 - Current source import/config paths agree; an older runtime log showing `disc/crash1.cue` is stale and must not drive a speculative path change. The Sony Presents-to-menu/level transition remains the primary runtime blocker.
+
+## Crash 1 — CI continuation update (2026-12-25; commit `45fe181be395447f548ef3ea86b10add7d36cac8`)
+
+- Runtime/module audit [#51750617755](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51750617755) completed successfully. The API22/ARMv7 GLES2 runtime and SDL2 build, Android overlay/patch checks, analyzer/recompiler ELF checks, versioned module ABI, synthetic wrapper link, config rewrite tests, and compilation of the actual SDL2 Android Java sources passed. This is a public stub-runtime audit; it does not compile or run the private Crash game module.
+- Install-first bootstrap workflow [#51750617778](https://github.com/ale5is/pvz-port-c-unity/actions/runs/51750617778) failed before compilation or APK packaging. The shared API22 ARMv7 environment warm-up launched legacy QEMU1, which hung in its main loop for 105 seconds and then segfaulted in `warm_android22_armv7_avd.sh` while testing the host GPU mode. The dependent analyzer/compiler build and APK packaging jobs were skipped. No new bootstrap APK was produced by this run; this is an emulator infrastructure failure, not a source compile failure.
+- Local x86/API22 diagnostic work confirms the SDL/PS1-pad input path and a successful link of the latest private game module, but the title/level transition is still not demonstrated. This private evidence does not validate ARMv7 or the Philips/Mali-450 device.
+- The install-first APK remains a bootstrap product, not a playable Crash 1 package. N. Sanity Beach entry, stable movement in the level, target-device compatibility, audio, saves, memory and frame pacing remain unverified.
