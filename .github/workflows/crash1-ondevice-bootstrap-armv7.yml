@@ -21,12 +21,13 @@ on:
       - 'ports/crash-android5/tests/android5-module-loader-smoke.c'
       - 'ports/crash-android5/tests/android_gles2_egl_smoke.c'
       - 'ports/crash-android5/scripts/run_android_gles2_smoke.sh'
+      - 'ports/crash-android5/scripts/warm_android22_armv7_avd.sh'
   workflow_dispatch:
   workflow_call:
 
 concurrency:
   group: crash1-android22-shared-environment-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -47,7 +48,7 @@ jobs:
         with:
           name: crash1-api22-emulator-diagnostics-${{ github.run_id }}
           path: |
-            ${{ runner.temp }}/crash1-api22-avd-warm.log
+            ${{ runner.temp }}/crash1-api22-avd-warm-*.log
             ${{ runner.temp }}/crash1-emulator-ldd.txt
             ${{ runner.temp }}/crash1-emulator-version.txt
             ${{ runner.temp }}/crash1-headless-emulator-version.txt
