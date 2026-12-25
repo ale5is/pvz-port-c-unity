@@ -22,7 +22,7 @@ concurrency:
 jobs:
   probe-api22-armv7:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
@@ -31,7 +31,7 @@ jobs:
         with:
           boot-emulator: 'false'
 
-      - name: Test the matched Android Emulator 28.0.25 QEMU1 launcher and GPU modes
+      - name: Test the Android Emulator 29.0.11 headless launcher with the 28.0.25 QEMU1 engine and GPU modes
         run: |
           set -euo pipefail
           adb start-server
