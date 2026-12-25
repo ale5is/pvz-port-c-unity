@@ -57,7 +57,13 @@ fn make_views<'frame>(frame: &'frame PavoGles2FrameV1) -> NativeFrameFieldViews<
         payload_bytes: 84,
         data: std::ptr::null(),
     });
-    NativeFrameFieldViews { fields, _frame: std::marker::PhantomData }
+    NativeFrameFieldViews {
+        fields,
+        descriptor_address: frame as *const _ as usize,
+        frame_id: 1,
+        window_generation: 1,
+        _frame: std::marker::PhantomData,
+    }
 }
 """
 valid = """

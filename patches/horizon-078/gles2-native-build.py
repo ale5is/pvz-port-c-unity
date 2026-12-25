@@ -2581,6 +2581,9 @@ const _: () = assert!(std::mem::size_of::<NativeFrameFieldViewV1>() == 32);
 /// Keeps borrowed native payload pointers tied to the descriptor/FrameArena lifetime.
 pub(crate) struct NativeFrameFieldViews<'frame> {
     fields: [NativeFrameFieldViewV1; 71],
+    descriptor_address: usize,
+    frame_id: u64,
+    window_generation: u32,
     _frame: std::marker::PhantomData<&'frame horizon_client_render::gles2_frame_v1::PavoGles2FrameV1>,
 }
 
@@ -2743,10 +2746,14 @@ unsafe extern "C" {
         output_capacity: u32,
         error_field_id: *mut u32,
     ) -> i32;
+    fn pavo_gles2_invalidate_frame_v1_cache(handle: *mut c_void);
     fn pavo_gles2_draw_frame_entity_pass_v1(
         handle: *mut c_void,
         fields: *const NativeFrameFieldViewV1,
         field_count: u32,
+        descriptor: *const c_void,
+        frame_id: u64,
+        window_generation: u32,
         pass_id: u32,
         mvp: *const f32,
         camera_position: *const f32,
@@ -2763,6 +2770,9 @@ unsafe extern "C" {
         handle: *mut c_void,
         fields: *const NativeFrameFieldViewV1,
         field_count: u32,
+        descriptor: *const c_void,
+        frame_id: u64,
+        window_generation: u32,
     ) -> i32;
 }
 
@@ -2848,6 +2858,9 @@ impl Backend {
         generation: WindowGeneration,
     ) -> Result<NativeFrameFieldViews<'frame>, String> {
         let _handle = self.check_owner()?;
+        // Every attempted new Frame invalidates the previous cached context,
+        // including failures rejected here before the native descriptor bind.
+        unsafe { pavo_gles2_invalidate_frame_v1_cache(_handle) };
         if self.active_generation != Some(generation) {
             return Err("Frame v1 validation requested for a stale EGL window generation".to_owned());
         }
@@ -2891,13 +2904,20 @@ impl Backend {
                 || native.payload_bytes != expected.payload.payload_bytes
                 || native.data != expected.payload.data.cast::<u8>()
             {
+                unsafe { pavo_gles2_invalidate_frame_v1_cache(_handle) };
                 return Err(format!(
                     "Native Frame v1 consumer disagrees with Rust descriptor at field {}",
                     index + 1
                 ));
             }
         }
-        Ok(NativeFrameFieldViews { fields: native_fields, _frame: std::marker::PhantomData })
+        Ok(NativeFrameFieldViews {
+            fields: native_fields,
+            descriptor_address: frame as *const _ as usize,
+            frame_id: frame.frame_id,
+            window_generation: native_generation,
+            _frame: std::marker::PhantomData,
+        })
     }
 
     /// Decode and draw one vanilla material group directly from the borrowed
@@ -2921,7 +2941,10 @@ impl Backend {
         let handle = self.check_owner()?;
         let ok = unsafe {
             pavo_gles2_draw_frame_entity_pass_v1(
-                handle, fields.as_ptr(), 71, pass as u32,
+                handle, fields.as_ptr(), 71,
+                fields.descriptor_address as *const c_void,
+                fields.frame_id, fields.window_generation,
+                pass as u32,
                 mvp.as_ptr(), camera.as_ptr(), fog_color.as_ptr(), fog_range.as_ptr(),
                 glint_alpha, glint_ticks, i32::from(nether_lighting),
                 end_portal_sprites.as_ptr(), shader_game_time, crumbling_sprite_size.as_ptr(),
@@ -2937,7 +2960,13 @@ impl Backend {
         fields: &NativeFrameFieldViews<'_>,
     ) -> Result<(), String> {
         let handle = self.check_owner()?;
-        let ok = unsafe { pavo_gles2_prepare_frame_crumbling_atlas_v1(handle, fields.as_ptr(), 71) };
+        let ok = unsafe {
+            pavo_gles2_prepare_frame_crumbling_atlas_v1(
+                handle, fields.as_ptr(), 71,
+                fields.descriptor_address as *const c_void,
+                fields.frame_id, fields.window_generation,
+            )
+        };
         if ok == 1 { Ok(()) } else { Err(self.native_error()) }
     }
 
@@ -3455,6 +3484,24 @@ if rust_module.exists():
                 raise SystemExit(f"Generated {label} start marker is not unique")
             return existing[:existing_start] + generated[generated_start:generated_end] + existing[existing_end:]
 
+        existing_rust = replace_generated_region(
+            existing_rust, rust_source,
+            "/// Keeps borrowed native payload pointers tied to the descriptor/FrameArena lifetime.",
+            "#[repr(u32)]\n#[derive(Clone, Copy)]\npub(crate) enum NativeFrameEntityPassV1",
+            "Frame v1 borrowed field-view identity and lifetime",
+        )
+        existing_rust = replace_generated_region(
+            existing_rust, rust_source,
+            "    fn pavo_gles2_frame_v1_read_fields(\n",
+            "\n}\n\n/// Thin safe owner for the C++ GLES2 backend.",
+            "Frame v1 cache invalidation and entity-pass FFI",
+        )
+        existing_rust = replace_generated_region(
+            existing_rust, rust_source,
+            "    /// Bind the actual Frame v1 packet in the native consumer and compare\n",
+            "    pub(crate) fn initialize(\n",
+            "Frame v1 identity propagation through preflight, entity draws and crumbling preparation",
+        )
         existing_rust = replace_generated_region(
             existing_rust, rust_source,
             "#[repr(C)]\n#[derive(Clone, Copy, Default)]\npub(crate) struct Gles2WeatherVertex {",

@@ -31,6 +31,7 @@ struct PavoGles2Handle {
     pavo::Gles2EntityOutlineRenderer entity_outline_renderer;
     pavo::Gles2CloudRenderer cloud_renderer;
     pavo::Gles2TerrainAtlas atlas;
+    pavo::gles2::abi_v1::FrameEntityDecodeContextCacheV1 frame_entity_context_cache;
     std::array<PavoGles2EntityVertex, kFrameEntityScratchVertices> frame_entity_scratch{};
     std::string error;
     float uv_steps = 32768.0f;
@@ -57,6 +58,10 @@ extern "C" int pavo_gles2_validate_frame_v1(
     return static_cast<int>(result.error);
 }
 
+extern "C" void pavo_gles2_invalidate_frame_v1_cache(PavoGles2Handle* handle) {
+    if (handle) handle->frame_entity_context_cache.invalidate();
+}
+
 extern "C" int pavo_gles2_frame_v1_read_fields(
     PavoGles2Handle* handle,
     const pavo::gles2::abi_v1::PavoGles2FrameV1* frame,
@@ -66,6 +71,7 @@ extern "C" int pavo_gles2_frame_v1_read_fields(
     std::uint32_t* error_field_id) {
     using namespace pavo::gles2::abi_v1;
     if (error_field_id) *error_field_id = 0u;
+    if (handle) handle->frame_entity_context_cache.invalidate();
     if (output) {
         const auto clear_count = std::min(output_capacity, kFieldCount);
         for (std::uint32_t index = 0; index < clear_count; ++index)
@@ -135,6 +141,14 @@ extern "C" int pavo_gles2_frame_v1_read_fields(
         destination.payload_bytes = field.payload_bytes;
         destination.data = field.data;
     }
+    if (!handle->frame_entity_context_cache.store(
+            frame, view.frame_id(), view.window_generation(), output, kFieldCount, entity_context)) {
+        for (std::uint32_t index = 0; index < kFieldCount; ++index)
+            output[index] = PavoGles2FrameFieldViewV1{};
+        if (error_field_id) *error_field_id = 44u;
+        set_error(handle, "Frame v1 entity preflight could not bind its decoded dynamic-light cache to the descriptor");
+        return static_cast<int>(FrameError::InvalidStride);
+    }
     handle->error.clear();
     return static_cast<int>(FrameError::Ok);
 }
@@ -143,6 +157,9 @@ extern "C" int pavo_gles2_draw_frame_entity_pass_v1(
     PavoGles2Handle* handle,
     const PavoGles2FrameFieldViewV1* fields,
     std::uint32_t field_count,
+    const pavo::gles2::abi_v1::PavoGles2FrameV1* descriptor,
+    std::uint64_t frame_id,
+    std::uint32_t window_generation,
     std::uint32_t pass_id,
     const float mvp[16], const float camera_position[3],
     const float fog_color[4], const float fog_range[4],
@@ -150,10 +167,23 @@ extern "C" int pavo_gles2_draw_frame_entity_pass_v1(
     const float end_portal_sprites[8], float shader_game_time,
     const float crumbling_sprite_size[2]) {
     using namespace pavo::gles2::abi_v1;
-    if (!handle || !handle->initialized || !fields || field_count != kFieldCount ||
+    if (!handle) {
+        set_error(handle, "Frame v1 entity pass requires an initialized renderer and the borrowed 71-field table");
+        return 0;
+    }
+    if (!handle->initialized || !fields || field_count != kFieldCount || !descriptor ||
         !mvp || !camera_position || !fog_color || !fog_range ||
         !end_portal_sprites || !crumbling_sprite_size) {
+        handle->frame_entity_context_cache.invalidate();
         set_error(handle, "Frame v1 entity pass requires an initialized renderer and the borrowed 71-field table");
+        return 0;
+    }
+
+    const auto* cached_context = handle->frame_entity_context_cache.get(
+        descriptor, frame_id, window_generation, fields, field_count);
+    if (!cached_context) {
+        handle->frame_entity_context_cache.invalidate();
+        set_error(handle, "Frame v1 entity pass does not match the successful descriptor/frame/generation preflight");
         return 0;
     }
 
@@ -267,21 +297,8 @@ extern "C" int pavo_gles2_draw_frame_entity_pass_v1(
         return 1;
     }
 
-    FrameEntityDecodeContextV1 context{};
     FrameEntityDecodeContextV1 no_dynamic_lights{};
-    if (use_dynamic_lights) {
-        const auto& light_field = fields[43u];
-        if (light_field.field_id != 44u || light_field.element_stride != 16u ||
-            light_field.element_count > 16u ||
-            light_field.payload_bytes != static_cast<std::uint64_t>(light_field.element_count) * 16u ||
-            (light_field.payload_bytes != 0u && !light_field.data) ||
-            prepare_frame_entity_decode_context_v1(
-                light_field.data, light_field.payload_bytes, light_field.element_count, &context) !=
-                FrameEntityDecodeError::Ok) {
-            set_error(handle, "Frame v1 entity pass received malformed dynamic-light field 44");
-            return 0;
-        }
-    }
+    const auto& context = use_dynamic_lights ? *cached_context : no_dynamic_lights;
 
     const auto atlas_width = handle->hud_renderer.shared_entity_atlas_width();
     const auto atlas_height = handle->hud_renderer.shared_entity_atlas_height();
@@ -363,10 +380,23 @@ extern "C" int pavo_gles2_draw_frame_entity_pass_v1(
 extern "C" int pavo_gles2_prepare_frame_crumbling_atlas_v1(
     PavoGles2Handle* handle,
     const PavoGles2FrameFieldViewV1* fields,
-    std::uint32_t field_count) {
+    std::uint32_t field_count,
+    const pavo::gles2::abi_v1::PavoGles2FrameV1* descriptor,
+    std::uint64_t frame_id,
+    std::uint32_t window_generation) {
     using namespace pavo::gles2::abi_v1;
-    if (!handle || !handle->initialized || !fields || field_count != kFieldCount) {
+    if (!handle) {
         set_error(handle, "Frame v1 crumbling preparation requires an initialized renderer and the borrowed 71-field table");
+        return 0;
+    }
+    if (!handle->initialized || !fields || field_count != kFieldCount || !descriptor) {
+        handle->frame_entity_context_cache.invalidate();
+        set_error(handle, "Frame v1 crumbling preparation requires an initialized renderer and the borrowed 71-field table");
+        return 0;
+    }
+    if (!handle->frame_entity_context_cache.get(
+            descriptor, frame_id, window_generation, fields, field_count)) {
+        set_error(handle, "Frame v1 crumbling preparation does not match the successful descriptor/frame/generation preflight");
         return 0;
     }
     const auto& entity_field = fields[38u];
@@ -472,6 +502,7 @@ extern "C" PavoGles2Handle* pavo_gles2_create() {
 
 extern "C" void pavo_gles2_destroy(PavoGles2Handle* handle) {
     if (!handle) return;
+    handle->frame_entity_context_cache.invalidate();
     // release() is safe before initialization and after partial initialization:
     // it frees every GL name allocated before a later setup step failed.
     handle->entity_outline_renderer.release();
@@ -486,6 +517,7 @@ extern "C" void pavo_gles2_destroy(PavoGles2Handle* handle) {
 
 extern "C" void pavo_gles2_abandon(PavoGles2Handle* handle) {
     if (!handle) return;
+    handle->frame_entity_context_cache.invalidate();
     handle->renderer.abandon_context();
     handle->entity_outline_renderer.abandon_context();
     handle->hud_renderer.abandon_context();
@@ -1171,6 +1203,7 @@ extern "C" int pavo_gles2_draw_screen_quads(
 
 extern "C" void pavo_gles2_hud_release(PavoGles2Handle* handle) {
     if (!handle) return;
+    handle->frame_entity_context_cache.invalidate();
     handle->hud_renderer.release();
 }
 

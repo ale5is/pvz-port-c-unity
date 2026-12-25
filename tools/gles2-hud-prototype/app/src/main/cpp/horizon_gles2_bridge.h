@@ -65,12 +65,16 @@ int pavo_gles2_frame_v1_read_fields(
     PavoGles2FrameFieldViewV1* output,
     std::uint32_t output_capacity,
     std::uint32_t* error_field_id);
+void pavo_gles2_invalidate_frame_v1_cache(PavoGles2Handle* handle);
 // Decode and draw one vanilla material pass directly from the borrowed 71-field
 // table, using bounded native scratch instead of Rust-owned converted Vecs.
 int pavo_gles2_draw_frame_entity_pass_v1(
     PavoGles2Handle* handle,
     const PavoGles2FrameFieldViewV1* fields,
     std::uint32_t field_count,
+    const pavo::gles2::abi_v1::PavoGles2FrameV1* descriptor,
+    std::uint64_t frame_id,
+    std::uint32_t window_generation,
     std::uint32_t pass_id,
     const float mvp[16], const float camera_position[3],
     const float fog_color[4], const float fog_range[4],
@@ -80,7 +84,10 @@ int pavo_gles2_draw_frame_entity_pass_v1(
 int pavo_gles2_prepare_frame_crumbling_atlas_v1(
     PavoGles2Handle* handle,
     const PavoGles2FrameFieldViewV1* fields,
-    std::uint32_t field_count);
+    std::uint32_t field_count,
+    const pavo::gles2::abi_v1::PavoGles2FrameV1* descriptor,
+    std::uint64_t frame_id,
+    std::uint32_t window_generation);
 PavoGles2Handle* pavo_gles2_create();
 void pavo_gles2_destroy(PavoGles2Handle* handle);
 void pavo_gles2_abandon(PavoGles2Handle* handle);
@@ -219,6 +226,88 @@ const char* pavo_gles2_last_error(const PavoGles2Handle* handle);
 #if defined(__cplusplus)
 }
 #endif
+
+namespace pavo::gles2::abi_v1 {
+
+// Owns only decoded values. Descriptor identity is stored as an integer key;
+// no pointer into the borrowed FrameArena is retained between bridge calls.
+class FrameEntityDecodeContextCacheV1 final {
+public:
+    void invalidate() noexcept {
+        descriptor_identity_ = 0u;
+        frame_id_ = 0u;
+        window_generation_ = 0u;
+        context_ = {};
+        valid_ = false;
+    }
+
+    bool store(const PavoGles2FrameV1* descriptor, std::uint64_t frame_id,
+               std::uint32_t window_generation,
+               const PavoGles2FrameFieldViewV1* fields, std::uint32_t field_count,
+               const FrameEntityDecodeContextV1& prepared) noexcept {
+        invalidate();
+        if (!descriptor || !descriptor->fields || !fields || field_count != kFieldCount ||
+            descriptor->field_count != kFieldCount || descriptor->frame_id != frame_id ||
+            descriptor->window_generation != window_generation ||
+            !prepared.bound_to_frame || !prepared.dispatch_validated ||
+            prepared.descriptor != descriptor || prepared.frame_id != frame_id ||
+            prepared.window_generation != window_generation ||
+            prepared.dynamic_light_count > kMaxFrameV1ColoredLights) return false;
+        if (!matches_dynamic_light_field(descriptor, fields)) return false;
+
+        context_ = prepared;
+        context_.descriptor = nullptr;
+        context_.frame_id = 0u;
+        context_.window_generation = 0u;
+        context_.bound_to_frame = false;
+        descriptor_identity_ = reinterpret_cast<std::uintptr_t>(descriptor);
+        frame_id_ = frame_id;
+        window_generation_ = window_generation;
+        valid_ = true;
+        return true;
+    }
+
+    const FrameEntityDecodeContextV1* get(
+        const PavoGles2FrameV1* descriptor, std::uint64_t frame_id,
+        std::uint32_t window_generation, const PavoGles2FrameFieldViewV1* fields,
+        std::uint32_t field_count) noexcept {
+        if (!valid_) return nullptr;
+        if (!descriptor || !fields || field_count != kFieldCount ||
+            descriptor_identity_ != reinterpret_cast<std::uintptr_t>(descriptor) ||
+            frame_id_ != frame_id || window_generation_ != window_generation ||
+            descriptor->frame_id != frame_id || descriptor->window_generation != window_generation ||
+            descriptor->field_count != kFieldCount || !descriptor->fields ||
+            !matches_dynamic_light_field(descriptor, fields)) {
+            invalidate();
+            return nullptr;
+        }
+        return &context_;
+    }
+
+private:
+    static bool matches_dynamic_light_field(
+        const PavoGles2FrameV1* descriptor,
+        const PavoGles2FrameFieldViewV1* fields) noexcept {
+        const auto& source = descriptor->fields[43u];
+        const auto& view = fields[43u];
+        return source.field_id == 44u && view.field_id == 44u &&
+            source.value_type == view.value_type && view.value_type == kExpectedValueTypes[44u] &&
+            source.payload.element_count == view.element_count && view.element_count <= 16u &&
+            source.payload.element_stride == view.element_stride && view.element_stride == 16u &&
+            source.payload.element_type == view.element_type &&
+            source.payload.payload_bytes == view.payload_bytes &&
+            view.payload_bytes == view.element_count * 16u &&
+            source.payload.data == view.data && (view.payload_bytes == 0u || view.data);
+    }
+
+    std::uintptr_t descriptor_identity_ = 0u;
+    std::uint64_t frame_id_ = 0u;
+    std::uint32_t window_generation_ = 0u;
+    FrameEntityDecodeContextV1 context_{};
+    bool valid_ = false;
+};
+
+} // namespace pavo::gles2::abi_v1
 
 static_assert(offsetof(PavoGles2FrameFieldViewV1, data) == 24,
     "Frame v1 field-view pointer offset must match the C ABI");

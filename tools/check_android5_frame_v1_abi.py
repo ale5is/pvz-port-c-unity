@@ -13,6 +13,7 @@ NATIVE_BUILD_PATCHER = ROOT / "patches/horizon-078/gles2-native-build.py"
 NATIVE_GAME_BRIDGE = ROOT / "upstream/horizon-078/crates/horizon-android/gles2_native.rs"
 CPP_ABI_TEST = ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_test.cpp"
 CPP_RUST_FIXTURE_TEST = ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp"
+CPP_CONTEXT_CACHE_TEST = ROOT / "tools/gles2-hud-prototype/app/src/test/cpp/gles2_frame_v1_context_cache_test.cpp"
 CPP_HUD_RENDERER = ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/gles2_hud_renderer.cpp"
 FRAME_V1_WORKFLOW = ROOT / ".github/workflows/pavohorizon-078-android22-diagnostic.yml"
 UPSTREAM_GFX = ROOT / "upstream/horizon-078/crates/horizon-client-render/src/gfx.rs"
@@ -467,9 +468,11 @@ def main() -> None:
         "PAVO_FRAME_V1_FIXTURE: ${{ runner.temp }}/pavo-frame-v1-rust.bin",
         "tools/gles2-hud-prototype/app/src/test/cpp/horizon_gles2_frame_v1_rust_fixture_test.cpp",
         '"$RUNNER_TEMP/frame-v1-rust-cpp-test" "$RUNNER_TEMP/pavo-frame-v1-rust.bin"',
+        "tools/gles2-hud-prototype/app/src/test/cpp/gles2_frame_v1_context_cache_test.cpp",
+        '"$RUNNER_TEMP/frame-v1-context-cache-test"',
     ):
         if marker not in frame_workflow:
-            raise SystemExit(f"Frame v1 cross-language test is not connected to host CI: {marker}")
+            raise SystemExit(f"Frame v1 native fixture/cache test is not connected to host CI: {marker}")
     for marker in (
         "colored_lights.payload.element_count = 0u",
         "colored_lights.payload.element_count = 16u",
@@ -1037,6 +1040,25 @@ def main() -> None:
             raise SystemExit(f"Safe tested Frame v1 wire decoder is missing {marker}")
     native_bridge_cpp = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.cpp").read_text(encoding="utf-8")
     native_bridge_header = (ROOT / "tools/gles2-hud-prototype/app/src/main/cpp/horizon_gles2_bridge.h").read_text(encoding="utf-8")
+    context_cache_test = CPP_CONTEXT_CACHE_TEST.read_text(encoding="utf-8")
+    for marker in (
+        "class FrameEntityDecodeContextCacheV1 final",
+        "context_ = prepared;",
+        "context_.descriptor = nullptr;",
+        "matches_dynamic_light_field(descriptor, fields)",
+        "pavo_gles2_invalidate_frame_v1_cache",
+        "frame_entity_context_cache.invalidate();",
+    ):
+        if marker not in native_bridge_header + native_bridge_cpp:
+            raise SystemExit("Frame v1 per-frame context cache is missing " + marker)
+    for marker in (
+        "test_successful_preflight_context_is_reused_without_borrowed_pointers",
+        "test_cache_rejects_descriptor_frame_and_generation_mismatches",
+        "test_cache_rejects_field44_table_mismatch_and_can_be_invalidated",
+        "test_failed_replacement_preflight_cannot_leave_previous_context_valid",
+    ):
+        if marker not in context_cache_test:
+            raise SystemExit("Frame v1 context cache regression coverage is missing " + marker)
     for marker in (
         "pub(crate) enum NativeFrameEntityPassV1",
         "pavo_gles2_draw_frame_entity_pass_v1(",

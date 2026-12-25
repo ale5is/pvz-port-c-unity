@@ -225,7 +225,7 @@ def main() -> None:
         raise SystemExit("Game Runtime still rejects implemented Frame v1 field 56")
     if "frame.menu_blur.is_some()" in runtime:
         raise SystemExit("Game Runtime must not reject Android's zero-radius stationary-overlay sentinel")
-    hand = runtime.find("if !frame_hand.is_empty()")
+    hand = runtime.find("NativeFrameEntityPassV1::Hand")
     hud_init = runtime.find("self.renderer.ensure_hud_initialized(&frame_hud)?;")
     preflight = runtime.find("ensure_screen_quads_supported(")
     begin_frame = runtime.find("self.begin_frame(generation, frame_clear)?;")
