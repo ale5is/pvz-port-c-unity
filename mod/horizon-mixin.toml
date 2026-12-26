@@ -61,7 +61,7 @@ hook = "key"
 hook_version = 1
 helper = "key.rs"
 bindings = [
-  { name = "game", ty = "&crate::game::Game<'_>", value = "self" },
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
   { name = "key", ty = "&str", value = "key" },
   { name = "pressed", ty = "bool", value = "pressed" },
 ]
@@ -87,6 +87,18 @@ helper = "frame.rs"
 bindings = [
   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
   { name = "elapsed", ty = "std::time::Duration", value = "elapsed" },
+]
+
+[[injection]]
+id = "simple_voice_chat_hud"
+kind = "HEAD"
+hook = "hud"
+hook_version = 1
+helper = "hud.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "batch", ty = "&mut horizon_client::hud::HudBatch", value = "&mut *batch" },
+  { name = "corners", ty = "&mut horizon_client::extras_hud::Corners", value = "&mut *corners" },
 ]
 
 [[injection]]
@@ -119,6 +131,18 @@ path = "crates/svc_client"
 dependent = "horizon-android"
 
 [[module]]
+id = "jade_brain_ttl"
+file = "crates/horizon-client/src/mobs/animal_brain.rs"
+name = "hz_jade_brain"
+source = "jade_brain_ttl.rs"
+
+[[module]]
+id = "jade_display_access"
+file = "crates/horizon-client/src/game/text_displays.rs"
+name = "hz_jade_displays"
+source = "jade_display_access.rs"
+
+[[module]]
 id = "jade_core"
 file = "crates/horizon-client/src/game.rs"
 name = "jade"
@@ -137,6 +161,30 @@ bindings = [
 ]
 
 [[injection]]
+id = "jade_settings"
+kind = "HEAD"
+hook = "settings"
+hook_version = 1
+helper = "settings_jade.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "mod_id", ty = "&str", value = "mod_id" },
+  { name = "buttons", ty = "&mut Vec<String>", value = "&mut *buttons" },
+]
+
+[[injection]]
+id = "jade_settings_click"
+kind = "HEAD"
+hook = "settings_click"
+hook_version = 1
+helper = "settings_click_jade.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "mod_id", ty = "&str", value = "mod_id" },
+  { name = "button", ty = "usize", value = "button" },
+]
+
+[[injection]]
 id = "register_native_mods"
 kind = "HEAD"
 hook = "mods"
@@ -145,4 +193,203 @@ helper = "mods.rs"
 bindings = [
   { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
   { name = "mods", ty = "&mut Vec<crate::game::native_hooks::NativeMod>", value = "&mut *mods" },
+]
+
+[[injection]]
+id = "jade_item_mod_name"
+kind = "RETURN"
+target = "horizon_client::game::stations::Game<'_>::stack_tooltip"
+helper = "jade_item_tooltip.rs"
+bindings = [
+  { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
+  { name = "stack", ty = "&horizon_client::items::ItemStack", value = "stack" },
+  { name = "lines", ty = "Vec<(horizon_client::text::Text, u32)>", value = "$value" },
+]
+
+# Portable Atlas map, waypoint, tile-cache and persistence logic.
+# Its API-80 adapters below use the pinned native screen, mouse-button and key hooks.
+[[module]]
+id = "atlas_core"
+file = "crates/horizon-client/src/game.rs"
+name = "atlas_mod"
+source = "atlas.rs"
+visibility = "pub"
+
+
+# Horizon 0.7.8 API 80 owns the minimap renderer. Atlas supplies its
+# configuration through the native minimap hook instead of newer texture APIs.
+[[injection]]
+id = "atlas_native_minimap"
+kind = "HEAD"
+hook = "minimap"
+hook_version = 1
+helper = "atlas_native_minimap.rs"
+bindings = [
+  { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
+  { name = "minimap", ty = "&mut Option<crate::game::native_hooks::NativeMinimap>", value = "&mut *minimap" },
+]
+
+[[module]]
+id = "atlas_android_ime"
+file = "crates/horizon-client/src/game.rs"
+name = "atlas_android_ime"
+source = "atlas_android_ime.rs"
+visibility = "pub(crate)"
+
+[[module]]
+id = "atlas_bridge"
+file = "crates/horizon-client/src/game.rs"
+name = "atlas_bridge"
+source = "atlas_bridge.rs"
+visibility = "pub(crate)"
+
+[[injection]]
+id = "atlas_frame"
+kind = "HEAD"
+hook = "frame"
+hook_version = 1
+helper = "atlas_frame.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+]
+
+[[module]]
+id = "atlas_hud"
+file = "crates/horizon-client/src/game.rs"
+name = "atlas_native_hud"
+source = "atlas_native_hud.rs"
+
+[[injection]]
+id = "atlas_native_hud"
+kind = "HEAD"
+hook = "hud"
+hook_version = 1
+helper = "atlas_native_hud_hook.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "batch", ty = "&mut horizon_client::hud::HudBatch", value = "&mut *batch" },
+  { name = "corners", ty = "&mut horizon_client::extras_hud::Corners", value = "&mut *corners" },
+]
+
+
+# Atlas opens a modal world-map screen over the running world. The screen
+# render hook draws the full map and its waypoint overlays.
+[[injection]]
+id = "atlas_screen_render"
+kind = "HEAD"
+hook = "screen_render_post"
+hook_version = 1
+helper = "atlas_screen.rs"
+bindings = [
+  { name = "game", ty = "&crate::game::Game<'_>", value = "self" },
+  { name = "batch", ty = "&mut horizon_client::hud::HudBatch", value = "&mut *batch" },
+  { name = "screen", ty = "&crate::game::native_hooks::NativeScreenView<'_>", value = "screen" },
+]
+
+[[injection]]
+id = "atlas_screen_mouse_pressed"
+kind = "HEAD"
+hook = "screen_mouse_button_pressed_pre"
+hook_version = 1
+helper = "atlas_screen_mouse_pressed.rs"
+bindings = [
+  { name = "game", ty = "&crate::game::Game<'_>", value = "self" },
+  { name = "screen", ty = "&crate::game::native_hooks::NativeScreenView<'_>", value = "screen" },
+  { name = "button", ty = "i32", value = "button" },
+  { name = "modifiers", ty = "u32", value = "modifiers" },
+  { name = "canceled", ty = "&mut bool", value = "&mut *canceled" },
+]
+
+[[injection]]
+id = "atlas_screen_mouse_released"
+kind = "HEAD"
+hook = "screen_mouse_button_released_pre"
+hook_version = 1
+helper = "atlas_screen_mouse_released.rs"
+bindings = [
+  { name = "game", ty = "&crate::game::Game<'_>", value = "self" },
+  { name = "screen", ty = "&crate::game::native_hooks::NativeScreenView<'_>", value = "screen" },
+  { name = "button", ty = "i32", value = "button" },
+  { name = "modifiers", ty = "u32", value = "modifiers" },
+  { name = "canceled", ty = "&mut bool", value = "&mut *canceled" },
+]
+
+
+# JourneyMap map sharing on the API-80 native network and server lifecycle hooks.
+[[injection]]
+id = "atlas_share_chunk"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_chunk_load"
+helper = "atlas-upstream/share_chunk.rs"
+bindings = [
+  { name = "dimension", ty = "&str", value = "dimension" },
+  { name = "chunk", ty = "[i32; 2]", value = "chunk" },
+]
+
+[[injection]]
+id = "atlas_share_tick"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_level_tick_post"
+helper = "atlas-upstream/share_tick.rs"
+bindings = [
+  { name = "game", ty = "&mut crate::game::Game<'_>", value = "&mut *self" },
+  { name = "dimension", ty = "&str", value = "dimension" },
+]
+
+[[injection]]
+id = "atlas_share_from_client"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_net_from_client"
+helper = "atlas-upstream/share_client.rs"
+bindings = [
+  { name = "game", ty = "&crate::game::Game<'_>", value = "&*self" },
+  { name = "player", ty = "u128", value = "player" },
+  { name = "channel", ty = "&str", value = "channel" },
+  { name = "data", ty = "&[u8]", value = "data" },
+]
+
+[[injection]]
+id = "atlas_share_from_server"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_net_from_server"
+helper = "atlas-upstream/share_server.rs"
+bindings = [
+  { name = "channel", ty = "&str", value = "channel" },
+  { name = "data", ty = "&[u8]", value = "data" },
+]
+
+[[injection]]
+id = "atlas_share_player_left"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_player_logged_out"
+helper = "atlas-upstream/share_left.rs"
+bindings = [
+  { name = "player", ty = "u128", value = "player" },
+]
+
+[[injection]]
+id = "atlas_share_server_start"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_server_about_to_start"
+helper = "atlas-upstream/share_start.rs"
+bindings = [
+  { name = "dedicated", ty = "bool", value = "dedicated" },
+]
+
+[[injection]]
+id = "atlas_share_server_stop"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_server_stopping"
+helper = "atlas-upstream/share_stop.rs"
+bindings = []
+
+
+[[injection]]
+id = "atlas_share_chunk_unload"
+kind = "HEAD"
+target = "horizon_client::game::native_hooks::Game<'_>::native_chunk_unload"
+helper = "atlas-upstream/share_chunk_unload.rs"
+bindings = [
+  { name = "dimension", ty = "&str", value = "dimension" },
+  { name = "chunk", ty = "[i32; 2]", value = "chunk" },
 ]

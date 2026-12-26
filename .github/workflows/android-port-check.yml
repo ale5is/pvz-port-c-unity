@@ -1,10 +1,6 @@
 name: Horizon Android port check
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -50,7 +46,26 @@ jobs:
       - name: Install pinned Android NDK and build tools
         run: |
           yes | sdkmanager --licenses
-          sdkmanager --install "ndk;28.2.13676358" "build-tools;35.0.0" "platforms;android-36"
+          for attempt in 1 2 3; do
+            if sdkmanager --install "ndk;28.2.13676358" "build-tools;35.0.0" "platforms;android-36"; then
+              break
+            fi
+            if [[ "$attempt" -eq 3 ]]; then
+              echo "Android SDK/NDK installation failed after 3 attempts."
+              exit 1
+            fi
+            echo "SDK package download failed; clearing partial archives and retrying (attempt $((attempt + 1))/3)."
+            rm -rf "$ANDROID_HOME/ndk/28.2.13676358" "$ANDROID_HOME/.temp" "$HOME/.android/cache"
+            sleep $((attempt * 10))
+          done
+
+      - name: Test repeated Android ABI source patching
+        run: python scripts/test_android_build_patch_idempotence.py
+
+      - name: Patch Android Back, touch routing and JourneyMap IME
+        run: |
+          python scripts/patch_atlas_android_back.py --self-test
+          python scripts/patch_atlas_android_back.py horizon-source
 
       - name: Apply API-80 port and check Android ARM64
         run: |

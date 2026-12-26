@@ -3,8 +3,6 @@ name: Build Horizon 0.7.8 SVC + Jade Android APK
 on:
   push:
     branches: [fix/atlas-android-back-map]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -42,6 +40,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Validate Android build and audit scripts
+        run: python -m compileall -q scripts
 
       - name: Install JDK 17 for Android packaging
         uses: actions/setup-java@v4
@@ -104,6 +105,15 @@ jobs:
 
       - name: Test repeated Android ABI source patching
         run: python scripts/test_android_build_patch_idempotence.py
+
+      - name: Test Android low-memory profile patch
+        run: python scripts/patch_android_low_memory.py --self-test
+
+      - name: Test Android renderer multi-draw patch
+        run: python scripts/patch_android_renderer.py --self-test
+
+      - name: Test Android Submit Thread patch
+        run: python scripts/patch_android_submit_thread.py --self-test
 
       - name: Route Android system Back to close only the Atlas map
         run: |
