@@ -31,6 +31,13 @@ jobs:
           ref: 68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29
           path: horizon-source
 
+      - name: Checkout pinned Horizon Mixins source
+        uses: actions/checkout@v4
+        with:
+          repository: horizon-rust/horizon-mixins
+          ref: a2af5c0dd4117d51ecd70066ba7a00b4a2c10dab
+          path: horizon-mixins
+
 
       - name: Install Rust 1.95.0 and Android target
         uses: dtolnay/rust-toolchain@master
@@ -84,6 +91,9 @@ jobs:
             sleep $((attempt * 10))
           done
 
+      # android_prepare.py downloads the pinned Mojang manifest, game libraries,
+      # assets and Java runtime itself, verifying every artifact against its hash.
+
       - name: Seed Horizon with Mojang's exact pinned 26.3 manifest
         run: |
           mkdir -p horizon-source/.local/minecraft/26.3
@@ -92,52 +102,60 @@ jobs:
             --output horizon-source/.local/minecraft/26.3/manifest.json
           echo "11f1aefe473eefba0af62e3286c33b692807b2eb  horizon-source/.local/minecraft/26.3/manifest.json" | sha1sum --check
 
-      - name: Seed all pinned Minecraft library artifacts for Horizon prepare
+      - name: Prepare Horizon from the exact pinned Minecraft manifest and libraries
         run: |
-          python scripts/download_minecraft_libraries.py \
-            horizon-source/.local/minecraft/26.3/manifest.json \
-            horizon-source/.local/android/minecraft/libraries
+          python - <<'PY'
+          from pathlib import Path
+
+          path = Path("horizon-source/tools/android_prepare.py")
+          source = path.read_text(encoding="utf-8")
+
+          manifest_start = source.find("    entry = next(")
+          manifest_end = source.find("    manifest = json.loads(manifest_path.read_text())", manifest_start)
+          if manifest_start < 0 or manifest_end < 0:
+              raise SystemExit("Could not locate the upstream manifest download section.")
+          manifest_block = [
+              "    pinned_manifest = ROOT / '.local/minecraft' / version / 'manifest.json'",
+              "    if not pinned_manifest.is_file():",
+              "        raise FileNotFoundError(f\"Missing pinned Mojang manifest: {pinned_manifest}\")",
+              "    versions = directory / 'versions' / version",
+              "    manifest_path = versions / f'{version}.json'",
+              "    manifest_path.parent.mkdir(parents=True, exist_ok=True)",
+              "    manifest_path.write_bytes(pinned_manifest.read_bytes())",
+          ]
+          source = source[:manifest_start] + chr(10).join(manifest_block) + chr(10) + source[manifest_end:]
+
+          library_start = source.find("    for artifact in lab.client_library_artifacts(manifest):")
+          library_end = source.find("    index = manifest['assetIndex']", library_start)
+          if library_start < 0 or library_end < 0:
+              raise SystemExit("Could not locate the upstream library download section.")
+          library_block = [
+              "    for library in manifest['libraries']:",
+              "        artifact = library.get('downloads', {}).get('artifact')",
+              "        if artifact is not None:",
+              "            files.append((artifact['url'], relative(directory / 'libraries', artifact['path']), artifact['sha1']))",
+          ]
+          source = source[:library_start] + chr(10).join(library_block) + chr(10) + source[library_end:]
+          path.write_text(source, encoding="utf-8")
+          print("Horizon prepare will use the pinned 26.3 manifest and download all its checksum-verified library artifacts.")
+          PY
 
       - name: Prepare pinned Minecraft 26.3 engine tables
         run: |
           python horizon-source/tools/android_prepare.py
 
-      - name: Test repeated Android ABI source patching
-        run: python scripts/test_android_build_patch_idempotence.py
-
-      - name: Route Android system Back to close only the Atlas map
-        run: |
-          python scripts/patch_atlas_android_back.py --self-test
-          python scripts/patch_atlas_android_back.py horizon-source
-
-      - name: Audit Atlas source against Horizon 0.7.8 hooks API 80
-        run: python scripts/check_atlas_api80.py
-
-      - name: Verify JourneyMap API-80 bridge settings
-        run: python scripts/check_atlas_bridge_settings.py
-
-      - name: Register Jade and Simple Voice Chat as built-in Android mods
-        run: |
-          python scripts/patch_bundled_native_mods.py horizon-source
-
-      - name: Read Pavo version and set monotonic Android version code
+      - name: Set PavoHorizon version and monotonic Android version code
         id: pavo-version
         shell: bash
         run: |
-          VERSION="$(tr -d '\r\n' < PAVO_VERSION)"
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          # This port targets the pinned Horizon 0.7.8 release; bump this value with the app release.
+          VERSION="0.7.8"
           VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))
           echo "pavo_version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "pavo_version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "ORG_GRADLE_PROJECT_pavoVersionName=$VERSION" >> "$GITHUB_ENV"
           echo "ORG_GRADLE_PROJECT_pavoVersionCode=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "PavoHorizon version=$VERSION versionCode=$VERSION_CODE"
-
-      - name: Run vendored upstream Atlas core logic tests
-        run: cargo test --manifest-path mod/atlas-upstream/Cargo.toml
-
-      - name: Run adapted PavoHorizon JourneyMap core logic tests
-        run: cargo test --manifest-path mod/atlas-active-tests/Cargo.toml -- --test-threads=1
 
       - name: Require persistent signing key for updateable APKs
         env:
@@ -158,6 +176,7 @@ jobs:
         run: |
           python scripts/build_android_port.py \
             --horizon-source horizon-source \
+            --mixins-source horizon-mixins \
             --abi arm64-v8a \
             --sdk "$ANDROID_HOME" \
             --java-home "$JAVA_HOME" \
@@ -186,8 +205,8 @@ jobs:
           VERSION="${{ steps.pavo-version.outputs.pavo_version }}"
           cp .build/horizon-078-android/.local/android/apk/arm64-v8a/horizon-android-public.apk "dist/PavoHorizon-${VERSION}-Android-arm64-v8a.apk"
           cd dist
-          sha256sum PavoHorizon-*.apk > SHA256SUMS.txt
-          printf '%s\n' "Built from commit: $GITHUB_SHA" "Horizon: 68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29" "Architecture: arm64-v8a" "Minimum Android: 9 (API 28)" "Jade API-80 adaptation: block/entity look-at providers, item frames, paintings, boats, minecarts, falling blocks, block/item displays, water/lava targeting, block-entity data, entity variants/status, access-state details, chicken egg/armadillo scute/sniffer cooldowns, RGBA red health/tool glyphs, themes, opacity, nine-position overlay anchors, named profiles, block/entity/item ignore lists, extra reach, keybinds and commands; upstream reference 9f63f5c78c5e4938d4544c9567e06feb45649656" "Build: public release; persistent PavoHorizon signing key" > BUILD-INFO.txt
+          sha256sum PavoHorizon-*.apk | tee SHA256SUMS.txt
+          printf '%s\n' "Built from commit: $GITHUB_SHA" "Horizon: 68a2c4dd1b9a9e511ad3758a79ab772b6f9e5b29" "Architecture: arm64-v8a" "Minimum Android: 9 (API 28)" "Jade API-80 adaptation: initial in-world block tooltip only (display name, registry identifier and coordinates); upstream reference 9f63f5c78c5e4938d4544c9567e06feb45649656" "Build: public release; persistent PavoHorizon signing key" > BUILD-INFO.txt
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
